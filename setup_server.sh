@@ -1708,7 +1708,23 @@ ok "Bonus 2 (CRLs, RSA/ECC keys, PGP export & portal keyring) complete."
 log "Bonus 3 & Persistence: Creating deduplicated auto_defense.sh & persistent services..."
 cat << 'EOF' > "$HOME/auto_defense.sh"
 #!/bin/bash
-mapfile -t ATTACKER_IPS < <(awk '$9 == 404 || $9 == 403 {print $1}' /var/log/apache2/access.log 2>/dev/null | sort | uniq -c | awk '$1 > 20 {print $2}')
+LOG_FILE="/var/log/apache2/access.log"
+STATE_FILE="/var/run/cse487_defense.offset"
+[[ -f "$LOG_FILE" ]] || exit 0
+
+LAST_LINE=0
+[[ -f "$STATE_FILE" ]] && LAST_LINE=$(cat "$STATE_FILE" 2>/dev/null || echo 0)
+TOTAL_LINES=$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)
+[[ "$TOTAL_LINES" -lt "$LAST_LINE" ]] && LAST_LINE=0
+[[ "$TOTAL_LINES" -eq "$LAST_LINE" ]] && exit 0
+
+mapfile -t ATTACKER_IPS < <(
+    sed -n "$((LAST_LINE + 1)),${TOTAL_LINES}p" "$LOG_FILE" \
+    | awk '($9 == 404 || $9 == 403) && $7 != "/favicon.ico" {print $1}' \
+    | sort | uniq -c | awk '$1 > 20 {print $2}'
+)
+
+BANNED_ANY=0
 for ATTACKER_IP in "${ATTACKER_IPS[@]}"; do
     [[ -z "$ATTACKER_IP" || "$ATTACKER_IP" == "127.0.0.1" || "$ATTACKER_IP" == "::1" ]] && continue
     ESCAPED_IP="${ATTACKER_IP//./\\.}"
@@ -1716,7 +1732,12 @@ for ATTACKER_IP in "${ATTACKER_IPS[@]}"; do
         echo "[AI-Defense Agent] Automated probe detected from $ATTACKER_IP — blocking via UFW!"
         sudo ufw insert 1 deny from "$ATTACKER_IP"
     fi
+    BANNED_ANY=1
 done
+
+if [[ "$BANNED_ANY" -eq 1 ]]; then
+    echo "$TOTAL_LINES" > "$STATE_FILE"
+fi
 EOF
 chmod +x "$HOME/auto_defense.sh"
 

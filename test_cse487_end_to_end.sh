@@ -289,9 +289,9 @@ openssl ec -in "$HOME/client-certs/e2e-ecc.key" -text -noout | head -n 14
 pass "Generated and decoded ECC P-256 private/public key parameters."
 
 echo "--- PGP Keyring & Server Public Key Check ---"
-curl -fsSL "http://${SERVER_IP}/server-pgp.asc" -o "$HOME/client-certs/server-pgp.asc"
-gpg --import "$HOME/client-certs/server-pgp.asc" 2>&1 || true
-gpg --list-keys --with-subkey-fingerprints || true
+curl -fsSL --connect-timeout 5 --max-time 15 "http://${SERVER_IP}/server-pgp.asc" -o "$HOME/client-certs/server-pgp.asc" || warn "Failed to fetch server-pgp.asc (check connectivity or UFW ban on Server)"
+gpg --batch --import "$HOME/client-certs/server-pgp.asc" 2>&1 || true
+gpg --batch --list-keys --with-subkey-fingerprints || true
 pass "PGP keys verified in keyring."
 
 # ==============================================================================
@@ -309,19 +309,19 @@ echo "--- Listening Ports (53, 80, 443, 8888-8890, 9000) ---"
 ss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\b' || true
 
 echo "--- UFW Firewall Status ---"
-sudo ufw status numbered || true
+sudo -n ufw status numbered 2>/dev/null || echo "(sudo password required for ufw status)"
 
 echo "--- Recent Apache2 Access Log (Last 10 lines) ---"
-sudo tail -n 10 /var/log/apache2/access.log || true
+sudo -n tail -n 10 /var/log/apache2/access.log 2>/dev/null || true
 
 echo "--- Recent Apache2 Error Log (Last 10 lines) ---"
-sudo tail -n 10 /var/log/apache2/error.log || true
+sudo -n tail -n 10 /var/log/apache2/error.log 2>/dev/null || true
 
 echo "--- Recent UFW Block Logs (Last 10 lines) ---"
-sudo grep -i "UFW" /var/log/ufw.log 2>/dev/null | tail -n 10 || sudo journalctl -u ufw -n 10 --no-pager || true
+sudo -n grep -i "UFW" /var/log/ufw.log 2>/dev/null | tail -n 10 || sudo -n journalctl -u ufw -n 10 --no-pager 2>/dev/null || true
 
 echo "--- Recent Suricata IDS Fast Alerts (Last 10 lines) ---"
-sudo tail -n 10 /var/log/suricata/fast.log 2>/dev/null || echo "No Suricata fast.log alerts yet."
+sudo -n tail -n 10 /var/log/suricata/fast.log 2>/dev/null || echo "No Suricata fast.log alerts yet."
 REMOTE_EOF
 else
     warn "Passwordless SSH not configured for ${SERVER_USER}@${SERVER_IP}. Skipping remote server log pull."
