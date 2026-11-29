@@ -1,8 +1,6 @@
-# ACME PKI Infrastructure (Server Side)
+# ACME PKI Infrastructure (Server & Client VMs)
 
-> **Status:** Server VM infrastructure and automated deployment are implemented. Client VM scripts and documentation will be added in a future update.
-
-This repository contains the Server VM setup for the **CSE487 PKI & Network Security Lab**, providing a complete two-tier X.509 Public Key Infrastructure (PKI), multi-tier Certificate Authority (CA) Web Portal, BIND9 DNS, Apache2 TLS 1.2/1.3 HTTPS server, `step-ca` ACME server, live OCSP responder, CRL distribution, PGP key exchange, UFW firewall, Suricata IDS, and an automated log-triage defense daemon.
+Complete Server and Client VM infrastructure, automation scripts, and lab guides for the **CSE487 PKI & Network Security Lab**. The repository provides an end-to-end two-tier X.509 Public Key Infrastructure (PKI), multi-tier Certificate Authority (CA) Web Portal, BIND9 DNS, Apache2 TLS 1.2/1.3 HTTPS server, `step-ca` ACME server, live OCSP responder, CRL distribution, PGP mutual certification, UFW + Suricata IDS defense, and Client VM verification & Wireshark inspection tools.
 
 ---
 
@@ -10,129 +8,145 @@ This repository contains the Server VM setup for the **CSE487 PKI & Network Secu
 
 | File | Description |
 | --- | --- |
-| [`setup_server.sh`](./setup_server.sh) | Interactive, persistent Server VM deployment script (v6) covering Phases 1–7 and Bonus Tasks 1–3, plus `systemd` services. |
-| [`Server VM Complete Setup & Viva Guide.pdf`](./Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | 15-page step-by-step terminal handbook and viva reference for manual setup and verification on Debian / Peppermint OS. |
+| [`setup_server.sh`](./setup_server.sh) | Interactive Server VM automated deployment script (v6) covering Phases 1–7, Bonus Tasks 1–3, and persistent `systemd` services. |
+| [`Server VM Complete Setup & Viva Guide.pdf`](./Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | 15-page Server VM terminal handbook and viva reference for manual setup and verification on Debian / Peppermint OS. |
+| [`setup_client.sh`](./setup_client.sh) | Interactive Client VM setup, OS/browser trust-store importer, TLS/ACME/OCSP/PGP test runner, and `viva_demo.sh` generator. |
+| [`Client VM Testing & Viva Guide.pdf`](./Client%20VM%20Testing%20&%20Viva%20Guide.pdf) | 5-page Client VM testing, Wireshark inspection, HTTPS decryption, and viva demonstration handbook. |
 
 ---
 
 ## Architecture & Network Plan
 
-Designed for a two-VM VirtualBox lab (plus host gateway):
+Designed for a two-VM VirtualBox lab plus host gateway:
 
 | Role | Hostname | Default Host-Only IP | Core Responsibilities |
 | --- | --- | --- | --- |
-| **Server VM** *(this repo)* | `server` | `192.168.56.3/24` | Apache2 HTTPS (TLS 1.2/1.3), Multi-Tier CA Web Portal (PHP + SQLite), BIND9 DNS, OpenSSH, RootCA + DV/OV/EV Sub-CAs, CRL & OCSP Responder (`8888`), `step-ca` ACME Server (`9000`), PGP key export/signing, UFW, Suricata IDS, and `auto_defense.sh`. |
-| **Client VM** *(coming later)* | `client` | `192.168.56.4/24` | Browser & Wireshark TLS inspection, ACME short-lived certificate client, CRL/OCSP verification, PGP mutual signing, and probe testing. |
+| **Server VM** | `server` | `192.168.56.3/24` | Apache2 HTTPS (TLS 1.2/1.3), Multi-Tier CA Web Portal (PHP + SQLite), BIND9 DNS, OpenSSH, RootCA + DV/OV/EV Sub-CAs, CRL & OCSP Responder (`8888`), `step-ca` ACME Server (`9000`), PGP key export/signing, UFW, Suricata IDS, and `auto_defense.sh`. |
+| **Client VM** | `client` | `192.168.56.4/24` | Trust store setup (OS + Firefox/LibreWolf), DNS & TLS 1.2/1.3 verification, Wireshark capture & HTTPS decryption, ACME 5-minute cert client, CRL/OCSP checks, PGP mutual signing, and firewall/IDS probe testing. |
 | **Host PC** | `host` | `192.168.56.1` | VirtualBox Host-Only gateway (internal DHCP at `192.168.56.2`). |
 
 ### VirtualBox VM Recommendations (Low-Resource Setup)
 
-- **RAM / Disk:** Works on **1 GB RAM / 10 GB Storage**
-- **Display:** Set **16 MB Video Memory** and disable **3D Acceleration** to preserve RAM for Apache2, BIND9, Suricata, and `step-ca`
+- **RAM / Disk:** Tuned for **1 GB RAM / 10 GB Storage** per VM
+- **Display:** Set **16 MB Video Memory** and disable **3D Acceleration** to reserve RAM for Apache2, BIND9, Suricata, `step-ca`, and Wireshark
+- **Client 1 GB RAM Tip:** Keep only one browser tab open and close idle terminals when running Firefox/LibreWolf and Wireshark simultaneously
 - **Network Adapters (configured while powered off):**
-  - **Adapter 1:** NAT (internet access for packages and GitHub downloads)
+  - **Adapter 1:** NAT (internet access for `apt` packages and GitHub Releases)
   - **Adapter 2:** Host-Only Adapter (VM-to-VM lab network)
-- **Supported OS:** Debian 12/13, Ubuntu 22.04/24.04, Kali, Linux Mint, or Peppermint OS (`apt` + `systemd`)
+- **Client VM Cloning:** If cloning the Client VM from a Server/base VM snapshot, use **Full Clone** and **Generate new MAC addresses for all network adapters**
+- **Supported OS:** Debian 12/13, Ubuntu 22.04/24.04, Kali, Linux Mint, or Peppermint OS (`apt` + `systemd` + `nmcli`)
 
 ---
 
-## Quick Start (Automated Server Deployment)
+## Part 1: Server VM Setup (`setup_server.sh`)
 
-Run [`setup_server.sh`](./setup_server.sh) as your **normal `sudo` user** (do **not** execute directly as `root`):
+Deploy the Server VM first. Run [`setup_server.sh`](./setup_server.sh) as your **normal `sudo` user** (do **not** run directly as `root`):
 
 ```bash
 chmod +x setup_server.sh
 ./setup_server.sh
 ```
 
-### Interactive Configuration Prompts
+### Server Interactive Prompts
 
-The script prompts for the following settings (pressing Enter accepts the defaults):
+Press Enter at any prompt to accept the default:
 
 1. **Primary Domain:** `cse487.com`
-2. **Network Configuration:**
-   - Auto-detects `192.168.56.x` Host-Only IP (or falls back to the first active IP / `192.168.56.3`).
-   - Optionally configures a static IP on `Wired connection 2` via `nmcli` (`ipv4.method manual`, DNS `127.0.0.1`).
+2. **Network Configuration:** Auto-detects `192.168.56.x` (fallback `192.168.56.3`); optionally configures a static IP on `Wired connection 2` via `nmcli` (`ipv4.method manual`, DNS `127.0.0.1`).
 3. **Sub-CA Private Key Passphrase:** min 4 chars (default: `cybersec123`)
 4. **`step-ca` ACME Server Password:** min 4 chars (default: `cybersec123`)
 5. **CA Web Portal Admin Credentials:** username (default: `admin`) & password (default: `admin123`)
 6. **Server PGP Key Details:** Real Name (`CSE487 Server`), Email (`admin@<DOMAIN>`), optional passphrase
-7. **Client PGP Public Key (Optional):** Path to `client-pgp.asc` (e.g., `~/client-pgp.asc`) if already copied to the Server VM for immediate import and signing
+7. **Client PGP Public Key (Optional):** Path to `client-pgp.asc` if already copied to the Server VM for immediate import and signing
 
----
+### Server Components Deployed
 
-## Implemented Server Components
-
-### Part A — Core Infrastructure & Two-Tier PKI (Phases 1–7)
-
-#### Phase 1 & 2: Hostname, Updates & Network
-- Sets hostname to `server` (`hostnamectl`) and adds `127.0.1.1 server` to `/etc/hosts`.
-- Runs `apt update && apt upgrade -y`.
-- Optionally applies static IPv4 (`192.168.56.3/24`) and local DNS (`127.0.0.1`) via `nmcli`.
-
-#### Phase 3: Apache2, BIND9 DNS & OpenSSH
+#### Phases 1–3: Base OS, Networking, Apache2, BIND9 DNS & OpenSSH
+- Sets hostname to `server`, maps `127.0.1.1 server` in `/etc/hosts`, runs `apt update && apt upgrade -y`, and optionally sets static IP via `nmcli`.
 - Installs `apache2`, `curl`, `bind9`, `bind9-utils`, `bind9-doc`, `bind9-dnsutils`, `openssh-server`, and `libnss3-tools`.
 - Configures BIND9 (`/etc/bind/named.conf.options` & `/etc/bind/named.conf.local`):
-  - Upstream forwarders `8.8.8.8` and `1.1.1.1` with `recursion yes` and `dnssec-validation no` so both lab and internet domains resolve.
-  - Authoritative forward master zones for `$DOMAIN` (including wildcard `*`) and `local-demo.test` pointing to `$SERVER_IP`.
-  - Reverse `in-addr.arpa` PTR zone mapping `$SERVER_IP` back to `server.$DOMAIN`.
-- Sets the Server VM's own resolver (`/etc/resolv.conf` and active `nmcli` connections) to `127.0.0.1`.
+  - Upstream forwarders `8.8.8.8` and `1.1.1.1` with `recursion yes` and `dnssec-validation no`.
+  - Forward master zones for `$DOMAIN` (including wildcard `* IN A $SERVER_IP`) and `local-demo.test`.
+  - Reverse `in-addr.arpa` PTR zone mapping `$SERVER_IP` to `server.$DOMAIN`.
+- Points the Server VM's own DNS resolver (`nmcli` + `/etc/resolv.conf`) to `127.0.0.1`.
 
-#### Phase 4: Two-Tier PKI Hierarchy (`~/pki`)
-- Builds a Root CA and three Sub-CAs in `~/pki/{rootca,dvsubca,ovsubca,evsubca}`:
-  - **Root CA:** RSA 4096-bit, SHA-256, 10-year validity (`3650` days), `CN=ACME RootCA`, `O=ACME CA Bangladesh`.
-  - **Sub-CAs (`DV`, `OV`, `EV`):** RSA 4096-bit (encrypted key + `-nopass.key` for automated signing), `basicConstraints = critical, CA:TRUE, pathlen:0`, `keyUsage = critical, digitalSignature, cRLSign, keyCertSign`, 10-year validity.
-  - **Database Settings:** `unique_subject = no` in `index.txt.attr` (prevents `TXT_DB error 2` on renewals/duplicate CNs), `copy_extensions = copy` to preserve CSR SANs, serial/CRL numbers starting at `1000`.
-  - **Revocation Extensions:** Embeds `crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl` and `authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888`.
-
-#### Phase 5: Wildcard SSL Certificate & Chain Bundle
-- Generates an RSA 2048-bit wildcard key and CSR for `*.$DOMAIN` with SANs covering `$DOMAIN`, `*.$DOMAIN`, `local-demo.test`, `*.local-demo.test`, `$SERVER_IP`, and `127.0.0.1`.
-- Signs the leaf certificate using **DVSubCA** and builds `wildcard-$DOMAIN-chain.pem` (`Leaf + DVSubCA + RootCA`).
+#### Phases 4–5: Two-Tier PKI Hierarchy & Wildcard Certificate (`~/pki`)
+- **Root CA:** RSA 4096-bit, SHA-256, 10-year validity (`3650` days), `CN=ACME RootCA`, `O=ACME CA Bangladesh`.
+- **Sub-CAs (`dvsubca`, `ovsubca`, `evsubca`):** RSA 4096-bit (encrypted key + `-nopass.key` for automated signing), `basicConstraints = critical, CA:TRUE, pathlen:0`, `keyUsage = critical, digitalSignature, cRLSign, keyCertSign`, 10-year validity.
+- **OpenSSL Database:** `unique_subject = no` in `index.txt.attr` (prevents `TXT_DB error 2` on duplicate CNs/renewals), `copy_extensions = copy` for SANs, serial/CRL numbers starting at `1000`.
+- **AIA/CDP Extensions:** Embeds `crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl` and `authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888`.
+- **Wildcard SSL Cert:** RSA 2048-bit key signed by DVSubCA with SANs for `$DOMAIN`, `*.$DOMAIN`, `local-demo.test`, `*.local-demo.test`, `$SERVER_IP`, and `127.0.0.1`, bundled into `wildcard-$DOMAIN-chain.pem` (`Leaf + DVSubCA + RootCA`).
 
 #### Phase 6: Apache2 TLS 1.2/1.3 & Multi-Tier CA Web Portal
-- Configures Apache2 HTTPS (`$DOMAIN-ssl.conf`, port `443`) enforcing `SSLProtocol -all +TLSv1.2 +TLSv1.3`.
-- Configures HTTP (`000-default.conf`, port `80`) to redirect web traffic (`302`) to HTTPS while keeping `/RootCA.pem`, `/ACMERootCA.pem`, `/server-pgp.asc`, `/crl/*`, and `?download=*` accessible over HTTP.
-- Deploys `/var/www/html/index.php` backed by SQLite (`/var/lib/ca-portal/portal.db` with `users` and `user_certs` tables):
-  - **Public Trust Downloads:** Root CA, DV/OV/EV Sub-CAs, DV CRL, and stub `instructions.pdf`.
-  - **Auth & RBAC:** User registration/login and seeded Admin account (Admin views all certificates; subscribers view and manage only their own).
-  - **Step 1 (Key & CSR Generator):** Generates RSA-2048 or ECC (`prime256v1` / P-256) keys with optional AES-256 encryption, displays OpenSSL-decoded parameters, and provides one-click `.key` and `.csr` downloads.
-  - **Step 2 (Multi-Tier Signing):** Signs pasted or generated CSRs under **DV**, **OV**, or **EV** Sub-CA with custom comma-separated SANs (auto-populates from CSR CN if left blank) and provides a one-click `-chain.pem` download.
-  - **Step 3 (Lifecycle Management):** Certificate inventory table with one-click **Renew** (generates new key/CSR/cert under the same tier and SANs, revokes the old cert, updates CRL) and **Revoke** (revokes cert and regenerates the tier's CRL).
+- **HTTPS (`$DOMAIN-ssl.conf`, port `443`):** Enforces `SSLProtocol -all +TLSv1.2 +TLSv1.3`.
+- **HTTP (`000-default.conf`, port `80`):** Redirects web traffic (`302`) to HTTPS while keeping `/RootCA.pem`, `/ACMERootCA.pem`, `/server-pgp.asc`, `/crl/*`, and `?download=*` accessible over plain HTTP.
+- **CA Portal (`/var/www/html/index.php` + `/var/lib/ca-portal/portal.db`):**
+  - Public downloads for Root CA, DV/OV/EV Sub-CAs, DV CRL, and stub `instructions.pdf`.
+  - Subscriber registration/login and seeded Admin login (`users` and `user_certs` SQLite tables).
+  - **Step 1:** Generate RSA-2048 or ECC (`prime256v1` / P-256) Key Pair & CSR (optional AES-256 encryption), view OpenSSL-decoded parameters, and download `.key` / `.csr`.
+  - **Step 2:** Sign CSR under **DV**, **OV**, or **EV** Sub-CA with custom comma-separated SANs and download `-chain.pem`.
+  - **Step 3:** Certificate inventory with ownership-enforced one-click **Renew** and **Revoke** (regenerates CRL).
 
 #### Phase 7: UFW Firewall & Suricata IDS
-- Configures UFW with default-deny incoming, default-allow outgoing, `medium` logging, and opens:
-  - `22/tcp` (OpenSSH, with `ufw limit 22/tcp` brute-force protection)
-  - `53` (BIND9 DNS)
-  - `80/tcp` (Apache2 HTTP)
-  - `443/tcp` (Apache2 HTTPS)
-  - `8888/tcp` (OpenSSL OCSP Responder)
-  - `9000/tcp` (`step-ca` ACME Server)
-- Runs `suricata-update` and enables the `suricata` service.
+- Default-deny incoming, default-allow outgoing, `medium` logging, allowing `22/tcp` (with `ufw limit 22/tcp`), `53`, `80/tcp`, `443/tcp`, `8888/tcp`, and `9000/tcp`.
+- Runs `suricata-update` and enables `suricata`.
+
+#### Bonus 1–3 & Persistent `systemd` Services
+- **Bonus 1 (`step-ca` ACME Server):** Installs latest `step-cli` & `step-ca` `.deb` packages from GitHub Releases, initializes **CyberSec ACME CA** on `:9000` with 5-minute certificate claims (`min: 1m`, `max: 5m`, `default: 5m`), publishes `/var/www/html/ACMERootCA.pem`, and imports both Root CAs into Server OS & LibreWolf/Firefox NSS trust stores.
+- **Bonus 2 (CRL, OCSP, ECC vs. RSA, PGP):** Runs a test revocation (`revoke-test.$DOMAIN`), generates `~/rsa.key` & `~/ecc.key`, creates Server PGP key, and exports `/var/www/html/server-pgp.asc` (and optionally signs `client-pgp.asc`).
+- **Bonus 3 (`auto_defense.sh` & `systemd`):** Creates `~/auto_defense.sh` (detects any IP with `> 20` HTTP `404`/`403` hits in `/var/log/apache2/access.log` and blocks it via `sudo ufw insert 1 deny from "$ATTACKER_IP"`). Enables three persistent services:
+  - `step-ca.service` — ACME server (`:9000`)
+  - `cse487-ocsp.service` — OpenSSL OCSP responder (`:8888`)
+  - `cse487-defense.service` — Runs `~/auto_defense.sh` every 2 seconds as `root`
 
 ---
 
-### Part B — Bonus Features & Persistence (Bonus 1–3)
+## Part 2: Client VM Setup & Testing (`setup_client.sh`)
 
-#### Bonus 1: `step-ca` ACME Server & Trust Store Integration
-- Downloads the latest `step-cli` and `step-ca` `amd64.deb` packages directly from GitHub Releases (bypassing Smallstep repo TLS and GitHub API rate-limit issues).
-- Initializes **CyberSec ACME CA** listening on `:9000` (`~/.step/config/ca.json`) with an ACME provisioner configured for short-lived certificates:
-  - `minTLSCertDuration`: `1m`
-  - `maxTLSCertDuration`: `5m`
-  - `defaultTLSCertDuration`: `5m`
-- Publishes the ACME root cert at `/var/www/html/ACMERootCA.pem`.
-- Installs both `RootCA.pem` and `ACMERootCA.pem` into the Server OS trust store (`/usr/local/share/ca-certificates/` + `update-ca-certificates`) and LibreWolf/Firefox NSS profiles (`certutil`).
+Once the Server VM is running, run [`setup_client.sh`](./setup_client.sh) on the Client VM as your **normal `sudo` user** (do **not** run directly as `root`):
 
-#### Bonus 2: CRL, Live OCSP Responder, RSA vs. ECC & PGP Web of Trust
-- Runs a test revocation (`revoke-test.$DOMAIN`) and generates `/var/www/html/crl/dvsubca.crl`.
-- Generates `~/rsa.key` (RSA 2048-bit) and `~/ecc.key` (ECC `prime256v1`) for key-size comparison.
-- Generates a 2048-bit Server PGP key pair in GnuPG, exports the ASCII-armored public key to `~/server-pgp.asc` and `/var/www/html/server-pgp.asc`, and optionally imports/signs `client-pgp.asc`.
+```bash
+chmod +x setup_client.sh
+./setup_client.sh
+```
 
-#### Bonus 3: Automated Log-Triage Defense & `systemd` Services
-- Creates `~/auto_defense.sh`, which inspects `/var/log/apache2/access.log` for any source IP generating **more than 20 HTTP `404` or `403` errors** and blocks it immediately via `sudo ufw insert 1 deny from "$ATTACKER_IP"`.
-- Registers and starts three persistent `systemd` units:
-  - `step-ca.service` — Smallstep ACME server (`:9000`)
-  - `cse487-ocsp.service` — OpenSSL OCSP responder (`:8888`)
-  - `cse487-defense.service` — Runs `~/auto_defense.sh` in a 2-second loop as `root`
+### Client Interactive Prompts
+
+1. **Server Primary Domain:** `cse487.com`
+2. **Server VM Host-Only IP:** `192.168.56.3`
+3. **Client Network Configuration:** Auto-detects `192.168.56.x` (fallback `192.168.56.4`); optionally configures static IP on `Wired connection 2` via `nmcli` with DNS pointed to `$SERVER_IP`.
+4. **Passwordless SSH Setup (Optional):** Generates `~/.ssh/id_ed25519` and runs `ssh-copy-id` to `<SERVER_USER>@<SERVER_IP>`.
+5. **Client PGP Key Details:** Real Name (`CSE487 Client`) and Email (`client@<DOMAIN>`).
+6. **Automated Bonus Demos:** Option to run ACME 5-min cert request, OCSP check, and ECC/RSA generation immediately (`Y/n`, default `Y`).
+
+### Client Components & Tasks Executed
+
+#### Phase 1: Hostname, DNS & SSH
+- Sets hostname to `client` and updates `/etc/hosts` (`127.0.1.1 client`) to avoid mDNS/NetBIOS collisions when cloned.
+- Points DNS (`nmcli` + `/etc/resolv.conf`) to `$SERVER_IP` so all queries resolve via the Server's BIND9 service.
+
+#### Phase 2: Tooling Installation
+- Installs `curl`, `wget`, `dnsutils`, `netcat-openbsd`, `apache2-utils`, `libnss3-tools`, `gnupg`, `openssl`, and `wireshark` (enables non-root capture via `wireshark-common/install-setuid` and adds `$USER` to the `wireshark` group — requires one re-login for Wireshark GUI capture).
+
+#### Phase 3: Trust Stores & DNS / TLS Verification
+- Downloads `RootCA.pem`, `dvsubca.crt`, and `dvsubca.crl` (`revoked_list.crl`) into `~/client-certs/`.
+- Installs `RootCA.pem` into Debian OS trust (`/usr/local/share/ca-certificates/ProjectRootCA.crt` + `update-ca-certificates`) and Firefox/LibreWolf NSS profiles (`certutil`), and enables local CRL testing in `user.js`.
+- Verifies wildcard DNS (`www.$DOMAIN`, `cse.$DOMAIN`, `local-demo.test`) and TLS 1.2 / TLS 1.3 handshakes (`Verify return code: 0 (ok)`).
+
+#### Phase 4: Firewall Probe & HTTP Load Test
+- Probes closed port `23` (`nc -zv -w 2 "$SERVER_IP" 23`) to generate a `UFW BLOCK` entry on the Server VM.
+- Runs ApacheBench HTTP load against the Server (`ab -n 50 -c 5 http://${SERVER_IP}/RootCA.pem` in script; `ab -n 100 -c 10 http://$SERVER_IP/` in the guide).
+
+#### Bonus 1–3 & Interactive Viva Demo Helper (`~/client-certs/viva_demo.sh`)
+- Installs `step-cli` from GitHub Releases, trusts `ACMERootCA.pem` in OS + browser NSS stores, and requests a 5-minute ACME certificate (`client.$DOMAIN`) via `--standalone` HTTP-01.
+- Generates `~/client-certs/rsa-${DOMAIN}.key` and `~/client-certs/ecc-${DOMAIN}.key`, queries the Server OCSP responder (`:8888`), generates Client PGP key (`~/client-certs/client-pgp.asc`), and imports & signs `server-pgp.asc`.
+- Creates an interactive menu script at `~/client-certs/viva_demo.sh` with 6 demo actions:
+  1. Verify DNS + TLS 1.2 & TLS 1.3 handshakes
+  2. Request a new 5-minute ACME certificate (`HTTP-01`)
+  3. Refresh CRL & query live OCSP responder (`:8888`)
+  4. Launch Firefox/LibreWolf with `SSLKEYLOGFILE=~/client-certs/sslkeys.log` for Wireshark HTTPS decryption
+  5. Decode ECC P-256 vs. RSA-2048 key parameters
+  6. Send 25 rapid `404` probes to trigger the Server's automated UFW IP ban
 
 ---
 
@@ -152,42 +166,65 @@ The script prompts for the following settings (pressing Enter accepts the defaul
 
 ---
 
-## Verification & Monitoring Commands
+## Verification & Wireshark Workflows
+
+### Server VM Checks
 
 ```bash
-# Check DNS resolution (forward & reverse)
+# DNS resolution (forward & reverse)
 dig +short cse487.com @127.0.0.1
 dig -x 192.168.56.3 @127.0.0.1
 
-# Check active listening ports (53, 80, 443, 8888, 9000)
+# Active listening ports (53, 80, 443, 8888, 9000)
 ss -tulpn | grep -E ':(53|80|443|8888|9000)\b'
 
-# Check systemd service statuses
+# Persistent systemd services
 sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-defense
 
 # Query ACME directory
 curl -sk "https://127.0.0.1:9000/acme/acme/directory" | head -n 5
 
-# Query OCSP status for the test-revoked certificate
-openssl ocsp -CAfile ~/pki/rootca/certs/rootca.crt \
-  -issuer ~/pki/dvsubca/certs/dvsubca.crt \
-  -cert ~/test-revoke.crt \
-  -url http://127.0.0.1:8888
-
-# Live defense & IDS logs
+# Defense & IDS logs
 sudo ufw status numbered
 sudo grep "UFW BLOCK" /var/log/ufw.log | tail -n 20
 sudo tail -n 20 /var/log/suricata/fast.log
 ```
 
+### Client VM Wireshark & OCSP Checks
+
+- **Client ↔ Server Isolation:** `ip.addr == 192.168.56.3 && ip.addr == 192.168.56.4`
+- **Normal HTTP / HTTPS Traffic:** `(http || tls) && ip.addr == 192.168.56.3`
+- **Blocked Probes / High-Rate Traffic:** `(tcp.flags.syn == 1 && tcp.flags.ack == 0 && ip.addr == 192.168.56.3) || tcp.flags.reset == 1`
+- **HTTPS Decryption in Wireshark:** Launch browser with `SSLKEYLOGFILE=~/client-certs/sslkeys.log` (option `4` in `viva_demo.sh`), configure Wireshark via **Edit → Preferences → Protocols → TLS → (Pre)-Master-Secret log filename**, then export HTTP objects (**File → Export Objects → HTTP**) to reconstruct `instructions.pdf`.
+- **Live OCSP Check for Server Leaf Cert (from Client VM):**
+  ```bash
+  openssl s_client -connect "$SERVER_IP:443" -servername "www.$DOMAIN" < /dev/null 2>/dev/null \
+    | openssl x509 -out ~/client-certs/server-leaf.crt
+  openssl ocsp -CAfile ~/client-certs/RootCA.pem \
+    -issuer ~/client-certs/dvsubca.crt \
+    -url "http://$SERVER_IP:8888" \
+    -cert ~/client-certs/server-leaf.crt
+  ```
+
 ---
 
-## Known Issues & Caveats (Server Side)
+## Known Issues & Caveats
 
-The following behaviors and limitations exist in the current [`setup_server.sh`](./setup_server.sh) implementation:
+The following behaviors and limitations exist in the current scripts and guides:
 
-1. **OCSP Responder Only Serves DVSubCA:** `cse487-ocsp.service` starts `openssl ocsp` using `~/pki/dvsubca/index.txt` and `dvsubca.crt`. Although `ovsubca/openssl.cnf` and `evsubca/openssl.cnf` also include `authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888`, querying port `8888` for OV or EV certificates will not resolve against `ovsubca` or `evsubca` indexes.
-2. **Repeated UFW Rule Insertion in `auto_defense.sh`:** `cse487-defense.service` runs `~/auto_defense.sh` every 2 seconds without checking whether `$ATTACKER_IP` already has a `DENY` rule in UFW. Once an IP accumulates `> 20` `404`/`403` entries in `/var/log/apache2/access.log`, `ufw insert 1 deny from "$ATTACKER_IP"` will keep re-inserting rules on subsequent iterations until the log is cleared/rotated (and `head -n 1` processes only the first matching IP).
-3. **Destructive PKI & Portal DB Reset on Re-run:** Re-running `setup_server.sh` deletes `~/pki` and `/var/lib/ca-portal/portal.db` (Phase 4) while keeping any existing `~/.step/config/ca.json` if already present (Bonus 1).
-4. **Web Portal UI Links vs. Multi-Tier CRLs:** The portal header button links only to `/crl/dvsubca.crl` (OV/EV CRLs are generated at `/crl/ovsubca.crl` and `/crl/evsubca.crl` when certs are revoked, without top-bar buttons), and `/var/www/html/instructions.pdf` is a minimal placeholder file (`%PDF-1.4 Sample Project File`).
-5. **Lab-Only Security Posture:** The PHP portal invokes OpenSSL CLI commands directly for key/CSR generation and signing, and stores `*-nopass.key` files for automated Sub-CA signing. Intended strictly for isolated lab demonstrations.
+1. **ACME HTTP-01 Challenge (`client.$DOMAIN` DNS & Port 80 Privileges):**
+   - In [`setup_server.sh`](./setup_server.sh), `/etc/bind/db.$DOMAIN` defines `* IN A $SERVER_IP` with no dedicated `A` record for `client`. Consequently, `client.$DOMAIN` resolves to `$SERVER_IP` (`192.168.56.3`) instead of `$CLIENT_IP` (`192.168.56.4`), causing `step-ca` HTTP-01 validation from the Server to connect to Apache2 on the Server rather than the Client's `--standalone` listener.
+   - Additionally, [`setup_client.sh`](./setup_client.sh) runs `step ca certificate ... --standalone` without `sudo` (unlike [`Client VM Testing & Viva Guide.pdf`](./Client%20VM%20Testing%20&%20Viva%20Guide.pdf)), which requires `sudo` or `CAP_NET_BIND_SERVICE` to bind port `80`.
+2. **OCSP Responder Scope & Client Query Target:**
+   - On the Server, `cse487-ocsp.service` only indexes `~/pki/dvsubca/index.txt` (`dvsubca.crt`), even though `ovsubca/openssl.cnf` and `evsubca/openssl.cnf` also advertise `authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888`.
+   - In [`setup_client.sh`](./setup_client.sh) (and `viva_demo.sh` option `3`), the OCSP check passes `-issuer RootCA.pem -cert dvsubca.crt` to port `8888`, whereas the Server's OCSP responder only tracks leaf certificates issued by `dvsubca` (use `server-leaf.crt` with `-issuer dvsubca.crt` as shown in the Client PDF guide).
+3. **Repeated UFW Rule Insertion in `auto_defense.sh`:**
+   - `cse487-defense.service` executes `~/auto_defense.sh` every 2 seconds without checking if `$ATTACKER_IP` is already blocked in UFW. Once an IP exceeds 20 `404`/`403` entries in `/var/log/apache2/access.log`, `ufw insert 1 deny from "$ATTACKER_IP"` repeats on every cycle until the log is rotated/cleared (and `head -n 1` processes only the first matching IP).
+   - Running option `6` in `viva_demo.sh` intentionally triggers this ban against the Client VM; delete the resulting UFW rule on the Server VM (`sudo ufw status numbered` / `sudo ufw delete <num>`) afterwards to restore Client access.
+4. **Destructive PKI & Portal DB Reset on Server Re-run:**
+   - Re-running [`setup_server.sh`](./setup_server.sh) removes `~/pki` and `/var/lib/ca-portal/portal.db` (Phase 4) while skipping `step ca init` if `~/.step/config/ca.json` already exists (Bonus 1).
+5. **Client `user.js` Overwrite & Script Filename References:**
+   - [`setup_client.sh`](./setup_client.sh) overwrites `$PROF_DIR/user.js` inside Firefox/LibreWolf profiles with CRL testing preferences.
+   - Internal comments/instructions in [`setup_client.sh`](./setup_client.sh) and [`Client VM Testing & Viva Guide.pdf`](./Client%20VM%20Testing%20&%20Viva%20Guide.pdf) reference `setup_cse487_server_v6.sh` and `setup_cse487_client.sh`, which correspond to [`setup_server.sh`](./setup_server.sh) and [`setup_client.sh`](./setup_client.sh) in this repository.
+6. **Web Portal UI & Lab-Only Security Posture:**
+   - The portal header links only to `/crl/dvsubca.crl` (OV/EV CRLs are generated at `/crl/ovsubca.crl` and `/crl/evsubca.crl`), `/var/www/html/instructions.pdf` is a minimal placeholder (`%PDF-1.4 Sample Project File`), and the PHP portal invokes OpenSSL CLI commands directly using `*-nopass.key` files — intended strictly for isolated lab demonstrations.
