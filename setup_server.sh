@@ -442,6 +442,7 @@ sudo chown root:root "/etc/ssl/private/local-demo.test.key"
 sudo a2enmod ssl headers rewrite
 sudo mkdir -p /var/www/html/crl /var/www/local-demo /var/lib/ca-portal /var/lib/ca-portal/gnupg
 sudo cp "$HOME/pki/rootca/certs/rootca.crt" /var/www/html/RootCA.pem
+sudo chmod 644 /var/www/html/RootCA.pem
 
 cat << 'EOF' | sudo tee /var/www/local-demo/index.html > /dev/null
 <!DOCTYPE html>
@@ -597,6 +598,7 @@ with open("/var/www/html/instructions.pdf", "wb") as f:
     f.write(pdf)
 PYEOF
 
+sudo chmod 644 /var/www/html/instructions.pdf
 sudo chown -R www-data:www-data /var/lib/ca-portal
 sudo chmod 770 /var/lib/ca-portal
 sudo chmod 700 /var/lib/ca-portal/gnupg
@@ -1601,9 +1603,11 @@ with open(p, "w") as f:
 '
 
 sudo cp "$HOME/.step/certs/root_ca.crt" /var/www/html/ACMERootCA.pem
+sudo chmod 644 /var/www/html/ACMERootCA.pem
 
 sudo cp "$HOME/pki/rootca/certs/rootca.crt" /usr/local/share/ca-certificates/acme-rootca.crt
 sudo cp "$HOME/.step/certs/root_ca.crt" /usr/local/share/ca-certificates/acme-step-rootca.crt
+sudo chmod 644 /usr/local/share/ca-certificates/acme-rootca.crt /usr/local/share/ca-certificates/acme-step-rootca.crt
 sudo update-ca-certificates
 
 for PROF_DIR in "$HOME"/.librewolf/*.default* "$HOME"/.mozilla/firefox/*.default*; do
@@ -1666,6 +1670,7 @@ fi
 
 gpg --export -a "$PGP_EMAIL" > "$HOME/server-pgp.asc"
 sudo cp "$HOME/server-pgp.asc" /var/www/html/server-pgp.asc
+sudo chmod 644 /var/www/html/server-pgp.asc
 
 # Seed portal GPG keyring (/var/lib/ca-portal/gnupg) so web UI can sign Client PGP keys
 if [[ -z "$PGP_PASS" ]]; then

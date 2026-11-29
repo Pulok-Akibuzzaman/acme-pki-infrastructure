@@ -60,17 +60,21 @@ This project builds a **miniature, private version of how real-world internet se
 
 ### Step 2: Set Up the Server VM
 
-Run [`setup_server.sh`](./setup_server.sh) directly from GitHub (`fix/full-spec-compliance` branch) on the **Server VM** (use `bash <(...)` instead of `| bash` so interactive prompts work; if `curl` is missing, run `sudo apt update && sudo apt install -y curl` first):
+Run [`setup_server.sh`](./setup_server.sh) on the **Server VM** as your normal `sudo` user:
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh)
-```
-
-Or download and run locally:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh -o setup_server.sh && chmod +x setup_server.sh && ./setup_server.sh
-```
+- **Option 1 — Run directly from GitHub** (`fix/full-spec-compliance` branch; uses `bash <(...)` so interactive prompts work; run `sudo apt update && sudo apt install -y curl` first if `curl` is missing):
+  ```bash
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh)
+  ```
+- **Option 2 — Download from GitHub and run:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh -o setup_server.sh && chmod +x setup_server.sh && ./setup_server.sh
+  ```
+- **Option 3 — Run locally** (if you already copied `setup_server.sh` or cloned the repo with `git clone -b fix/full-spec-compliance https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git`):
+  ```bash
+  chmod +x setup_server.sh
+  ./setup_server.sh
+  ```
 
 **What it asks you (just press Enter to use the defaults):**
 1. **Primary domain:** `cse487.com`
@@ -94,17 +98,21 @@ curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastr
 
 ### Step 3: Set Up the Client VM
 
-Keep the Server VM running. Run [`setup_client.sh`](./setup_client.sh) directly from GitHub on the **Client VM**:
+Keep the Server VM running. Run [`setup_client.sh`](./setup_client.sh) on the **Client VM** as your normal `sudo` user:
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh)
-```
-
-Or download and run locally:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh -o setup_client.sh && chmod +x setup_client.sh && ./setup_client.sh
-```
+- **Option 1 — Run directly from GitHub:**
+  ```bash
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh)
+  ```
+- **Option 2 — Download from GitHub and run:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh -o setup_client.sh && chmod +x setup_client.sh && ./setup_client.sh
+  ```
+- **Option 3 — Run locally** (if copied or cloned locally):
+  ```bash
+  chmod +x setup_client.sh
+  ./setup_client.sh
+  ```
 
 **What it asks you (press Enter to accept defaults):**
 1. **Server domain:** `cse487.com`
@@ -124,17 +132,21 @@ You can verify the whole system using either the **one-command automated audit s
 
 #### Option A — Run the Automated End-to-End Audit Script (Recommended)
 
-Run [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) directly from GitHub on the **Client VM**:
+Run [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) on the **Client VM**:
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh)
-```
-
-Or download and run locally:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh -o test_cse487_end_to_end.sh && chmod +x test_cse487_end_to_end.sh && ./test_cse487_end_to_end.sh
-```
+- **Option 1 — Run directly from GitHub:**
+  ```bash
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh)
+  ```
+- **Option 2 — Download from GitHub and run:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh -o test_cse487_end_to_end.sh && chmod +x test_cse487_end_to_end.sh && ./test_cse487_end_to_end.sh
+  ```
+- **Option 3 — Run locally** (if copied or cloned locally):
+  ```bash
+  chmod +x test_cse487_end_to_end.sh
+  ./test_cse487_end_to_end.sh
+  ```
 
 It runs **9 automated checks** and saves a clean, timestamped report in `~/client-certs/logs/e2e_audit_<timestamp>.log`:
 1. **Network & DNS:** Pings Server and verifies wildcard `dig` resolution (`cse487.com`, `local-demo.test` → Server; `client.*` & `e2e-test.*` → Client) + reverse PTR lookup.

@@ -250,8 +250,10 @@ curl -fsSL "http://${SERVER_IP}/index.php?download=evsubca" -o "$HOME/client-cer
 curl -fsSL "http://${SERVER_IP}/crl/dvsubca.crl" -o "$HOME/client-certs/revoked_list.crl"
 
 sudo cp "$HOME/client-certs/RootCA.pem" /usr/local/share/ca-certificates/ProjectRootCA.crt
+sudo chmod 644 /usr/local/share/ca-certificates/ProjectRootCA.crt
 if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
     sudo cp "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
+    sudo chmod 644 /usr/local/share/ca-certificates/ACMERootCA.crt
 fi
 sudo update-ca-certificates
 
@@ -359,6 +361,7 @@ fi
 
 curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem"
 sudo cp "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
+sudo chmod 644 /usr/local/share/ca-certificates/ACMERootCA.crt
 sudo update-ca-certificates
 
 for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default*; do
