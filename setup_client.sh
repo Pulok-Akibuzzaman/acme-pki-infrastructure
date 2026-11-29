@@ -302,8 +302,10 @@ fi
 
 for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default*; do
     if [[ -d "$PROF_DIR" ]]; then
+        certutil -D -n "ACME Project RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i "$HOME/client-certs/RootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
         if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
+            certutil -D -n "CyberSec ACME RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
             certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
         fi
         touch "$PROF_DIR/user.js"
@@ -320,8 +322,10 @@ mkdir -p "$HOME/.pki/nssdb"
 if [[ ! -f "$HOME/.pki/nssdb/cert9.db" ]]; then
     certutil -N --empty-password -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 fi
+certutil -D -n "ACME Project RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 certutil -A -n "ACME Project RootCA" -t "C,," -i "$HOME/client-certs/RootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
+    certutil -D -n "CyberSec ACME RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
     certutil -A -n "CyberSec ACME RootCA" -t "C,," -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 fi
 
@@ -366,6 +370,7 @@ sudo update-ca-certificates
 
 for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default*; do
     if [[ -d "$PROF_DIR" ]]; then
+        certutil -D -n "CyberSec ACME RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
     fi
 done

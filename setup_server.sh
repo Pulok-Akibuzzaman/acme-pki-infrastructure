@@ -1576,7 +1576,10 @@ mkdir -p "$HOME/.step"
 echo "$STEP_PASS" > "$HOME/.step/password.txt"
 chmod 600 "$HOME/.step/password.txt"
 
-if [[ ! -f "$HOME/.step/config/ca.json" ]]; then
+if [[ ! -f "$HOME/.step/config/ca.json" ]] || ! grep -q "\"$SERVER_IP\"" "$HOME/.step/config/ca.json" || ! grep -q "\"$DOMAIN\"" "$HOME/.step/config/ca.json"; then
+    sudo systemctl stop step-ca 2>/dev/null || true
+    pkill -f "step-ca" 2>/dev/null || true
+    rm -rf "$HOME/.step/certs" "$HOME/.step/config" "$HOME/.step/db" "$HOME/.step/secrets" "$HOME/.step/templates"
     step ca init \
       --name="CyberSec ACME CA" \
       --dns="$SERVER_IP,127.0.0.1,$DOMAIN,acme.$DOMAIN,www.$DOMAIN" \
