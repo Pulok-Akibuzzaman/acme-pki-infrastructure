@@ -30,6 +30,7 @@ This project builds a **miniature, private version of how real-world internet se
 | [`Client VM Testing & Viva Guide.pdf`](./Client%20VM%20Testing%20&%20Viva%20Guide.pdf) | Step-by-step testing, Wireshark packet inspection, and viva guide for the **Client VM**. |
 | [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) | Automated **9-step End-to-End Audit Script** (v2) run from the Client VM against the Server VM (saves full report logs). |
 | [`End-to-End System Verification Guide.pdf`](./End-to-End%20System%20Verification%20Guide.pdf) | Simple 6-step beginner checklist to verify everything working together after setup. |
+| [`Custom Domain Certificate & Website Viva Guide.pdf`](./Custom%20Domain%20Certificate%20&%20Website%20Viva%20Guide.pdf) | Step-by-step live viva guide for creating `index.html`, issuing a cert, configuring DNS & Apache2 HTTPS for any new faculty-given domain. |
 
 ---
 
