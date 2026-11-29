@@ -202,6 +202,7 @@ listen-address=127.0.0.1
 bind-interfaces
 no-resolv
 # Lab PKI domains -> Server VM BIND9
+# primary-domain
 server=/${DOMAIN}/${SERVER_IP}
 server=/local-demo.test/${SERVER_IP}
 server=/56.168.192.in-addr.arpa/${SERVER_IP}
@@ -232,43 +233,114 @@ sudo apt clean
 ok "Phase 2 complete: Split-DNS active (Internet + ${DOMAIN} both resolve simultaneously)."
 
 # ==============================================================================
-# PHASE 3: Trust Server's RootCA & Verify DNS + TLS 1.2 / TLS 1.3
+# PHASE 3: Trust RootCA, Deploy Browser Policies/CRL & Verify TLS + Stapling
 # ==============================================================================
-log "Phase 3: Downloading RootCA & DVSubCA, updating trust stores, and verifying TLS..."
+log "Phase 3: Downloading CAs & CRL, configuring OS/browser trust & policies.json..."
 mkdir -p "$HOME/client-certs"
 
 if ! ping -c 2 -W 2 "$SERVER_IP" &>/dev/null; then
-    err "Cannot reach Server VM at $SERVER_IP. Ensure Server VM has 192.168.56.3 active on Host-Only adapter."
+    err "Cannot reach Server VM at $SERVER_IP. Ensure Server VM has $SERVER_IP active on Host-Only adapter."
 fi
 
 curl -fsSL "http://${SERVER_IP}/RootCA.pem" -o "$HOME/client-certs/RootCA.pem"
+curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem" 2>/dev/null || true
 curl -fsSL "http://${SERVER_IP}/index.php?download=dvsubca" -o "$HOME/client-certs/dvsubca.crt"
+curl -fsSL "http://${SERVER_IP}/index.php?download=ovsubca" -o "$HOME/client-certs/ovsubca.crt" 2>/dev/null || true
+curl -fsSL "http://${SERVER_IP}/index.php?download=evsubca" -o "$HOME/client-certs/evsubca.crt" 2>/dev/null || true
 curl -fsSL "http://${SERVER_IP}/crl/dvsubca.crl" -o "$HOME/client-certs/revoked_list.crl"
 
 sudo cp "$HOME/client-certs/RootCA.pem" /usr/local/share/ca-certificates/ProjectRootCA.crt
+sudo chmod 644 /usr/local/share/ca-certificates/ProjectRootCA.crt
+if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
+    sudo cp "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
+    sudo chmod 644 /usr/local/share/ca-certificates/ACMERootCA.crt
+fi
 sudo update-ca-certificates
+
+# Deploy Firefox / LibreWolf Enterprise Policies (Method 2 Local CRL / Trust Anchor)
+POLICY_JSON=$(cat << 'PEOF'
+{
+  "policies": {
+    "Certificates": {
+      "Install": [
+        "/usr/local/share/ca-certificates/ProjectRootCA.crt",
+        "/usr/local/share/ca-certificates/ACMERootCA.crt"
+      ]
+    },
+    "Preferences": {
+      "security.OCSP.enabled": 0,
+      "security.OCSP.require": false
+    }
+  }
+}
+PEOF
+)
+
+for PDIR in /etc/firefox/policies /etc/librewolf/policies; do
+    sudo mkdir -p "$PDIR"
+    printf '%s\n' "$POLICY_JSON" | sudo tee "$PDIR/policies.json" > /dev/null
+done
+for BDIR in /usr/lib/firefox /usr/lib/firefox-esr /usr/share/librewolf; do
+    if [[ -d "$BDIR" ]]; then
+        sudo mkdir -p "$BDIR/distribution"
+        printf '%s\n' "$POLICY_JSON" | sudo tee "$BDIR/distribution/policies.json" > /dev/null
+    fi
+done
+
+# Ensure a browser profile exists if Firefox/LibreWolf has never been opened yet
+if ! compgen -G "$HOME/.mozilla/firefox/*.default*" >/dev/null 2>&1; then
+    for FF_BIN in firefox-esr firefox; do
+        if command -v "$FF_BIN" &>/dev/null; then
+            timeout 4 "$FF_BIN" --headless >/dev/null 2>&1 || true
+            break
+        fi
+    done
+fi
+if ! compgen -G "$HOME/.librewolf/*.default*" >/dev/null 2>&1 && command -v librewolf &>/dev/null; then
+    timeout 4 librewolf --headless >/dev/null 2>&1 || true
+fi
 
 for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default*; do
     if [[ -d "$PROF_DIR" ]]; then
+        certutil -D -n "ACME Project RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i "$HOME/client-certs/RootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
-        cat << EOF > "$PROF_DIR/user.js"
+        if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
+            certutil -D -n "CyberSec ACME RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
+            certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
+        fi
+        touch "$PROF_DIR/user.js"
+        sed -i '/security\.PKIX\.crl\.testing_/d' "$PROF_DIR/user.js"
+        cat << EOF >> "$PROF_DIR/user.js"
 user_pref("security.PKIX.crl.testing_enabled", true);
 user_pref("security.PKIX.crl.testing_path", "$HOME/client-certs/revoked_list.crl");
 EOF
     fi
 done
 
+# Also trust CAs in Chrome/Chromium NSS DB (~/.pki/nssdb) if present or create it
+mkdir -p "$HOME/.pki/nssdb"
+if [[ ! -f "$HOME/.pki/nssdb/cert9.db" ]]; then
+    certutil -N --empty-password -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+fi
+certutil -D -n "ACME Project RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+certutil -A -n "ACME Project RootCA" -t "C,," -i "$HOME/client-certs/RootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
+    certutil -D -n "CyberSec ACME RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+    certutil -A -n "CyberSec ACME RootCA" -t "C,," -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+fi
+
 echo "  -> Lab DNS Check (www.$DOMAIN):      $(dig +short "www.$DOMAIN")"
 echo "  -> Lab DNS Check (cse.$DOMAIN):      $(dig +short "cse.$DOMAIN")"
+echo "  -> Lab DNS Check (client.$DOMAIN):   $(dig +short "client.$DOMAIN")"
 echo "  -> Lab DNS Check (local-demo.test):  $(dig +short "local-demo.test")"
 echo "  -> Internet DNS Check (google.com):  $(dig +short google.com | head -n 1)"
 
 echo "  -> TLS 1.2 Handshake:"
-openssl s_client -connect "www.${DOMAIN}:443" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code" || true
-echo "  -> TLS 1.3 Handshake:"
-openssl s_client -connect "www.${DOMAIN}:443" -tls1_3 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code" || true
+openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code" || true
+echo "  -> TLS 1.3 Handshake + OCSP Stapling:"
+openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code|OCSP Response Status|Cert Status" || true
 curl -Is "https://cse.${DOMAIN}" | head -n 3
-ok "Phase 3 complete: RootCA trusted, Internet DNS working & TLS 1.2/1.3 verified."
+ok "Phase 3 complete: RootCA, policies.json, user.js CRL & TLS 1.2/1.3 verified."
 
 # ==============================================================================
 # PHASE 4: Authorized Firewall Probe & HTTP Load Check
@@ -281,7 +353,7 @@ ok "Phase 4 complete."
 # ==============================================================================
 # BONUS 1: Install step-cli, Trust ACMERootCA & Request 5-Min Short-Lived Cert
 # ==============================================================================
-log "Bonus 1: Installing step-cli & trusting ACMERootCA.pem..."
+log "Bonus 1: Installing step-cli & testing 5-minute ACME HTTP-01 certificate..."
 if ! command -v step &>/dev/null; then
     rm -f /tmp/step-cli_amd64.deb
     CLI_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smallstep/cli/releases/latest | awk -F'/' '{print $NF}')
@@ -293,23 +365,26 @@ fi
 
 curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem"
 sudo cp "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
+sudo chmod 644 /usr/local/share/ca-certificates/ACMERootCA.crt
 sudo update-ca-certificates
 
 for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default*; do
     if [[ -d "$PROF_DIR" ]]; then
+        certutil -D -n "CyberSec ACME RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
     fi
 done
 
 if [[ "$RUN_DEMOS" =~ ^[Yy]$ ]]; then
     rm -f "$HOME/client-certs/acme-${DOMAIN}.crt" "$HOME/client-certs/acme-${DOMAIN}.key"
-    step ca certificate "client.${DOMAIN}" \
+    sudo step ca certificate "client.${DOMAIN}" \
       "$HOME/client-certs/acme-${DOMAIN}.crt" \
       "$HOME/client-certs/acme-${DOMAIN}.key" \
       --provisioner acme \
       --ca-url "https://${SERVER_IP}:9000" \
       --root "$HOME/client-certs/ACMERootCA.pem" \
       --standalone --force
+    sudo chown "$USER":"$USER" "$HOME/client-certs/acme-${DOMAIN}.crt" "$HOME/client-certs/acme-${DOMAIN}.key"
     echo "  -> Short-lived ACME Certificate Validity Window (5 minutes):"
     openssl x509 -in "$HOME/client-certs/acme-${DOMAIN}.crt" -noout -dates
 fi
@@ -318,16 +393,30 @@ ok "Bonus 1 complete."
 # ==============================================================================
 # BONUS 2 & 3: OCSP Responder Check, ECC vs RSA Keys & PGP Mutual Certification
 # ==============================================================================
-log "Bonus 2 & 3: Generating ECC/RSA keys, testing OCSP, and setting up PGP..."
+log "Bonus 2 & 3: Generating ECC/RSA keys, testing OCSP (leaf & revoked), and PGP..."
 openssl genrsa -out "$HOME/client-certs/rsa-${DOMAIN}.key" 2048
 openssl ecparam -name prime256v1 -genkey -noout -out "$HOME/client-certs/ecc-${DOMAIN}.key"
 
 if [[ "$RUN_DEMOS" =~ ^[Yy]$ ]] && [[ -f "$HOME/client-certs/dvsubca.crt" ]]; then
-    echo "  -> Querying Server Live OCSP Responder (Port 8888) for dvsubca.crt:"
-    openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
-      -issuer "$HOME/client-certs/RootCA.pem" \
-      -url "http://${SERVER_IP}:8888" \
-      -cert "$HOME/client-certs/dvsubca.crt" 2>&1 | grep -E "dvsubca\.crt:|This Update|Next Update" || true
+    openssl s_client -connect "${SERVER_IP}:443" -servername "www.${DOMAIN}" < /dev/null 2>/dev/null \
+      | openssl x509 -out "$HOME/client-certs/server-leaf.crt" || true
+    openssl s_client -connect "${SERVER_IP}:443" -servername "local-demo.test" < /dev/null 2>/dev/null \
+      | openssl x509 -out "$HOME/client-certs/local-demo-leaf.crt" || true
+
+    if [[ -s "$HOME/client-certs/server-leaf.crt" ]]; then
+        echo "  -> Querying Live OCSP (Port 8888) for valid server-leaf.crt:"
+        openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
+          -issuer "$HOME/client-certs/dvsubca.crt" \
+          -url "http://${SERVER_IP}:8888" \
+          -cert "$HOME/client-certs/server-leaf.crt" 2>&1 | grep -E "server-leaf\.crt:|This Update|Next Update" || true
+    fi
+    if [[ -s "$HOME/client-certs/local-demo-leaf.crt" ]]; then
+        echo "  -> Querying Live OCSP (Port 8888) for revoked local-demo-leaf.crt:"
+        openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
+          -issuer "$HOME/client-certs/dvsubca.crt" \
+          -url "http://${SERVER_IP}:8888" \
+          -cert "$HOME/client-certs/local-demo-leaf.crt" 2>&1 | grep -E "local-demo-leaf\.crt:|Revocation" || true
+    fi
 fi
 
 if ! gpg --list-keys "$PGP_EMAIL" &>/dev/null; then
@@ -369,33 +458,41 @@ export SERVER_IP="$SERVER_IP"
 export CLIENT_IP="$CLIENT_IP"
 
 echo "=== CSE487 Client Viva Quick-Demo Menu ==="
-echo "1) Verify DNS + TLS 1.2 & TLS 1.3 Handshakes"
+echo "1) Verify DNS + TLS 1.2 / TLS 1.3 & OCSP Stapling"
 echo "2) Request New 5-Minute ACME Certificate (HTTP-01)"
 echo "3) Refresh CRL & Query Live OCSP Responder (Port 8888)"
 echo "4) Launch Browser with SSLKEYLOGFILE (Wireshark HTTPS Decryption)"
 echo "5) Decode RSA vs ECC Key Parameters"
 echo "6) Run Simulated Automated Fuzzing Burst (WARNING: triggers Server UFW IP Ban!)"
 echo "7) Swap Viva Domain Live (updates split-DNS to any examiner domain)"
-read -rp "Choose option [1-7]: " OPT
+echo "8) Open Revoked Demo Site (https://local-demo.test) in Browser"
+read -rp "Choose option [1-8]: " OPT
 
 case "\$OPT" in
   1)
     dig +short "www.\$DOMAIN"
-    openssl s_client -connect "www.\$DOMAIN:443" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
-    openssl s_client -connect "www.\$DOMAIN:443" -tls1_3 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
+    openssl s_client -connect "www.\$DOMAIN:443" -servername "www.\$DOMAIN" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
+    openssl s_client -connect "www.\$DOMAIN:443" -servername "www.\$DOMAIN" -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code|OCSP Response Status|Cert Status"
     curl -I "https://cse.\$DOMAIN"
     ;;
   2)
     rm -f "\$HOME/client-certs/acme-\$DOMAIN.crt" "\$HOME/client-certs/acme-\$DOMAIN.key"
-    step ca certificate "client.\$DOMAIN" "\$HOME/client-certs/acme-\$DOMAIN.crt" "\$HOME/client-certs/acme-\$DOMAIN.key" \
+    sudo step ca certificate "client.\$DOMAIN" "\$HOME/client-certs/acme-\$DOMAIN.crt" "\$HOME/client-certs/acme-\$DOMAIN.key" \
       --provisioner acme --ca-url "https://\$SERVER_IP:9000" --root "\$HOME/client-certs/ACMERootCA.pem" --standalone --force
+    sudo chown "\$USER":"\$USER" "\$HOME/client-certs/acme-\$DOMAIN.crt" "\$HOME/client-certs/acme-\$DOMAIN.key"
     openssl x509 -in "\$HOME/client-certs/acme-\$DOMAIN.crt" -noout -dates
     ;;
   3)
     curl -fsSL "http://\$SERVER_IP/crl/dvsubca.crl" -o "\$HOME/client-certs/revoked_list.crl"
-    openssl crl -in "\$HOME/client-certs/revoked_list.crl" -inform DER -noout -text | head -n 15
-    openssl ocsp -CAfile "\$HOME/client-certs/RootCA.pem" -issuer "\$HOME/client-certs/RootCA.pem" \
-      -url "http://\$SERVER_IP:8888" -cert "\$HOME/client-certs/dvsubca.crt"
+    openssl crl -in "\$HOME/client-certs/revoked_list.crl" -inform DER -noout -text | head -n 20
+    openssl s_client -connect "\$SERVER_IP:443" -servername "www.\$DOMAIN" < /dev/null 2>/dev/null | openssl x509 -out "\$HOME/client-certs/server-leaf.crt"
+    openssl s_client -connect "\$SERVER_IP:443" -servername "local-demo.test" < /dev/null 2>/dev/null | openssl x509 -out "\$HOME/client-certs/local-demo-leaf.crt"
+    echo "--- Live OCSP: www.\$DOMAIN (expect good) ---"
+    openssl ocsp -CAfile "\$HOME/client-certs/RootCA.pem" -issuer "\$HOME/client-certs/dvsubca.crt" \
+      -url "http://\$SERVER_IP:8888" -cert "\$HOME/client-certs/server-leaf.crt"
+    echo "--- Live OCSP: local-demo.test (expect revoked) ---"
+    openssl ocsp -CAfile "\$HOME/client-certs/RootCA.pem" -issuer "\$HOME/client-certs/dvsubca.crt" \
+      -url "http://\$SERVER_IP:8888" -cert "\$HOME/client-certs/local-demo-leaf.crt"
     ;;
   4)
     export SSLKEYLOGFILE="\$HOME/client-certs/sslkeys.log"
@@ -419,11 +516,16 @@ case "\$OPT" in
   7)
     read -rp "Enter new examiner domain name: " NEW_DOM
     if [[ -n "\$NEW_DOM" ]]; then
-      sed -i "s|server=/[^/]*/\$SERVER_IP|server=/\$NEW_DOM/\$SERVER_IP|" /etc/dnsmasq.d/cse487-split-dns.conf
+      sudo sed -i "/# primary-domain/{n;s|server=/[^/]*/|server=/\$NEW_DOM/|}" /etc/dnsmasq.d/cse487-split-dns.conf
       sudo systemctl restart dnsmasq
       echo "Updated split-DNS to forward *.\$NEW_DOM -> \$SERVER_IP"
       dig +short "www.\$NEW_DOM"
     fi
+    ;;
+  8)
+    curl -fsSL "http://\$SERVER_IP/crl/dvsubca.crl" -o "\$HOME/client-certs/revoked_list.crl"
+    BROWSER=\$(command -v firefox-esr || command -v firefox || command -v librewolf)
+    "\$BROWSER" "https://local-demo.test" &
     ;;
   *)
     echo "Invalid option."
@@ -437,13 +539,14 @@ chmod +x "$HOME/client-certs/viva_demo.sh"
 # ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   CLIENT VM SETUP v4 COMPLETED (INTERNET + LAB BOTH ACTIVE!)    ${NC}"
+echo -e "${GREEN}   CLIENT VM SETUP v5 COMPLETED (FULL SPEC COMPLIANCE + SPLITDNS) ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
-echo "  - NAT Interface ($NAT_DEV):       Internet + ISP/NAT DNS preserved"
+echo "  - NAT Interface (${NAT_DEV:-auto}):   Internet + ISP/NAT DNS preserved"
 echo "  - Host-Only Interface (${HO_DEV:-eth1}): ${CLIENT_IP}/24 (never-default=yes)"
 echo "  - Split-DNS (dnsmasq):          *.${DOMAIN} -> ${SERVER_IP} | Internet -> 10.0.2.3 / 8.8.8.8"
-echo "  - Trusted Root CAs installed in OS + Firefox/LibreWolf"
+echo "  - Trusted Root CAs + policies.json + user.js CRL installed for Firefox/LibreWolf & Chrome"
 echo "  - Live Viva Demo Helper Menu:   $HOME/client-certs/viva_demo.sh"
 echo ""
 echo "  Open in Browser: https://$DOMAIN/index.php"
+echo "  Revoked Demo:    https://local-demo.test"
 echo ""
