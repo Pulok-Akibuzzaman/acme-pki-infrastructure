@@ -1,5 +1,17 @@
 # ACME PKI Infrastructure (Server & Client VMs)
 
+## In Simple Words: What Is Happening & What We Are Achieving
+
+This project builds a **miniature, private version of how real-world internet security (HTTPS, digital certificates, and network defense) works**, running safely between two VirtualBox machines (**Server VM** and **Client VM**):
+
+- **What is happening:**
+  1. **The Server VM acts as our own Certificate Authority (CA), DNS server, and Secure Web Server.** Instead of relying on public companies like Let's Encrypt or DigiCert, we build our own Root CA and three Sub-CAs (DV, OV, EV), host an HTTPS website and a web portal where users can generate keys and get certificates signed/renewed/revoked, run an automated 5-minute ACME certificate server (`step-ca`), check certificate status live (OCSP/CRL), and guard the server with a firewall, intrusion detection (Suricata), and an automated IP-blocking defense script.
+  2. **The Client VM acts as a user and security tester.** It resolves domains using the Server's DNS, installs our private Root CAs so browsers show a trusted green padlock without security warnings, inspects TLS 1.2/1.3 handshakes and decrypts HTTPS traffic in Wireshark, requests short-lived ACME certificates automatically, exchanges PGP keys with the server, and tests whether the Server's firewall and automated defense successfully block unauthorized probes.
+- **What we achieve:**
+  - A working, reproducible **two-VM security lab** demonstrating end-to-end trust (Root CA → Sub-CA → Wildcard/Leaf Certificates), **TLS 1.2/1.3 encryption**, **automated certificate lifecycle** (manual portal + 5-minute ACME), **certificate revocation** (CRL & live OCSP), **Web-of-Trust PGP signing**, and **active cyber defense** (UFW + Suricata + automated 404/403 probe blocking).
+
+---
+
 Complete Server and Client VM infrastructure, automation scripts, and lab guides for the **CSE487 PKI & Network Security Lab**. The repository provides an end-to-end two-tier X.509 Public Key Infrastructure (PKI), multi-tier Certificate Authority (CA) Web Portal, BIND9 DNS, Apache2 TLS 1.2/1.3 HTTPS server, `step-ca` ACME server, live OCSP responder, CRL distribution, PGP mutual certification, UFW + Suricata IDS defense, and Client VM verification & Wireshark inspection tools.
 
 ---
