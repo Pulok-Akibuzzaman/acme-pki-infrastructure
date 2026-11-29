@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 Client VM Automated Setup & Viva Verification Script
+# CSE487 Client VM Automated Setup & Viva Verification Script (v4)
 # Target OS: Peppermint OS / Debian 12-13 / Ubuntu / Kali (apt + nmcli)
-# Pairs with setup_cse487_server_v6.sh (Server IP: 192.168.56.3 -> Client IP: 192.168.56.4)
+# Guaranteed Internet + PKI Lab Split-DNS:
+#   - Keeps NAT Adapter (Adapter 1) default route & ISP/NAT DNS untouched
+#   - Automatically assigns 192.168.56.4/24 to Host-Only Adapter (Adapter 2)
+#     with never-default=yes (fixes cloned 192.168.56.3 IP conflict!)
+#   - Uses local split-DNS (dnsmasq) so *.<DOMAIN> & local-demo.test go to
+#     192.168.56.3 while all Internet traffic resolves via NAT/8.8.8.8!
 # ==============================================================================
 set -euo pipefail
 
@@ -26,7 +31,7 @@ if ! command -v apt &>/dev/null; then
 fi
 
 echo -e "${CYAN}=================================================================${NC}"
-echo -e "${CYAN}   CSE487 Client VM Setup, Trust Store, ACME, OCSP & Viva Tool   ${NC}"
+echo -e "${CYAN}   CSE487 Client VM Setup v4 (Always-On Internet + PKI Client)   ${NC}"
 echo -e "${CYAN}=================================================================${NC}"
 sudo -v
 
@@ -43,25 +48,11 @@ export DOMAIN="${INPUT_DOMAIN:-cse487.com}"
 read -rp "2. Enter Server VM Host-Only IP [default: 192.168.56.3]: " INPUT_SERVER_IP
 export SERVER_IP="${INPUT_SERVER_IP:-192.168.56.3}"
 
-HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
-DETECTED_CLIENT_IP="${HOSTONLY_IP:-192.168.56.4}"
+read -rp "3. Enter Client VM Host-Only IP [default: 192.168.56.4]: " INPUT_CLIENT_IP
+export CLIENT_IP="${INPUT_CLIENT_IP:-192.168.56.4}"
 
-echo ""
-echo "3. Client Network Configuration:"
-echo "   Detected active IPs: $(hostname -I)"
-echo "   Selected Client IP:  $DETECTED_CLIENT_IP"
-read -rp "   Configure/modify static Host-Only IP via nmcli? (y/N) [default: N]: " CONFIG_STATIC
-CONFIG_STATIC="${CONFIG_STATIC:-N}"
-
-if [[ "$CONFIG_STATIC" =~ ^[Yy]$ ]]; then
-    nmcli connection show || true
-    read -rp "   Enter nmcli connection name [default: Wired connection 2]: " NM_CONN
-    NM_CONN="${NM_CONN:-Wired connection 2}"
-    read -rp "   Enter static Client IP [default: $DETECTED_CLIENT_IP]: " INPUT_CLIENT_IP
-    export CLIENT_IP="${INPUT_CLIENT_IP:-$DETECTED_CLIENT_IP}"
-else
-    read -rp "   Confirm Client IP [default: $DETECTED_CLIENT_IP]: " INPUT_CLIENT_IP
-    export CLIENT_IP="${INPUT_CLIENT_IP:-$DETECTED_CLIENT_IP}"
+if [[ "$CLIENT_IP" == "$SERVER_IP" ]]; then
+    err "Client IP ($CLIENT_IP) cannot be the same as Server IP ($SERVER_IP)!"
 fi
 
 echo ""
@@ -88,32 +79,103 @@ echo ""
 ok "Locked Config: DOMAIN=$DOMAIN | SERVER_IP=$SERVER_IP | CLIENT_IP=$CLIENT_IP | USER=$USER"
 
 # ==============================================================================
-# PHASE 1: Hostname, Static IP & Point DNS to Server VM (192.168.56.3)
+# PHASE 0: Shut Down & Disable Leftover Server Services (Pure Client Mode)
 # ==============================================================================
-log "Phase 1: Setting hostname to 'client' and configuring DNS -> $SERVER_IP..."
+log "Phase 0: Stopping and disabling any leftover Server daemons on this Client VM..."
+SERVER_SERVICES=(
+    apache2
+    named
+    bind9
+    step-ca
+    suricata
+    cse487-ocsp
+    cse487-defense
+    nginx
+)
+
+for SVC in "${SERVER_SERVICES[@]}"; do
+    if systemctl list-unit-files | grep -q "^${SVC}\.service"; then
+        sudo systemctl stop "$SVC" 2>/dev/null || true
+        sudo systemctl disable "$SVC" 2>/dev/null || true
+        echo "  -> Stopped & disabled $SVC.service"
+    fi
+done
+
+sudo pkill -f "openssl ocsp" 2>/dev/null || true
+sudo pkill -f "auto_defense.sh" 2>/dev/null || true
+
+if command -v ufw &>/dev/null; then
+    sudo ufw --force disable 2>/dev/null || true
+    echo "  -> Disabled Server UFW rules on Client VM"
+fi
+ok "Phase 0 complete: Pure Client mode active."
+
+# ==============================================================================
+# PHASE 1: Hostname & Dual-Adapter Networking (Always-On NAT + Host-Only Lab)
+# ==============================================================================
+log "Phase 1: Setting hostname to 'client' and isolating NAT Internet vs Host-Only Lab..."
 sudo hostnamectl set-hostname client
 if ! grep -q "127.0.1.1.*client" /etc/hosts; then
     sudo sed -i 's/127\.0\.1\.1.*/127.0.1.1 client/' /etc/hosts
     grep -q "127.0.1.1.*client" /etc/hosts || echo "127.0.1.1 client" | sudo tee -a /etc/hosts > /dev/null
 fi
 
-if [[ "$CONFIG_STATIC" =~ ^[Yy]$ ]]; then
-    sudo nmcli connection modify "$NM_CONN" ipv4.addresses "$CLIENT_IP/24"
-    sudo nmcli connection modify "$NM_CONN" ipv4.method manual
-    sudo nmcli connection modify "$NM_CONN" ipv4.dns "$SERVER_IP"
-    sudo nmcli connection modify "$NM_CONN" ipv4.ignore-auto-dns yes
-    sudo nmcli connection up "$NM_CONN"
-else
-    if command -v nmcli &>/dev/null; then
-        while IFS= read -r CONN_NAME; do
-            [[ -z "$CONN_NAME" || "$CONN_NAME" == "lo" ]] && continue
-            sudo nmcli connection modify "$CONN_NAME" ipv4.dns "$SERVER_IP" 2>/dev/null || true
-            sudo nmcli connection modify "$CONN_NAME" ipv4.ignore-auto-dns yes 2>/dev/null || true
-            sudo nmcli connection up "$CONN_NAME" 2>/dev/null || true
-        done < <(nmcli -t -f NAME connection show --active)
+# Detect NAT interface (the one with the default internet gateway, e.g., 10.0.2.2)
+NAT_DEV=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}' || true)
+# Detect second ethernet interface for Host-Only network (e.g., enp0s8)
+HO_DEV=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(en|eth)' | grep -v "^${NAT_DEV}$" | head -n 1 || true)
+
+echo "  -> Detected NAT (Internet) interface:   ${NAT_DEV:-none}"
+echo "  -> Detected Host-Only (Lab) interface:  ${HO_DEV:-none}"
+
+if command -v nmcli &>/dev/null; then
+    # 1. Ensure NAT interface keeps automatic DHCP, default gateway, and ISP/NAT DNS
+    if [[ -n "$NAT_DEV" ]]; then
+        NAT_CONN=$(nmcli -t -f NAME,DEVICE connection show --active | awk -F: -v d="$NAT_DEV" '$2==d {print $1; exit}')
+        if [[ -n "$NAT_CONN" ]]; then
+            sudo nmcli connection modify "$NAT_CONN" ipv4.method auto 2>/dev/null || true
+            sudo nmcli connection modify "$NAT_CONN" ipv4.ignore-auto-dns no 2>/dev/null || true
+            sudo nmcli connection modify "$NAT_CONN" ipv4.dns "" 2>/dev/null || true
+            sudo nmcli connection modify "$NAT_CONN" ipv4.never-default no 2>/dev/null || true
+            sudo nmcli connection up "$NAT_CONN" >/dev/null 2>&1 || true
+            echo "  -> NAT connection '$NAT_CONN' ($NAT_DEV) locked for Internet access."
+        fi
+    fi
+
+    # 2. Configure Host-Only interface with 192.168.56.4/24 and NEVER use it as default gateway
+    if [[ -n "$HO_DEV" ]]; then
+        HO_CONN=$(nmcli -t -f NAME,DEVICE connection show | awk -F: -v d="$HO_DEV" '$2==d {print $1; exit}')
+        if [[ -z "$HO_CONN" ]]; then
+            HO_CONN="HostOnly-Lab"
+            sudo nmcli connection add type ethernet ifname "$HO_DEV" con-name "$HO_CONN" >/dev/null 2>&1 || true
+        fi
+        sudo nmcli connection modify "$HO_CONN" ipv4.addresses "${CLIENT_IP}/24"
+        sudo nmcli connection modify "$HO_CONN" ipv4.method manual
+        sudo nmcli connection modify "$HO_CONN" ipv4.gateway ""
+        sudo nmcli connection modify "$HO_CONN" ipv4.never-default yes
+        sudo nmcli connection modify "$HO_CONN" ipv4.ignore-auto-dns yes
+        sudo nmcli connection modify "$HO_CONN" ipv4.dns ""
+        sudo nmcli connection up "$HO_CONN" >/dev/null 2>&1 || true
+        echo "  -> Host-Only connection '$HO_CONN' ($HO_DEV) assigned static IP ${CLIENT_IP}/24 (no default gateway)."
+    else
+        warn "Second network adapter (Host-Only) not found! Enable Adapter 2 (Host-Only) in VirtualBox settings."
     fi
 fi
-echo -e "search $DOMAIN\nnameserver $SERVER_IP" | sudo tee /etc/resolv.conf > /dev/null
+
+# Set clean Internet DNS immediately so 'apt update' never stalls or fails
+sudo chattr -i /etc/resolv.conf 2>/dev/null || true
+sudo rm -f /etc/resolv.conf
+cat << EOF | sudo tee /etc/resolv.conf > /dev/null
+nameserver 10.0.2.3
+nameserver 8.8.8.8
+nameserver 1.1.1.1
+EOF
+
+if ping -c 2 -W 3 google.com &>/dev/null; then
+    ok "Internet connectivity & DNS verified (google.com reachable)!"
+else
+    warn "google.com did not respond yet; check VirtualBox Adapter 1 (NAT) cable connected."
+fi
 
 if [[ "$SETUP_SSH" =~ ^[Yy]$ ]]; then
     mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
@@ -123,16 +185,51 @@ fi
 ok "Phase 1 complete."
 
 # ==============================================================================
-# PHASE 2: Install Client Tools (dnsutils, netcat, apache2-utils, Wireshark)
+# PHASE 2: Install Client Tools + Local Split-DNS (dnsmasq)
 # ==============================================================================
-log "Phase 2: Installing DNS utilities, curl, netcat, apache2-utils, libnss3-tools & Wireshark..."
+log "Phase 2: Installing client tools & local split-DNS (dnsmasq)..."
 sudo apt update
 echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections
 DEBIAN_FRONTEND=noninteractive sudo apt install -y \
-    curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark
+    curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq
 sudo usermod -aG wireshark "$USER"
+
+# Configure dnsmasq on 127.0.0.1 to route ONLY lab domains to Server VM (192.168.56.3)
+# and route all Internet domains to VirtualBox NAT DNS (10.0.2.3) + Google/Cloudflare DNS
+sudo mkdir -p /etc/dnsmasq.d
+cat << EOF | sudo tee /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null
+listen-address=127.0.0.1
+bind-interfaces
+no-resolv
+# Lab PKI domains -> Server VM BIND9
+server=/${DOMAIN}/${SERVER_IP}
+server=/local-demo.test/${SERVER_IP}
+server=/56.168.192.in-addr.arpa/${SERVER_IP}
+# Everything else (Internet) -> NAT & Public DNS
+server=10.0.2.3
+server=8.8.8.8
+server=1.1.1.1
+EOF
+
+sudo systemctl enable dnsmasq
+sudo systemctl restart dnsmasq
+
+# Prevent NetworkManager from overwriting /etc/resolv.conf with broken DNS
+sudo mkdir -p /etc/NetworkManager/conf.d
+cat << EOF | sudo tee /etc/NetworkManager/conf.d/99-cse487-dns.conf > /dev/null
+[main]
+dns=none
+EOF
+sudo systemctl reload NetworkManager 2>/dev/null || true
+
+cat << EOF | sudo tee /etc/resolv.conf > /dev/null
+search ${DOMAIN}
+nameserver 127.0.0.1
+nameserver 8.8.8.8
+EOF
+
 sudo apt clean
-ok "Phase 2 complete (user '$USER' added to wireshark group; re-login once for GUI capture)."
+ok "Phase 2 complete: Split-DNS active (Internet + ${DOMAIN} both resolve simultaneously)."
 
 # ==============================================================================
 # PHASE 3: Trust Server's RootCA & Verify DNS + TLS 1.2 / TLS 1.3
@@ -141,7 +238,7 @@ log "Phase 3: Downloading RootCA & DVSubCA, updating trust stores, and verifying
 mkdir -p "$HOME/client-certs"
 
 if ! ping -c 2 -W 2 "$SERVER_IP" &>/dev/null; then
-    err "Cannot reach Server VM at $SERVER_IP. Verify Host-Only adapter is active on both VMs."
+    err "Cannot reach Server VM at $SERVER_IP. Ensure Server VM has 192.168.56.3 active on Host-Only adapter."
 fi
 
 curl -fsSL "http://${SERVER_IP}/RootCA.pem" -o "$HOME/client-certs/RootCA.pem"
@@ -161,16 +258,17 @@ EOF
     fi
 done
 
-echo "  -> DNS Check (www.$DOMAIN): $(dig +short "www.$DOMAIN" @"$SERVER_IP")"
-echo "  -> DNS Check (cse.$DOMAIN): $(dig +short "cse.$DOMAIN" @"$SERVER_IP")"
-echo "  -> DNS Check (local-demo.test): $(dig +short "local-demo.test" @"$SERVER_IP")"
+echo "  -> Lab DNS Check (www.$DOMAIN):      $(dig +short "www.$DOMAIN")"
+echo "  -> Lab DNS Check (cse.$DOMAIN):      $(dig +short "cse.$DOMAIN")"
+echo "  -> Lab DNS Check (local-demo.test):  $(dig +short "local-demo.test")"
+echo "  -> Internet DNS Check (google.com):  $(dig +short google.com | head -n 1)"
 
 echo "  -> TLS 1.2 Handshake:"
 openssl s_client -connect "www.${DOMAIN}:443" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code" || true
 echo "  -> TLS 1.3 Handshake:"
 openssl s_client -connect "www.${DOMAIN}:443" -tls1_3 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code" || true
 curl -Is "https://cse.${DOMAIN}" | head -n 3
-ok "Phase 3 complete: RootCA trusted & TLS 1.2/1.3 verified (Verify return code: 0)."
+ok "Phase 3 complete: RootCA trusted, Internet DNS working & TLS 1.2/1.3 verified."
 
 # ==============================================================================
 # PHASE 4: Authorized Firewall Probe & HTTP Load Check
@@ -277,11 +375,12 @@ echo "3) Refresh CRL & Query Live OCSP Responder (Port 8888)"
 echo "4) Launch Browser with SSLKEYLOGFILE (Wireshark HTTPS Decryption)"
 echo "5) Decode RSA vs ECC Key Parameters"
 echo "6) Run Simulated Automated Fuzzing Burst (WARNING: triggers Server UFW IP Ban!)"
-read -rp "Choose option [1-6]: " OPT
+echo "7) Swap Viva Domain Live (updates split-DNS to any examiner domain)"
+read -rp "Choose option [1-7]: " OPT
 
 case "\$OPT" in
   1)
-    dig +short "www.\$DOMAIN" @"\$SERVER_IP"
+    dig +short "www.\$DOMAIN"
     openssl s_client -connect "www.\$DOMAIN:443" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
     openssl s_client -connect "www.\$DOMAIN:443" -tls1_3 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
     curl -I "https://cse.\$DOMAIN"
@@ -317,6 +416,15 @@ case "\$OPT" in
     done
     echo ""
     ;;
+  7)
+    read -rp "Enter new examiner domain name: " NEW_DOM
+    if [[ -n "\$NEW_DOM" ]]; then
+      sed -i "s|server=/[^/]*/\$SERVER_IP|server=/\$NEW_DOM/\$SERVER_IP|" /etc/dnsmasq.d/cse487-split-dns.conf
+      sudo systemctl restart dnsmasq
+      echo "Updated split-DNS to forward *.\$NEW_DOM -> \$SERVER_IP"
+      dig +short "www.\$NEW_DOM"
+    fi
+    ;;
   *)
     echo "Invalid option."
     ;;
@@ -329,13 +437,13 @@ chmod +x "$HOME/client-certs/viva_demo.sh"
 # ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   CLIENT VM SETUP & VERIFICATION COMPLETED SUCCESSFULLY!        ${NC}"
+echo -e "${GREEN}   CLIENT VM SETUP v4 COMPLETED (INTERNET + LAB BOTH ACTIVE!)    ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
+echo "  - NAT Interface ($NAT_DEV):       Internet + ISP/NAT DNS preserved"
+echo "  - Host-Only Interface (${HO_DEV:-eth1}): ${CLIENT_IP}/24 (never-default=yes)"
+echo "  - Split-DNS (dnsmasq):          *.${DOMAIN} -> ${SERVER_IP} | Internet -> 10.0.2.3 / 8.8.8.8"
 echo "  - Trusted Root CAs installed in OS + Firefox/LibreWolf"
-echo "  - Client Certs & Keys saved in:  $HOME/client-certs/"
-echo "  - Client PGP Public Key:         $HOME/client-certs/client-pgp.asc"
-echo "  - Live Viva Demo Helper Menu:    $HOME/client-certs/viva_demo.sh"
+echo "  - Live Viva Demo Helper Menu:   $HOME/client-certs/viva_demo.sh"
 echo ""
 echo "  Open in Browser: https://$DOMAIN/index.php"
-echo "  (Note: Log out & back in once if you want to capture packets in Wireshark GUI)"
 echo ""

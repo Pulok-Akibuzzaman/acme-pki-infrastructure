@@ -57,11 +57,16 @@ This project builds a **miniature, private version of how real-world internet se
 
 ### Step 2: Set Up the Server VM
 
-Copy [`setup_server.sh`](./setup_server.sh) onto the **Server VM** and run it:
+Run [`setup_server.sh`](./setup_server.sh) directly from GitHub on the **Server VM** (use `bash <(...)` instead of `| bash` so interactive prompts work; if `curl` is missing, run `sudo apt update && sudo apt install -y curl` first):
 
 ```bash
-chmod +x setup_server.sh
-./setup_server.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/setup_server.sh)
+```
+
+Or download and run locally:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/setup_server.sh -o setup_server.sh && chmod +x setup_server.sh && ./setup_server.sh
 ```
 
 **What it asks you (just press Enter to use the defaults):**
@@ -85,11 +90,16 @@ chmod +x setup_server.sh
 
 ### Step 3: Set Up the Client VM
 
-Keep the Server VM running. Copy [`setup_client.sh`](./setup_client.sh) onto the **Client VM** and run it:
+Keep the Server VM running. Run [`setup_client.sh`](./setup_client.sh) directly from GitHub on the **Client VM**:
 
 ```bash
-chmod +x setup_client.sh
-./setup_client.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/setup_client.sh)
+```
+
+Or download and run locally:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/setup_client.sh -o setup_client.sh && chmod +x setup_client.sh && ./setup_client.sh
 ```
 
 **What it asks you (press Enter to accept defaults):**
@@ -110,11 +120,16 @@ You can verify the whole system using either the **one-command automated audit s
 
 #### Option A — Run the Automated End-to-End Audit Script (Recommended)
 
-Copy [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) to the **Client VM** and run it:
+Run [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) directly from GitHub on the **Client VM**:
 
 ```bash
-chmod +x test_cse487_end_to_end.sh
-./test_cse487_end_to_end.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/test_cse487_end_to_end.sh)
+```
+
+Or download and run locally:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/test_cse487_end_to_end.sh -o test_cse487_end_to_end.sh && chmod +x test_cse487_end_to_end.sh && ./test_cse487_end_to_end.sh
 ```
 
 It runs **9 automated checks** and saves a clean, timestamped report in `~/client-certs/logs/e2e_audit_<timestamp>.log`:
