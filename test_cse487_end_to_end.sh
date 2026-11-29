@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 End-to-End PKI, TLS, ACME, OCSP, CRL, PGP & Defense Audit Script
+# CSE487 End-to-End PKI, TLS, ACME, OCSP, CRL, PGP & Defense Audit Script (v2)
 # Run from Client VM (192.168.56.4) against Server VM (192.168.56.3)
 # Saves a complete timestamped diagnostic log report in ~/client-certs/logs/
 # ==============================================================================
@@ -52,7 +52,7 @@ warn() {
     echo -e "${YELLOW}[WARN]${NC} $1"
 }
 
-echo -e "${BOLD}CSE487 END-TO-END SYSTEM VERIFICATION & LOG AUDIT${NC}"
+echo -e "${BOLD}CSE487 END-TO-END SYSTEM VERIFICATION & LOG AUDIT (v2)${NC}"
 echo "Timestamp:   $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 echo "Client Host: $(hostname) ($(hostname -I | xargs))"
 echo "Target Dom:  $DOMAIN | Server IP: $SERVER_IP | Client IP: $CLIENT_IP"
@@ -62,11 +62,13 @@ read -rp "Enter domain to test [default: $DOMAIN]: " IN_DOM
 DOMAIN="${IN_DOM:-$DOMAIN}"
 read -rp "Enter Server IP [default: $SERVER_IP]: " IN_SIP
 SERVER_IP="${IN_SIP:-$SERVER_IP}"
+read -rp "Enter Client IP [default: $CLIENT_IP]: " IN_CIP
+CLIENT_IP="${IN_CIP:-$CLIENT_IP}"
 read -rp "Run destructive UFW auto-ban fuzz test at the end? (y/N) [default: N]: " RUN_BAN_TEST
 RUN_BAN_TEST="${RUN_BAN_TEST:-N}"
 
 # ==============================================================================
-# TEST 1: NETWORK CONNECTIVITY & BIND9 WILDCARD DNS RESOLUTION
+# TEST 1: NETWORK CONNECTIVITY & BIND9 DNS RESOLUTION
 # ==============================================================================
 section "1/9" "Network Reachability & BIND9 DNS Resolution Logs"
 
@@ -89,6 +91,16 @@ for SUB in "$DOMAIN" "www.$DOMAIN" "cse.$DOMAIN" "api.$DOMAIN" "local-demo.test"
     fi
 done
 
+for CSUB in "client.$DOMAIN" "e2e-test.$DOMAIN"; do
+    DIG_OUT=$(dig +short "$CSUB" @"$SERVER_IP" | head -n 1)
+    echo "dig @$SERVER_IP $CSUB -> ${DIG_OUT:-EMPTY}"
+    if [[ "$DIG_OUT" == "$CLIENT_IP" ]]; then
+        pass "ACME client DNS resolved $CSUB -> $DIG_OUT"
+    else
+        fail "ACME client DNS mismatch for $CSUB (got '${DIG_OUT:-none}', expected '$CLIENT_IP')"
+    fi
+done
+
 echo "--- Reverse DNS (PTR) Lookup ---"
 PTR_OUT=$(dig +short -x "$SERVER_IP" @"$SERVER_IP" | head -n 1)
 echo "PTR $SERVER_IP -> ${PTR_OUT:-EMPTY}"
@@ -101,29 +113,31 @@ section "2/9" "X.509 Certificate Hierarchy & Trust Store Logs"
 
 mkdir -p "$HOME/client-certs"
 curl -fsSL "http://${SERVER_IP}/RootCA.pem" -o "$HOME/client-certs/RootCA.pem" && pass "Downloaded RootCA.pem" || fail "Failed to download RootCA.pem"
-curl -fsSL "http://${SERVER_IP}/index.php?download=dvsubca" -o "$HOME/client-certs/dvsubca.crt" && pass "Downloaded dvsubca.crt" || fail "Failed to download dvsubca.crt"
-curl -fsSL "http://${SERVER_IP}/index.php?download=ovsubca" -o "$HOME/client-certs/ovsubca.crt" && pass "Downloaded ovsubca.crt" || warn "Could not download ovsubca.crt"
-curl -fsSL "http://${SERVER_IP}/index.php?download=evsubca" -o "$HOME/client-certs/evsubca.crt" && pass "Downloaded evsubca.crt" || warn "Could not download evsubca.crt"
+for T in dv ov ev; do
+    if curl -fsSL "http://${SERVER_IP}/index.php?download=${T}subca" -o "$HOME/client-certs/${T}subca.crt"; then
+        pass "Downloaded ${T}subca.crt"
+        if openssl verify -CAfile "$HOME/client-certs/RootCA.pem" "$HOME/client-certs/${T}subca.crt"; then
+            pass "${T^^}SubCA cryptographic signature verified against RootCA."
+        else
+            fail "${T^^}SubCA failed verification against RootCA."
+        fi
+    else
+        fail "Failed to download ${T}subca.crt"
+    fi
+done
 
 echo "--- Root CA Subject, Issuer & Validity ---"
 openssl x509 -in "$HOME/client-certs/RootCA.pem" -noout -subject -issuer -dates -fingerprint -sha256 || true
 
-echo "--- DV Sub-CA Verification Against Root CA ---"
-if openssl verify -CAfile "$HOME/client-certs/RootCA.pem" "$HOME/client-certs/dvsubca.crt"; then
-    pass "DVSubCA cryptographic signature verified against RootCA."
-else
-    fail "DVSubCA failed verification against RootCA."
-fi
-
 # ==============================================================================
-# TEST 3: TLS 1.2, TLS 1.3 HANDSHAKE, CIPHERS & WILDCARD SAN LOGS
+# TEST 3: TLS 1.2, TLS 1.3 HANDSHAKE, OCSP STAPLING & WILDCARD SAN LOGS
 # ==============================================================================
-section "3/9" "TLS 1.2 / TLS 1.3 Handshake & Cipher Suite Logs"
+section "3/9" "TLS 1.2 / TLS 1.3 Handshake, OCSP Stapling & Must-Staple Logs"
 
 for TLS_VER in tls1_2 tls1_3; do
     echo "--- Testing $TLS_VER against www.$DOMAIN:443 ---"
-    TLS_LOG=$(openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -"$TLS_VER" < /dev/null 2>&1 || true)
-    echo "$TLS_LOG" | grep -E "CONNECTED|Protocol|Cipher|Server public key|Verification:|Verify return code" || true
+    TLS_LOG=$(openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -"$TLS_VER" -status < /dev/null 2>&1 || true)
+    echo "$TLS_LOG" | grep -E "CONNECTED|Protocol|Cipher|Server public key|Verification:|Verify return code|OCSP Response Status|Cert Status" || true
     if echo "$TLS_LOG" | grep -q "Verify return code: 0 (ok)"; then
         pass "$TLS_VER handshake succeeded with Verify return code: 0 (ok)"
     else
@@ -131,9 +145,21 @@ for TLS_VER in tls1_2 tls1_3; do
     fi
 done
 
-echo "--- Server Leaf Certificate SAN & Extensions ---"
-openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" < /dev/null 2>/dev/null \
-  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName || true
+STAPLE_CHECK=$(openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -status < /dev/null 2>&1 || true)
+if echo "$STAPLE_CHECK" | grep -q "OCSP Response Status: successful"; then
+    pass "Apache2 OCSP Stapling active (OCSP Response Status: successful)."
+else
+    warn "OCSP Stapling response missing (check Server apache2 & cse487-ocsp.service)."
+fi
+
+echo "--- Server Leaf Certificate SAN & TLS Feature (Must-Staple) ---"
+LEAF_TEXT=$(openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" < /dev/null 2>/dev/null | openssl x509 -noout -text || true)
+echo "$LEAF_TEXT" | grep -E -A 2 "Subject:|Issuer:|Subject Alternative Name:|TLS Feature:" || true
+if echo "$LEAF_TEXT" | grep -q "status_request"; then
+    pass "Wildcard certificate includes OCSP Must-Staple (TLS Feature: status_request)."
+else
+    warn "Wildcard certificate missing TLS Feature status_request."
+fi
 
 # ==============================================================================
 # TEST 4: HTTPS WEB PORTAL, HTTP->HTTPS REDIRECT & PUBLIC ENDPOINTS
@@ -157,7 +183,7 @@ else
     fail "HTTPS CA Portal did not return expected title."
 fi
 
-for EP in "RootCA.pem" "ACMERootCA.pem" "crl/dvsubca.crl" "server-pgp.asc" "instructions.pdf"; do
+for EP in "RootCA.pem" "ACMERootCA.pem" "crl/dvsubca.crl" "crl/ovsubca.crl" "crl/evsubca.crl" "server-pgp.asc" "instructions.pdf"; do
     CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://${SERVER_IP}/${EP}")
     echo "GET http://${SERVER_IP}/${EP} -> HTTP $CODE"
     if [[ "$CODE" == "200" ]]; then
@@ -166,6 +192,14 @@ for EP in "RootCA.pem" "ACMERootCA.pem" "crl/dvsubca.crl" "server-pgp.asc" "inst
         fail "Endpoint /$EP returned HTTP $CODE"
     fi
 done
+
+curl -fsSL "https://www.${DOMAIN}/instructions.pdf" -o "$HOME/client-certs/instructions.pdf" 2>/dev/null || true
+PDF_SIZE=$(wc -c < "$HOME/client-certs/instructions.pdf" 2>/dev/null || echo 0)
+if [[ "$PDF_SIZE" -gt 500 ]] && head -c 8 "$HOME/client-certs/instructions.pdf" | grep -q "%PDF-1.4"; then
+    pass "instructions.pdf is a valid PDF ($PDF_SIZE bytes)."
+else
+    warn "instructions.pdf appears missing or stub ($PDF_SIZE bytes)."
+fi
 
 # ==============================================================================
 # TEST 5: AUTOMATED ACME CLIENT (step-ca PORT 9000) 5-MINUTE CERT ISSUANCE
@@ -179,44 +213,70 @@ echo ""
 if command -v step &>/dev/null; then
     curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem"
     rm -f "$HOME/client-certs/e2e-acme.crt" "$HOME/client-certs/e2e-acme.key"
-    if step ca certificate "e2e-test.${DOMAIN}" \
+    if sudo step ca certificate "e2e-test.${DOMAIN}" \
         "$HOME/client-certs/e2e-acme.crt" \
         "$HOME/client-certs/e2e-acme.key" \
         --provisioner acme \
         --ca-url "https://${SERVER_IP}:9000" \
         --root "$HOME/client-certs/ACMERootCA.pem" \
         --standalone --force; then
+        sudo chown "$USER":"$USER" "$HOME/client-certs/e2e-acme.crt" "$HOME/client-certs/e2e-acme.key"
         echo "--- Issued Short-Lived ACME Certificate Dates ---"
         openssl x509 -in "$HOME/client-certs/e2e-acme.crt" -noout -subject -issuer -dates
         pass "ACME HTTP-01 challenge succeeded and issued 5-minute certificate."
     else
-        fail "ACME HTTP-01 certificate issuance failed (ensure port 80 is free on Client VM)."
+        fail "ACME HTTP-01 certificate issuance failed (ensure port 80 is free on Client VM & DNS points e2e-test to Client)."
     fi
 else
     warn "'step' CLI not installed; skipping live ACME issuance test."
 fi
 
 # ==============================================================================
-# TEST 6: CRL & LIVE OCSP RESPONDER (PORT 8888) STATUS LOGS
+# TEST 6: CRL & LIVE OCSP RESPONDERS (PORTS 8888-8890) + REVOKED local-demo.test
 # ==============================================================================
-section "6/9" "CRL & Live OCSP Responder (Port 8888) Verification Logs"
+section "6/9" "CRL, Live OCSP Responders (8888-8890) & Revoked local-demo.test Logs"
 
 curl -fsSL "http://${SERVER_IP}/crl/dvsubca.crl" -o "$HOME/client-certs/revoked_list.crl"
 echo "--- Parsed CRL Header & Revoked Serials ---"
 openssl crl -in "$HOME/client-certs/revoked_list.crl" -inform DER -noout -issuer -lastupdate -nextupdate -text | head -n 22 || true
 pass "Downloaded and parsed dvsubca.crl."
 
-echo "--- Live OCSP Responder Query (Port 8888) ---"
-OCSP_OUT=$(openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
-  -issuer "$HOME/client-certs/RootCA.pem" \
+openssl s_client -connect "${SERVER_IP}:443" -servername "www.${DOMAIN}" < /dev/null 2>/dev/null \
+  | openssl x509 -out "$HOME/client-certs/server-leaf.crt" || true
+openssl s_client -connect "${SERVER_IP}:443" -servername "local-demo.test" < /dev/null 2>/dev/null \
+  | openssl x509 -out "$HOME/client-certs/local-demo-leaf.crt" || true
+
+echo "--- Live OCSP Responder Query for www.$DOMAIN (expect good) ---"
+OCSP_GOOD=$(openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
+  -issuer "$HOME/client-certs/dvsubca.crt" \
   -url "http://${SERVER_IP}:8888" \
-  -cert "$HOME/client-certs/dvsubca.crt" 2>&1 || true)
-echo "$OCSP_OUT"
-if echo "$OCSP_OUT" | grep -q "dvsubca.crt: good"; then
-    pass "Live OCSP Responder on port 8888 responded: good"
+  -cert "$HOME/client-certs/server-leaf.crt" 2>&1 || true)
+echo "$OCSP_GOOD"
+if echo "$OCSP_GOOD" | grep -q "server-leaf.crt: good"; then
+    pass "OCSP Responder (8888) confirmed server-leaf.crt: good"
 else
-    warn "OCSP responder output did not show 'good' (check Server cse487-ocsp.service)."
+    fail "OCSP Responder (8888) did not return 'good' for server-leaf.crt"
 fi
+
+echo "--- Live OCSP Responder Query for local-demo.test (expect revoked) ---"
+OCSP_REV=$(openssl ocsp -CAfile "$HOME/client-certs/RootCA.pem" \
+  -issuer "$HOME/client-certs/dvsubca.crt" \
+  -url "http://${SERVER_IP}:8888" \
+  -cert "$HOME/client-certs/local-demo-leaf.crt" 2>&1 || true)
+echo "$OCSP_REV"
+if echo "$OCSP_REV" | grep -q "local-demo-leaf.crt: revoked"; then
+    pass "OCSP Responder (8888) confirmed local-demo.test is REVOKED (Method 2 ready)."
+else
+    fail "local-demo.test certificate did not return 'revoked' on OCSP."
+fi
+
+for PORT in 8888 8889 8890; do
+    if nc -zv -w 2 "$SERVER_IP" "$PORT" >/dev/null 2>&1; then
+        pass "OCSP port $PORT reachable."
+    else
+        warn "OCSP port $PORT not reachable."
+    fi
+done
 
 # ==============================================================================
 # TEST 7: RSA vs ECC CRYPTOGRAPHY & PGP WEB-OF-TRUST LOGS
@@ -243,10 +303,10 @@ if ssh -o BatchMode=yes -o ConnectTimeout=3 "${SERVER_USER}@${SERVER_IP}" "true"
     pass "Passwordless SSH to ${SERVER_USER}@${SERVER_IP} active — pulling live server logs:"
     ssh "${SERVER_USER}@${SERVER_IP}" bash -s << 'REMOTE_EOF'
 echo "--- Systemd Services Status ---"
-systemctl is-active apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-defense || true
+systemctl is-active apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense || true
 
-echo "--- Listening Ports (53, 80, 443, 8888, 9000) ---"
-ss -tulpn | grep -E ':(53|80|443|8888|9000)\b' || true
+echo "--- Listening Ports (53, 80, 443, 8888-8890, 9000) ---"
+ss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\b' || true
 
 echo "--- UFW Firewall Status ---"
 sudo ufw status numbered || true
