@@ -1,6 +1,6 @@
 # ACME PKI Infrastructure (Server & Client VMs)
 
-> **Branch Notice (`fix/full-spec-compliance`):** This branch includes full specification compliance fixes on top of `main`: split-DNS + pure-client mode (`setup_client.sh`), ACME HTTP-01 DNS records for the Client VM, multi-tier OCSP responders (`8888`–`8890`) + Apache2 OCSP Stapling & Must-Staple, a dedicated pre-revoked `https://local-demo.test` site + Firefox/LibreWolf `policies.json` & `user.js`, upgraded CA Web Portal crypto tools + HCI risk gate + PGP signing + real `/instructions.pdf`, and deduplicated `auto_defense.sh`.
+> **Branch Notice (`fix/full-spec-compliance`):** This branch includes full specification compliance fixes on top of `main`: split-DNS + pure-client mode (`Client/setup_client.sh`), ACME HTTP-01 DNS records for the Client VM, multi-tier OCSP responders (`8888`–`8890`) + Apache2 OCSP Stapling & Must-Staple, a dedicated pre-revoked `https://local-demo.test` site + Firefox/LibreWolf `policies.json` & `user.js`, upgraded CA Web Portal crypto tools + HCI risk gate + PGP signing + real `/instructions.pdf`, deduplicated `auto_defense.sh`, and an organized folder layout.
 
 ## What Is This Project? (In Simple Words)
 
@@ -20,17 +20,33 @@ This project builds a **miniature, private version of how real-world internet se
 
 ---
 
-## Files in This Repository
+## Project Structure
+
+```text
+acme-pki-infrastructure/
+├── README.md
+├── Server/
+│   ├── setup_server.sh
+│   └── Server VM Complete Setup & Viva Guide.pdf
+├── Client/
+│   ├── setup_client.sh
+│   └── Client VM Testing & Viva Guide.pdf
+├── Verification/
+│   ├── test_cse487_end_to_end.sh
+│   └── End-to-End System Verification Guide.pdf
+└── Guides/
+    └── Custom Domain Certificate & Website Viva Guide.pdf
+```
 
 | File | What It Does |
 | --- | --- |
-| [`setup_server.sh`](./setup_server.sh) | One-command setup script (v7) for the **Server VM** (DNS, 2-tier PKI, Web Portal, ACME, OCSP `8888`–`8890`, OCSP Stapling, `local-demo.test` revoked site, UFW, Suricata, and auto-defense). |
-| [`Server VM Complete Setup & Viva Guide.pdf`](./Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | Step-by-step manual setup handbook and viva Q&A for the **Server VM**. |
-| [`setup_client.sh`](./setup_client.sh) | One-command setup script (v5) for the **Client VM** (pure-client cleanup, `dnsmasq` split-DNS, `policies.json` + `user.js` CRL, Wireshark, `step-cli`, tests, and 8-option `viva_demo.sh`). |
-| [`Client VM Testing & Viva Guide.pdf`](./Client%20VM%20Testing%20&%20Viva%20Guide.pdf) | Step-by-step testing, Wireshark packet inspection, and viva guide for the **Client VM**. |
-| [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) | Automated **9-step End-to-End Audit Script** (v2) run from the Client VM against the Server VM (saves full report logs). |
-| [`End-to-End System Verification Guide.pdf`](./End-to-End%20System%20Verification%20Guide.pdf) | Simple 6-step beginner checklist to verify everything working together after setup. |
-| [`Custom Domain Certificate & Website Viva Guide.pdf`](./Custom%20Domain%20Certificate%20&%20Website%20Viva%20Guide.pdf) | Step-by-step live viva guide for creating `index.html`, issuing a cert, configuring DNS & Apache2 HTTPS for any new faculty-given domain. |
+| [`Server/setup_server.sh`](./Server/setup_server.sh) | One-command setup script (v7) for the **Server VM** (DNS, 2-tier PKI, Web Portal, ACME, OCSP `8888`–`8890`, OCSP Stapling, `local-demo.test` revoked site, UFW, Suricata, and auto-defense). |
+| [`Server/Server VM Complete Setup & Viva Guide.pdf`](./Server/Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | Step-by-step manual setup handbook and viva Q&A for the **Server VM**. |
+| [`Client/setup_client.sh`](./Client/setup_client.sh) | One-command setup script (v5) for the **Client VM** (pure-client cleanup, `dnsmasq` split-DNS, `policies.json` + `user.js` CRL, Wireshark, `step-cli`, tests, and 8-option `viva_demo.sh`). |
+| [`Client/Client VM Testing & Viva Guide.pdf`](./Client/Client%20VM%20Testing%20&%20Viva%20Guide.pdf) | Step-by-step testing, Wireshark packet inspection, and viva guide for the **Client VM**. |
+| [`Verification/test_cse487_end_to_end.sh`](./Verification/test_cse487_end_to_end.sh) | Automated **9-step End-to-End Audit Script** (v2) run from the Client VM against the Server VM (saves full report logs). |
+| [`Verification/End-to-End System Verification Guide.pdf`](./Verification/End-to-End%20System%20Verification%20Guide.pdf) | Simple 6-step beginner checklist to verify everything working together after setup. |
+| [`Guides/Custom Domain Certificate & Website Viva Guide.pdf`](./Guides/Custom%20Domain%20Certificate%20&%20Website%20Viva%20Guide.pdf) | Step-by-step live viva guide for creating `index.html`, issuing a cert, configuring DNS & Apache2 HTTPS for any new faculty-given domain. |
 
 ---
 
@@ -61,20 +77,20 @@ This project builds a **miniature, private version of how real-world internet se
 
 ### Step 2: Set Up the Server VM
 
-Run [`setup_server.sh`](./setup_server.sh) on the **Server VM** as your normal `sudo` user:
+Run [`Server/setup_server.sh`](./Server/setup_server.sh) on the **Server VM** as your normal `sudo` user:
 
 - **Option 1 — Run directly from GitHub** (`fix/full-spec-compliance` branch; uses `bash <(...)` so interactive prompts work; run `sudo apt update && sudo apt install -y curl` first if `curl` is missing):
   ```bash
-  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh)
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Server/setup_server.sh)
   ```
 - **Option 2 — Download from GitHub and run:**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_server.sh -o setup_server.sh && chmod +x setup_server.sh && ./setup_server.sh
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Server/setup_server.sh -o setup_server.sh && chmod +x setup_server.sh && ./setup_server.sh
   ```
-- **Option 3 — Run locally** (if you already copied `setup_server.sh` or cloned the repo with `git clone -b fix/full-spec-compliance https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git`):
+- **Option 3 — Run locally** (if you cloned the repo with `git clone -b fix/full-spec-compliance https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git`):
   ```bash
-  chmod +x setup_server.sh
-  ./setup_server.sh
+  chmod +x Server/setup_server.sh
+  ./Server/setup_server.sh
   ```
 
 **What it asks you (just press Enter to use the defaults):**
@@ -84,7 +100,7 @@ Run [`setup_server.sh`](./setup_server.sh) on the **Server VM** as your normal `
 4. **`step-ca` ACME password:** `cybersec123`
 5. **Web Portal Admin login:** `admin` / `admin123`
 6. **Server PGP details:** `CSE487 Server` / `admin@cse487.com` (leave passphrase blank for demo)
-7. **Client PGP key now?:** `N` (you can sign it later via the Web Portal or `setup_client.sh`)
+7. **Client PGP key now?:** `N` (you can sign it later via the Web Portal or `Client/setup_client.sh`)
 
 **When finished, your Server VM automatically runs:**
 - **BIND9 DNS** (`53`) resolving `cse487.com`, `*.cse487.com`, and `local-demo.test` to `192.168.56.3`, plus `client.cse487.com` & `e2e-test.cse487.com` to `192.168.56.4`
@@ -99,20 +115,20 @@ Run [`setup_server.sh`](./setup_server.sh) on the **Server VM** as your normal `
 
 ### Step 3: Set Up the Client VM
 
-Keep the Server VM running. Run [`setup_client.sh`](./setup_client.sh) on the **Client VM** as your normal `sudo` user:
+Keep the Server VM running. Run [`Client/setup_client.sh`](./Client/setup_client.sh) on the **Client VM** as your normal `sudo` user:
 
 - **Option 1 — Run directly from GitHub:**
   ```bash
-  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh)
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Client/setup_client.sh)
   ```
 - **Option 2 — Download from GitHub and run:**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/setup_client.sh -o setup_client.sh && chmod +x setup_client.sh && ./setup_client.sh
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Client/setup_client.sh -o setup_client.sh && chmod +x setup_client.sh && ./setup_client.sh
   ```
-- **Option 3 — Run locally** (if copied or cloned locally):
+- **Option 3 — Run locally** (if cloned locally):
   ```bash
-  chmod +x setup_client.sh
-  ./setup_client.sh
+  chmod +x Client/setup_client.sh
+  ./Client/setup_client.sh
   ```
 
 **What it asks you (press Enter to accept defaults):**
@@ -133,20 +149,20 @@ You can verify the whole system using either the **one-command automated audit s
 
 #### Option A — Run the Automated End-to-End Audit Script (Recommended)
 
-Run [`test_cse487_end_to_end.sh`](./test_cse487_end_to_end.sh) on the **Client VM**:
+Run [`Verification/test_cse487_end_to_end.sh`](./Verification/test_cse487_end_to_end.sh) on the **Client VM**:
 
 - **Option 1 — Run directly from GitHub:**
   ```bash
-  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh)
+  bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Verification/test_cse487_end_to_end.sh)
   ```
 - **Option 2 — Download from GitHub and run:**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/test_cse487_end_to_end.sh -o test_cse487_end_to_end.sh && chmod +x test_cse487_end_to_end.sh && ./test_cse487_end_to_end.sh
+  curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/fix/full-spec-compliance/Verification/test_cse487_end_to_end.sh -o test_cse487_end_to_end.sh && chmod +x test_cse487_end_to_end.sh && ./test_cse487_end_to_end.sh
   ```
-- **Option 3 — Run locally** (if copied or cloned locally):
+- **Option 3 — Run locally** (if cloned locally):
   ```bash
-  chmod +x test_cse487_end_to_end.sh
-  ./test_cse487_end_to_end.sh
+  chmod +x Verification/test_cse487_end_to_end.sh
+  ./Verification/test_cse487_end_to_end.sh
   ```
 
 It runs **9 automated checks** and saves a clean, timestamped report in `~/client-certs/logs/e2e_audit_<timestamp>.log`:
@@ -207,6 +223,16 @@ Follow these 6 steps in order (keep Step 6 for **last**, because it bans your Cl
 
 ---
 
+### Step 5: Hosting a Custom Faculty Domain During Viva
+
+If your examiner gives you a brand-new domain (for example, `custom.com`) during the viva, follow [`Guides/Custom Domain Certificate & Website Viva Guide.pdf`](./Guides/Custom%20Domain%20Certificate%20&%20Website%20Viva%20Guide.pdf):
+1. Issue a wildcard + SAN certificate from `https://www.cse487.com/index.php` and transfer `.key` / `-chain.pem` to the Server VM (`scp -O`).
+2. Create `/var/www/<domain>/index.html`, add the BIND9 zone, and enable Apache2 HTTPS (`TLS 1.2/1.3` + `SSLUseStapling on`).
+3. Append `server=/<domain>/192.168.56.3` to Client `/etc/dnsmasq.d/cse487-split-dns.conf` and restart `dnsmasq`.
+4. Open `https://www.<domain>` in LibreWolf/Firefox to verify the trusted padlock.
+
+---
+
 ## Quick Reference: Server Endpoints & Ports
 
 | Service | Port | URL / Address |
@@ -254,6 +280,6 @@ sudo tail -n 20 /var/log/suricata/fast.log
 
 ## Notes & Scope
 
-- **Re-running `setup_server.sh`:** Intentionally resets `~/pki` and `/var/lib/ca-portal/portal.db` (Phase 4) for clean redeployment while keeping any existing `~/.step/config/ca.json`.
+- **Re-running `Server/setup_server.sh`:** Intentionally resets `~/pki` and `/var/lib/ca-portal/portal.db` (Phase 4) for clean redeployment while keeping matching `~/.step/config/ca.json` (and rebuilding stale `~/.step` configs if `SERVER_IP` or `DOMAIN` changed).
 - **Platform Scope (Linux Lab VMs):** Browser CRL enforcement (`policies.json` + `user.js`) targets Firefox / LibreWolf on Debian/Ubuntu Linux (`~/.pki/nssdb` is also updated for Chrome/Chromium). Windows Registry (`chrome_revocation.reg`) and macOS Safari `defaults write` commands from the reference notes are not executed in Linux scripts.
 - **Lab-Only Signing Posture:** Sub-CA automated signing uses `*-nopass.key` files and `/var/lib/ca-portal/gnupg` for interactive lab demonstration only.
