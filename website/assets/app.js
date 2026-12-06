@@ -103,7 +103,10 @@
     customTier: 'DV',
     customEku: 'server_cert',
     customHeading: 'Faculty Exam Custom Domain Verified!',
-    customBody: 'Served over HTTPS with Two-Tier OpenSSL PKI and HSTS.'
+    customBody: 'Served over HTTPS with Two-Tier OpenSSL PKI and HSTS.',
+    certCountry: 'BD',
+    certState: 'Dhaka',
+    certOrg: 'Dhrubotara Diagnostics'
   };
 
   function getConfig() {

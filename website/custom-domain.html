@@ -81,6 +81,18 @@
             <label for="cd-customBody">Dummy <code>index.html</code> Body Text</label>
             <input id="cd-customBody" name="customBody" type="text">
           </div>
+          <div class="field">
+            <label for="cd-certCountry">Cert Country (C)</label>
+            <input id="cd-certCountry" name="certCountry" type="text" maxlength="2">
+          </div>
+          <div class="field">
+            <label for="cd-certState">Cert State / City (ST)</label>
+            <input id="cd-certState" name="certState" type="text">
+          </div>
+          <div class="field">
+            <label for="cd-certOrg">Cert Organization (O)</label>
+            <input id="cd-certOrg" name="certOrg" type="text">
+          </div>
         </div>
 
         <div class="form-actions">
@@ -131,7 +143,7 @@
 
       const csrSignCmd = `${keyGenCmd}
 openssl req -new -key ~/pki/${dom}.key -out ~/pki/${dom}.csr \\
-  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics/CN=${dom}"
+  -subj "/C=${c.certCountry}/ST=${c.certState}/O=${c.certOrg}/CN=${dom}"
 cat << 'EOF' > ~/pki/${dom}.ext
 basicConstraints = CA:FALSE
 subjectKeyIdentifier = hash
