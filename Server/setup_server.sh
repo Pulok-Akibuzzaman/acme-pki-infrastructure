@@ -595,8 +595,8 @@ Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains
 EOF
 sudo a2enconf ocsp-stapling tls-hardening
 
-# Dummy Website Pages for the Domain (Home, Patient Portal, Doctor Portal, Branch mTLS Upload, Revoke Demo)
-cat << EOF | sudo tee /var/www/html/home.html > /dev/null
+# Dummy Website Pages for the Domain (Overwrites default Apache index.html + home.html, Patient, Doctor, Branch Upload, Revoke Demo)
+cat << EOF | sudo tee /var/www/html/index.html /var/www/html/home.html > /dev/null
 <!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><title>Dhrubotara Diagnostics — $DOMAIN</title>
