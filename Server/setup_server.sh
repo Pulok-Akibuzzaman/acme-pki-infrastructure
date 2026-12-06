@@ -988,6 +988,18 @@ for SITE in /etc/apache2/sites-enabled/*-ssl.conf; do
     BASE=\$(basename "\$SITE" -ssl.conf)
     if [[ -n "\$CN" && ("\$BASE" == "\$CN" || grep -q "ServerName \$CN" "\$SITE") ]]; then
         a2dissite "\$(basename "\$SITE")" >/dev/null 2>&1 || true
+        cat > "/etc/apache2/sites-available/revoked-\$CN-block.conf" << BEOF
+<VirtualHost *:443>
+    ServerName \$CN
+    SSLEngine on
+    SSLCertificateFile \$CERT_FILE
+    SSLCertificateKeyFile /etc/ssl/private/\$CN.key
+    <Location />
+        Require all denied
+    </Location>
+</VirtualHost>
+BEOF
+        a2ensite "revoked-\$CN-block.conf" >/dev/null 2>&1 || true
         REMOVED_VHOSTS="\$REMOVED_VHOSTS \$(basename "\$SITE")"
     fi
 done
