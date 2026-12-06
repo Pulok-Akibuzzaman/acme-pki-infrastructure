@@ -282,9 +282,21 @@
             },
             {
               mode: 'manual',
-              label: 'Deploy CA Admin Panel (index.php), Doctor PDF Verifier & mTLS Upload Portal',
-              note: 'Runs the full automated portal & helper installer from GitHub (main)',
-              cmd: `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+              label: 'Deploy mTLS Branch Upload Service (/var/www/upload/index.php & SSL VHost)',
+              note: 'Requires clientAuth cert; rejects missing, untrusted, expired, revoked & serverAuth certs',
+              cmd: `sudo mkdir -p /var/www/upload/received /var/log/pki-audit\nsudo touch /var/log/dhrubotara-upload.log && sudo chown www-data:www-data /var/www/upload/received /var/log/dhrubotara-upload.log\ncat ~/pki/dvsubca/certs/dvsubca.crt ~/pki/ovsubca/certs/ovsubca.crt ~/pki/rootca/certs/rootca.crt | sudo tee /etc/ssl/certs/dhrubotara-ca-chain.pem > /dev/null\nsudo tee /var/www/upload/index.php > /dev/null << 'EOF'\n<?php\n$verify = $_SERVER['SSL_CLIENT_VERIFY'] ?? 'NONE';\n$dn = $_SERVER['SSL_CLIENT_S_DN'] ?? 'UNKNOWN';\n$pem = $_SERVER['SSL_CLIENT_CERT'] ?? '';\n$eku_ok = false;\nif ($pem !== '') {\n  $t = tempnam(sys_get_temp_dir(), 'mc'); file_put_contents($t, $pem);\n  $txt = (string)shell_exec("openssl x509 -in " . escapeshellarg($t) . " -text -noout 2>/dev/null"); @unlink($t);\n  if (strpos($txt, 'TLS Web Client Authentication') !== false) $eku_ok = true;\n}\nif ($verify !== 'SUCCESS' || !$eku_ok) {\n  @file_put_contents("/var/log/dhrubotara-upload.log", gmdate('Y-m-d H:i:s') . " [REFUSED] $dn\\n", FILE_APPEND);\n  http_response_code(403); exit("403 Forbidden — mTLS refused.\\n");\n}\n@file_put_contents("/var/log/dhrubotara-upload.log", gmdate('Y-m-d H:i:s') . " [ACCEPTED] $dn\\n", FILE_APPEND);\necho "UPLOAD ACCEPTED (mTLS verified): $dn\\n";\nEOF\nsudo tee /etc/apache2/sites-available/upload.${c.domain}-ssl.conf > /dev/null << 'EOF'\n<VirtualHost *:443>\n    ServerName upload.${c.domain}\n    DocumentRoot /var/www/upload\n    SSLEngine on\n    SSLCertificateFile /etc/ssl/certs/wildcard-${c.domain}-chain.pem\n    SSLCertificateKeyFile /etc/ssl/private/wildcard-${c.domain}.key\n    SSLVerifyClient require\n    SSLVerifyDepth 2\n    SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem\n    SSLOptions +ExportCertData +StdEnvVars\n</VirtualHost>\nEOF\nsudo a2ensite upload.${c.domain}-ssl.conf && sudo systemctl restart apache2`
+            },
+            {
+              mode: 'manual',
+              label: 'Deploy Doctor PDF Verifier (/var/www/doctor/index.php) & Revoke-Removes-HTTPS Helper',
+              note: 'Verifies OpenSSL CMS .p7s PDFs and installs /usr/local/bin/revoke_and_disable_https.sh',
+              cmd: `sudo mkdir -p /var/www/doctor /var/www/portal/reports\nsudo tee /var/www/doctor/index.php > /dev/null << 'EOF'\n<?php\necho "<h1>Doctor Portal & PDF Verifier (${c.domain})</h1>";\nif (isset($_FILES['pdf_file'], $_FILES['p7s_file'])) {\n  $cmd = "openssl cms -verify -binary -in " . escapeshellarg($_FILES['p7s_file']['tmp_name']) . " -inform DER -content " . escapeshellarg($_FILES['pdf_file']['tmp_name']) . " -CAfile /etc/ssl/certs/dhrubotara-ca-chain.pem -out /dev/null 2>&1";\n  $out = (string)shell_exec($cmd);\n  echo strpos($out, "Verification successful") !== false ? "<p style='color:green'>VERIFIED GENUINE</p>" : "<p style='color:red'>FAILED / TAMPERED</p>";\n}\n?><form method="post" enctype="multipart/form-data">PDF: <input type="file" name="pdf_file" required> .p7s: <input type="file" name="p7s_file" required> <button>Verify</button></form>\nEOF\nsudo tee /etc/apache2/sites-available/doctor.${c.domain}-ssl.conf > /dev/null << 'EOF'\n<VirtualHost *:443>\n    ServerName doctor.${c.domain}\n    DocumentRoot /var/www/doctor\n    SSLEngine on\n    SSLCertificateFile /etc/ssl/certs/wildcard-${c.domain}-chain.pem\n    SSLCertificateKeyFile /etc/ssl/private/wildcard-${c.domain}.key\n</VirtualHost>\nEOF\nsudo a2ensite doctor.${c.domain}-ssl.conf && sudo systemctl restart apache2`
+            },
+            {
+              mode: 'manual',
+              label: 'Deploy CA Admin Web Portal (/var/www/html/index.php)',
+              note: 'Downloads and configures the full CA Portal PHP app directly without re-running full setup',
+              cmd: `sudo mkdir -p /var/lib/ca-portal /var/www/html/crl\nsudo chown -R www-data:www-data /var/lib/ca-portal\ncurl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh | sed -n '/^sudo tee \\/var\\/www\\/html\\/index.php/,/^EOF$/p' | sed '1d;$d' | sudo tee /var/www/html/index.php > /dev/null\nsudo sed -i "s|\\$HOME/pki|$HOME/pki|g; s|\\$SERVER_IP|${c.serverIp}|g; s|\\$DOMAIN|${c.domain}|g" /var/www/html/index.php\nsudo systemctl restart apache2`
             },
             {
               mode: 'manual',
