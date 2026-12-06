@@ -33,6 +33,17 @@ This project builds a **miniature, private version of how real-world internet se
 ```text
 acme-pki-infrastructure/
 ├── README.md
+├── vercel.json
+├── website/
+│   ├── index.html
+│   ├── server.html
+│   ├── client.html
+│   ├── custom-domain.html
+│   ├── verify.html
+│   ├── vercel.json
+│   └── assets/
+│       ├── app.js
+│       └── style.css
 ├── Server/
 │   ├── setup_server.sh
 │   └── Server VM Complete Setup & Viva Guide.pdf
@@ -48,6 +59,7 @@ acme-pki-infrastructure/
 
 | File | What It Does |
 | --- | --- |
+| [`vercel.json`](./vercel.json) & [`website/`](./website) | Static Vercel web application providing a multi-page interactive command generator (`Overview`, `Server VM`, `Client VM`, `Custom Domain`, `Verify & Viva`) with system requirements fields, dynamic form-driven command output, and one-click copy buttons for every command. |
 | [`Server/setup_server.sh`](./Server/setup_server.sh) | One-command setup script (**v8**) for the **Server VM** (DNS, Offline RootCA + DV/OV/EV Sub-CAs, strict TLS/HSTS, dummy Dhrubotara portals, mTLS upload, OpenSSL PDF signing/verifier, revoke-removes-HTTPS, ACME, OCSP `8888`–`8890`, append-only audit log, and **1 Bonus: Red/Blue Team Auto-Defense**). |
 | [`Server/Server VM Complete Setup & Viva Guide.pdf`](./Server/Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | Step-by-step manual setup handbook and viva Q&A for the **Server VM**. |
 | [`Client/setup_client.sh`](./Client/setup_client.sh) | One-command setup script (**v6**) for the **Client VM** (pure-client cleanup, `dnsmasq` split-DNS, `policies.json` + `user.js` CRL, mTLS test certs, Wireshark, `step-cli`, and 9-option `viva_demo.sh`). |

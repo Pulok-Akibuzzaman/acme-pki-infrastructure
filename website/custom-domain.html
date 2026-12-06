@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Custom Domain &amp; Site Builder — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Custom Domain + index.html</span>
+      </div>
+      <nav class="nav">
+        <a href="/">Overview</a>
+        <a href="/server">Server VM</a>
+        <a href="/client">Client VM</a>
+        <a href="/custom-domain" class="active">Custom Domain</a>
+        <a href="/verify">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Custom Domain, Certificate &amp; Dummy Website (<code>index.html</code>)</h1>
+        <p>Use this if your faculty examiner gives you a brand-new domain during the viva. Generates OpenSSL cert, <code>index.html</code>, DNS, Apache HTTPS, and Revoke commands.</p>
+      </div>
+      <span class="badge amber">Rule: Use .test domains in lab</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>Prerequisite:</b> Server VM &amp; Client VM already set up</span>
+      <span class="req-pill"><b>PKI Engine:</b> OpenSSL Two-Tier CA (~/pki)</span>
+      <span class="req-pill"><b>Web Server:</b> Apache2 SSL + HSTS + OCSP Stapling</span>
+      <span class="req-pill"><b>Revoke Behavior:</b> Disables HTTPS VirtualHost automatically</span>
+    </div>
+
+    <section class="card">
+      <form id="custom-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="cd-customDomain">New Custom Domain</label>
+            <input id="cd-customDomain" name="customDomain" type="text" placeholder="e.g., exam.test" required>
+          </div>
+          <div class="field">
+            <label for="cd-serverIp">Server VM IP</label>
+            <input id="cd-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="cd-customTier">Issuing Sub-CA Tier</label>
+            <select id="cd-customTier" name="customTier">
+              <option value="dv">DV Sub-CA (OCSP :8888)</option>
+              <option value="ov">OV Sub-CA (OCSP :8889)</option>
+              <option value="ev">EV Sub-CA (OCSP :8890)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cd-customAlg">Key Algorithm</label>
+            <select id="cd-customAlg" name="customAlg">
+              <option value="RSA2048">RSA 2048-bit</option>
+              <option value="RSA4096">RSA 4096-bit</option>
+              <option value="ECC">ECC P-256 (prime256v1)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cd-customEku">Certificate Profile (EKU)</label>
+            <select id="cd-customEku" name="customEku">
+              <option value="server_cert">Server TLS (serverAuth only)</option>
+              <option value="client_cert">Client mTLS (clientAuth only)</option>
+              <option value="doc_sign_cert">PDF Document Signing (codeSigning)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cd-customHeading">Dummy <code>index.html</code> Heading</label>
+            <input id="cd-customHeading" name="customHeading" type="text">
+          </div>
+          <div class="field wide">
+            <label for="cd-customBody">Dummy <code>index.html</code> Body Text</label>
+            <input id="cd-customBody" name="customBody" type="text">
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Generate Custom Site Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy All Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Steps</button>
+        <button type="button" class="tab" data-mode="server">Run on Server VM</button>
+        <button type="button" class="tab" data-mode="client">Run on Client VM</button>
+        <button type="button" class="tab" data-mode="revoke">Revoke &amp; Remove HTTPS</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const form = document.getElementById('custom-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildCustomGroups(c) {
+      const dom = c.customDomain.replace(/^\*\./, '');
+      const slug = dom.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const tierLower = (c.customTier || 'dv').toLowerCase();
+      const ocspPort = tierLower === 'ev' ? '8890' : tierLower === 'ov' ? '8889' : '8888';
+
+      let keyGenCmd = '';
+      if (c.customAlg === 'ECC') {
+        keyGenCmd = `openssl ecparam -name prime256v1 -genkey -noout -out ~/pki/${dom}.key`;
+      } else if (c.customAlg === 'RSA4096') {
+        keyGenCmd = `openssl genrsa -out ~/pki/${dom}.key 4096`;
+      } else {
+        keyGenCmd = `openssl genrsa -out ~/pki/${dom}.key 2048`;
+      }
+
+      const csrSignCmd = `${keyGenCmd}
+openssl req -new -key ~/pki/${dom}.key -out ~/pki/${dom}.csr \\
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics/CN=${dom}"
+cat << 'EOF' > ~/pki/${dom}.ext
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = ${c.customEku === 'client_cert' ? 'clientAuth' : c.customEku === 'doc_sign_cert' ? 'codeSigning, emailProtection' : 'serverAuth'}
+crlDistributionPoints = URI:http://${c.serverIp}/crl/${tierLower}subca.crl
+authorityInfoAccess = OCSP;URI:http://${c.serverIp}:${ocspPort}
+subjectAltName = DNS:${dom}, DNS:www.${dom}
+EOF
+openssl ca -batch -config ~/pki/${tierLower}subca/openssl.cnf \\
+  -in ~/pki/${dom}.csr -out ~/pki/${dom}.crt -extfile ~/pki/${dom}.ext
+cat ~/pki/${dom}.crt ~/pki/${tierLower}subca/certs/${tierLower}subca.crt ~/pki/rootca/certs/rootca.crt > ~/pki/${dom}-chain.pem`;
+
+      return [
+        {
+          title: `Step 1 (Server VM) — Issue OpenSSL ${c.customAlg} Certificate under ${tierLower.toUpperCase()}SubCA`,
+          subtitle: `Profile: ${c.customEku} | SAN: ${dom}, www.${dom}`,
+          items: [
+            {
+              mode: 'server',
+              label: `Generate Key, CSR, Signed Cert & Full Chain for ${dom}`,
+              note: 'Saves into ~/pki/ and logs serial in Sub-CA index.txt',
+              cmd: csrSignCmd
+            },
+            {
+              mode: 'server',
+              label: 'Install Key & Chain Into /etc/ssl/ With Strict Permissions',
+              note: 'Private key locked chmod 600 root:root',
+              cmd: `sudo cp ~/pki/${dom}-chain.pem /etc/ssl/certs/${dom}-chain.pem && sudo chmod 644 /etc/ssl/certs/${dom}-chain.pem\nsudo cp ~/pki/${dom}.key /etc/ssl/private/${dom}.key && sudo chmod 600 /etc/ssl/private/${dom}.key && sudo chown root:root /etc/ssl/private/${dom}.key`
+            }
+          ]
+        },
+        {
+          title: `Step 2 (Server VM) — Create Dummy index.html & Configure BIND9 + Apache HTTPS`,
+          subtitle: `Website served at https://${dom} and https://www.${dom}`,
+          items: [
+            {
+              mode: 'server',
+              label: `Create /var/www/${slug}/index.html`,
+              note: 'Uses heading and body text from form above',
+              cmd: `sudo mkdir -p /var/www/${slug}\ncat << 'EOF' | sudo tee /var/www/${slug}/index.html > /dev/null\n<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="UTF-8"><title>${dom} — Dhrubotara PKI</title></head>\n<body style="font-family:sans-serif;padding:40px;">\n  <h1>${c.customHeading}</h1>\n  <p>${c.customBody}</p>\n  <p><strong>Domain:</strong> <code>${dom}</code> | <strong>Issued By:</strong> ACME ${tierLower.toUpperCase()}SubCA</p>\n</body>\n</html>\nEOF`
+            },
+            {
+              mode: 'server',
+              label: `Add BIND9 Zone for ${dom} -> ${c.serverIp}`,
+              note: 'Resolves both apex and wildcard subdomains',
+              cmd: `sudo tee /etc/bind/db.${dom} > /dev/null << 'EOF'\n$TTL 604800\n@   IN  SOA ns1.${dom}. admin.${dom}. ( 2 604800 86400 2419200 604800 )\n@   IN  NS  ns1.${dom}.\nns1 IN  A   ${c.serverIp}\n@   IN  A   ${c.serverIp}\n*   IN  A   ${c.serverIp}\nEOF\ngrep -q 'zone "${dom}"' /etc/bind/named.conf.local || sudo tee -a /etc/bind/named.conf.local > /dev/null << 'EOF'\nzone "${dom}" {\n    type master;\n    file "/etc/bind/db.${dom}";\n};\nEOF\nsudo named-checkconf && sudo systemctl reload named`
+            },
+            {
+              mode: 'server',
+              label: `Enable Apache2 HTTPS VirtualHost (/etc/apache2/sites-available/${dom}-ssl.conf)`,
+              note: 'Inherits global strict TLS 1.2/1.3 ciphers + HSTS',
+              cmd: `sudo tee /etc/apache2/sites-available/${dom}-ssl.conf > /dev/null << 'EOF'\n<VirtualHost *:443>\n    ServerName ${dom}\n    ServerAlias www.${dom}\n    DocumentRoot /var/www/${slug}\n    SSLEngine on\n    SSLCertificateFile /etc/ssl/certs/${dom}-chain.pem\n    SSLCertificateKeyFile /etc/ssl/private/${dom}.key\n    SSLUseStapling on\n</VirtualHost>\nEOF\nsudo a2ensite ${dom}-ssl.conf && sudo apache2ctl configtest && sudo systemctl reload apache2`
+            }
+          ]
+        },
+        {
+          title: `Step 3 (Client VM) — Update Split-DNS & Verify Trusted Padlock`,
+          subtitle: `Routes *.${dom} to ${c.serverIp} while keeping Internet online`,
+          items: [
+            {
+              mode: 'client',
+              label: `Forward ${dom} in Client dnsmasq Split-DNS`,
+              note: 'Tests DNS resolution immediately',
+              cmd: `grep -q "server=/${dom}/" /etc/dnsmasq.d/cse487-split-dns.conf || echo "server=/${dom}/${c.serverIp}" | sudo tee -a /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null\nsudo systemctl restart dnsmasq\ndig +short www.${dom}`
+            },
+            {
+              mode: 'client',
+              label: `Verify Certificate Chain, TLS 1.3 & Load https://www.${dom}`,
+              note: 'Expect Verify return code: 0 (ok) and HTTP 200',
+              cmd: `openssl s_client -connect www.${dom}:443 -servername www.${dom} -tls1_3 < /dev/null 2>/dev/null | grep -E "Protocol|Verify return code"\ncurl -fsSL https://www.${dom}/`
+            }
+          ]
+        },
+        {
+          title: `Step 4 (Server VM) — Revoke ${dom} & Remove Its HTTPS Access`,
+          subtitle: 'Shows revocation in OpenSSL, CRL/OCSP update, AND removal of the Apache HTTPS VirtualHost',
+          items: [
+            {
+              mode: 'revoke',
+              label: `Find Certificate Serial for ${dom} & Revoke + Remove HTTPS`,
+              note: 'Disables ' + dom + '-ssl.conf and reloads Apache + OCSP',
+              cmd: `SER=$(openssl x509 -in ~/pki/${dom}.crt -serial -noout | cut -d= -f2)\necho "Revoking serial: $SER"\nsudo /usr/local/bin/revoke_and_disable_https.sh "$SER" ${tierLower.toUpperCase()} keyCompromise`
+            },
+            {
+              mode: 'client',
+              label: `Verify HTTPS Is Removed / Refused for ${dom} After Revocation`,
+              note: 'Run on Client VM after revoking above',
+              cmd: `curl -I --connect-timeout 5 https://${dom}/ || echo "HTTPS removed / refused as expected"`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildCustomGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Custom domain commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.flatMap((g) =>
+        g.items
+          .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+          .map((it) => `# ${it.label}\n${it.cmd}`)
+      );
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

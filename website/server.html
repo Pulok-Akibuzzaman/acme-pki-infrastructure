@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Server VM Commands — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Server VM</span>
+      </div>
+      <nav class="nav">
+        <a href="/">Overview</a>
+        <a href="/server" class="active">Server VM</a>
+        <a href="/client">Client VM</a>
+        <a href="/custom-domain">Custom Domain</a>
+        <a href="/verify">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Server VM Configuration &amp; Commands</h1>
+        <p>Fill in your Server parameters and System Requirements, click <strong>Generate Commands</strong>, and copy step-by-step.</p>
+      </div>
+      <span id="sys-badge" class="badge green">Checking requirements...</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>Role:</b> Single Server (DNS + CA + Web + ACME + OCSP + Defense)</span>
+      <span class="req-pill"><b>RAM:</b> 2 GB+ rec.</span>
+      <span class="req-pill"><b>Disk:</b> 15 GB+</span>
+      <span class="req-pill"><b>Adapters:</b> 1 NAT + 1 Host-Only</span>
+      <span class="req-pill"><b>Run As:</b> Normal sudo user (not root)</span>
+    </div>
+
+    <section class="card">
+      <form id="server-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="s-domain">Primary Domain (.test)</label>
+            <input id="s-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-serverIp">Server Host-Only IP</label>
+            <input id="s-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-clientIp">Client Host-Only IP</label>
+            <input id="s-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-serverUser">Server Linux Username</label>
+            <input id="s-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-vmOs">VM OS</label>
+            <select id="s-vmOs" name="vmOs">
+              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
+              <option value="debian12">Debian 12 / Peppermint</option>
+              <option value="kali">Kali Linux / Mint</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="s-vmRamMb">Allocated RAM (MB)</label>
+            <input id="s-vmRamMb" name="vmRamMb" type="number" min="512" step="256">
+          </div>
+          <div class="field">
+            <label for="s-vmDiskGb">Allocated Disk (GB)</label>
+            <input id="s-vmDiskGb" name="vmDiskGb" type="number" min="8" step="1">
+          </div>
+          <div class="field">
+            <label for="s-nmConn">Host-Only Adapter Name (nmcli)</label>
+            <input id="s-nmConn" name="nmConn" type="text">
+          </div>
+          <div class="field">
+            <label for="s-subcaPass">Sub-CA Key Passphrase</label>
+            <input id="s-subcaPass" name="subcaPass" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-stepPass">step-ca ACME Password</label>
+            <input id="s-stepPass" name="stepPass" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-portalUser">CA Portal Admin Username</label>
+            <input id="s-portalUser" name="portalUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-portalPass">CA Portal Admin Password</label>
+            <input id="s-portalPass" name="portalPass" type="text" required>
+          </div>
+          <div class="field">
+            <label for="s-tlsMode">TLS Protocol Policy</label>
+            <select id="s-tlsMode" name="tlsMode">
+              <option value="both">TLS 1.2 + TLS 1.3 (Recommended)</option>
+              <option value="tls13">Strict TLS 1.3 Only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="s-acmeMinutes">ACME Cert Lifetime (min)</label>
+            <input id="s-acmeMinutes" name="acmeMinutes" type="number" min="1" max="60">
+          </div>
+          <div class="field">
+            <label for="s-banThreshold">Auto-Defense Ban Threshold</label>
+            <input id="s-banThreshold" name="banThreshold" type="number" min="5" max="200">
+          </div>
+          <div class="field">
+            <label for="s-pgpEmail">Server PGP Email</label>
+            <input id="s-pgpEmail" name="pgpEmail" type="email">
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Generate Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy All Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Commands</button>
+        <button type="button" class="tab" data-mode="quick">Quick 1-Command Setup</button>
+        <button type="button" class="tab" data-mode="manual">Manual Phases (OpenSSL / DNS / Apache)</button>
+        <button type="button" class="tab" data-mode="ops">Live Operations, Revoke &amp; Fixes</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const form = document.getElementById('server-form');
+    const outEl = document.getElementById('cmd-output');
+    const badgeEl = document.getElementById('sys-badge');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildServerGroups(c) {
+      const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
+      const crev = PKIWeb.ipv4ReverseParts(c.clientIp);
+      const tlsProto = c.tlsMode === 'tls13' ? '-all +TLSv1.3' : '-all +TLSv1.2 +TLSv1.3';
+      const ptrClient = (crev.o1 === rev.o1 && crev.o2 === rev.o2 && crev.o3 === rev.o3 && crev.o4 !== rev.o4)
+        ? `\necho "${crev.o4}   IN  PTR client.${c.domain}." | sudo tee -a /etc/bind/db.${rev.o1}.${rev.o2}.${rev.o3}`
+        : '';
+
+      return [
+        {
+          title: 'Phase 0 — Pre-Check & Automated One-Command Server Setup',
+          subtitle: 'Fastest way to deploy everything on a fresh Server VM',
+          items: [
+            {
+              mode: 'quick',
+              label: 'Verify VM System Requirements & Host-Only Interface',
+              note: `Expects ${c.vmRamMb}MB+ RAM, ${c.vmDiskGb}GB+ disk, and Host-Only IP`,
+              cmd: `free -m && df -h / && ip -4 -br addr`
+            },
+            {
+              mode: 'quick',
+              label: 'Install curl & Run Full Automated Server Setup Script from GitHub (main)',
+              note: `Enter Domain=${c.domain}, ServerIP=${c.serverIp}, ClientIP=${c.clientIp}, Admin=${c.portalUser}`,
+              cmd: `sudo apt update && sudo apt install -y curl\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+            },
+            {
+              mode: 'quick',
+              label: 'Alternative: Clone Repository & Run setup_server.sh Locally',
+              note: 'Recommended if you also inspect PDFs and scripts offline',
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git\ncd acme-pki-infrastructure && chmod +x Server/setup_server.sh && ./Server/setup_server.sh`
+            }
+          ]
+        },
+        {
+          title: 'Phase 1 & 2 — Network, Hostname & Required Packages',
+          subtitle: 'Manual step-by-step installation',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Set Server Hostname & Assign Static Host-Only IP',
+              note: `Binds ${c.serverIp}/24 on "${c.nmConn}"`,
+              cmd: `sudo hostnamectl set-hostname server\nsudo nmcli connection modify "${c.nmConn}" ipv4.addresses "${c.serverIp}/24" ipv4.method manual ipv4.dns "127.0.0.1" ipv4.ignore-auto-dns yes\nsudo nmcli connection up "${c.nmConn}"`
+            },
+            {
+              mode: 'manual',
+              label: 'Install Apache2, PHP, BIND9, OpenSSH, Firewall (UFW) & Suricata IDS',
+              note: 'All required server packages',
+              cmd: `sudo apt update && sudo apt install -y apache2 php libapache2-mod-php php-sqlite3 curl bind9 bind9-utils bind9-dnsutils openssh-server libnss3-tools python3 ufw suricata`
+            }
+          ]
+        },
+        {
+          title: 'Phase 3 — BIND9 Authoritative DNS & Reverse Lookup',
+          subtitle: `Maps *.${c.domain} -> ${c.serverIp} and client.${c.domain} -> ${c.clientIp}`,
+          items: [
+            {
+              mode: 'manual',
+              label: 'Write BIND9 Zone Declarations (/etc/bind/named.conf.local)',
+              note: 'Includes lab domain, local-demo.test, and PTR reverse zone',
+              cmd: `sudo tee /etc/bind/named.conf.local > /dev/null << 'EOF'\nzone "${c.domain}" {\n    type master;\n    file "/etc/bind/db.${c.domain}";\n};\nzone "local-demo.test" {\n    type master;\n    file "/etc/bind/db.local-demo.test";\n};\nzone "${rev.revZone}.in-addr.arpa" {\n    type master;\n    file "/etc/bind/db.${rev.o1}.${rev.o2}.${rev.o3}";\n};\nEOF`
+            },
+            {
+              mode: 'manual',
+              label: `Create Zone File (/etc/bind/db.${c.domain}) & Reload BIND9`,
+              note: 'Points wildcard sites to Server and ACME validation domains to Client',
+              cmd: `sudo tee /etc/bind/db.${c.domain} > /dev/null << 'EOF'\n$TTL 604800\n@   IN  SOA ns1.${c.domain}. admin.${c.domain}. ( 6 604800 86400 2419200 604800 )\n@        IN  NS  ns1.${c.domain}.\nns1      IN  A   ${c.serverIp}\n@        IN  A   ${c.serverIp}\nclient   IN  A   ${c.clientIp}\ne2e-test IN  A   ${c.clientIp}\n*        IN  A   ${c.serverIp}\nEOF${ptrClient}\nsudo named-checkconf && sudo systemctl restart named`
+            }
+          ]
+        },
+        {
+          title: 'Phase 4 & 5 — Two-Tier OpenSSL PKI (Offline RootCA + DV/OV/EV Sub-CAs)',
+          subtitle: 'Strict EKU separation (serverAuth vs clientAuth vs doc_sign) and Offline Root lock',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Initialize Two-Tier CA Directories & Generate 4096-bit Root CA',
+              note: 'Sets index.txt, serial, crlnumber, and www-data traversal',
+              cmd: `mkdir -p ~/pki/{rootca,dvsubca,ovsubca,evsubca}/{certs,crl,newcerts,private} ~/pki/{docsign,mtls-samples}\nchmod 700 ~/pki/*/private && touch ~/pki/{rootca,dvsubca,ovsubca,evsubca}/index.txt\necho 1000 | tee ~/pki/{rootca,dvsubca,ovsubca,evsubca}/{serial,crlnumber} > /dev/null\nopenssl req -x509 -sha256 -days 3650 -newkey rsa:4096 -nodes -keyout ~/pki/rootca/private/rootca.key -out ~/pki/rootca/certs/rootca.crt -subj "/C=BD/ST=Dhaka/L=Dhaka/O=Dhrubotara Diagnostics/CN=ACME RootCA"`
+            },
+            {
+              mode: 'manual',
+              label: 'Sign DV/OV/EV Sub-CAs & Lock Root CA Private Key Offline (chmod 000)',
+              note: 'Uses Sub-CA passphrase from form',
+              cmd: `for TIER in dv ov ev; do\n  openssl genrsa -aes256 -passout "pass:${c.subcaPass}" -out ~/pki/\${TIER}subca/private/\${TIER}subca.key 4096\n  openssl req -new -key ~/pki/\${TIER}subca/private/\${TIER}subca.key -passin "pass:${c.subcaPass}" -out ~/pki/\${TIER}subca/\${TIER}subca.csr -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics/CN=ACME \${TIER^^}SubCA"\n  openssl x509 -req -in ~/pki/\${TIER}subca/\${TIER}subca.csr -CA ~/pki/rootca/certs/rootca.crt -CAkey ~/pki/rootca/private/rootca.key -CAcreateserial -out ~/pki/\${TIER}subca/certs/\${TIER}subca.crt -days 3650 -sha256\n  openssl rsa -in ~/pki/\${TIER}subca/private/\${TIER}subca.key -passin "pass:${c.subcaPass}" -out ~/pki/\${TIER}subca/private/\${TIER}subca-nopass.key\ndone\nchmod 000 ~/pki/rootca/private/rootca.key`
+            },
+            {
+              mode: 'manual',
+              label: 'Grant Apache (www-data) Portal Permission to Sign/Revoke CSRs',
+              note: 'Prevents OpenSSL Permission Denied on /home/' + c.serverUser,
+              cmd: `chmod o+x "/home/${c.serverUser}" "/home/${c.serverUser}/pki"\nsudo chgrp -R www-data ~/pki/{dvsubca,ovsubca,evsubca}\nsudo chmod -R g+rwX ~/pki/{dvsubca,ovsubca,evsubca}`
+            }
+          ]
+        },
+        {
+          title: 'Phase 6 — Apache2 TLS Hardening, HSTS, ACME & OCSP Responders',
+          subtitle: `Policy: ${c.tlsMode === 'tls13' ? 'Strict TLS 1.3' : 'TLS 1.2 + 1.3'} | ACME: ${c.acmeMinutes} min`,
+          items: [
+            {
+              mode: 'manual',
+              label: 'Apply TLS Protocol, Strong Ciphers & HSTS Header Config',
+              note: 'Refuses TLS 1.0/1.1 and weak ciphers (RC4/3DES/CBC)',
+              cmd: `sudo a2enmod ssl headers rewrite\nsudo tee /etc/apache2/conf-available/tls-hardening.conf > /dev/null << 'EOF'\nSSLProtocol ${tlsProto}\nSSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305\nSSLHonorCipherOrder on\nSSLCompression off\nHeader always set Strict-Transport-Security "max-age=31536000; includeSubDomains"\nEOF\nsudo a2enconf tls-hardening && sudo apache2ctl configtest && sudo systemctl reload apache2`
+            },
+            {
+              mode: 'manual',
+              label: `Configure step-ca ACME Lifetime (${c.acmeMinutes} minutes) & Restart`,
+              note: 'Core ACME service on port 9000',
+              cmd: `python3 -c 'import json,os;p=os.path.expanduser("~/.step/config/ca.json");d=json.load(open(p));[pr.__setitem__("claims",{"minTLSCertDuration":"1m","maxTLSCertDuration":"${c.acmeMinutes}m","defaultTLSCertDuration":"${c.acmeMinutes}m"}) for pr in d["authority"]["provisioners"] if pr.get("type")=="ACME"];json.dump(d,open(p,"w"),indent=2)'\nsudo systemctl restart step-ca`
+            }
+          ]
+        },
+        {
+          title: 'Phase 7 & 1 Bonus — Firewall + Red/Blue Team Automated Defense',
+          subtitle: `UFW + Suricata IDS + auto_defense.sh (bans IP after > ${c.banThreshold} 404/403 probes)`,
+          items: [
+            {
+              mode: 'manual',
+              label: 'Configure UFW Firewall Rules & Start Suricata IDS',
+              note: 'Allows only 22, 53, 80, 443, 8888-8890, 9000',
+              cmd: `sudo ufw default deny incoming && sudo ufw default allow outgoing\nfor p in 22/tcp 53 80/tcp 443/tcp 8888/tcp 8889/tcp 8890/tcp 9000/tcp; do sudo ufw allow "$p"; done\nsudo ufw limit 22/tcp && sudo ufw logging medium && sudo ufw --force enable\nsudo suricata-update || true && sudo systemctl enable --now suricata`
+            },
+            {
+              mode: 'ops',
+              label: `Update Auto-Ban Threshold to > ${c.banThreshold} Probes & Restart Defense Agent`,
+              note: 'Adjusts sensitivity in ~/auto_defense.sh',
+              cmd: `sed -i 's/\\$1 > [0-9]\\+/\\$1 > ${c.banThreshold}/' ~/auto_defense.sh\nsudo systemctl restart cse487-defense`
+            }
+          ]
+        },
+        {
+          title: 'Live Operations, Revoke-Removes-HTTPS & Troubleshooting',
+          subtitle: 'Run directly during Viva or when modifying settings live',
+          items: [
+            {
+              mode: 'ops',
+              label: 'Check All Server Daemons & Listening Ports',
+              note: 'Confirms DNS, Apache, step-ca, OCSP 8888-8890, UFW, Suricata, Defense, Expiry Timer',
+              cmd: `sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer --no-pager\nss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\\b'`
+            },
+            {
+              mode: 'ops',
+              label: 'Revoke a Site Certificate & Remove Its HTTPS VirtualHost via CLI',
+              note: 'Replace <SERIAL_HEX> (e.g., 1001) and tier (DV/OV/EV)',
+              cmd: `sudo /usr/local/bin/revoke_and_disable_https.sh <SERIAL_HEX> DV keyCompromise`
+            },
+            {
+              mode: 'ops',
+              label: 'Unban Client VM IP After Running Red-Team Fuzz Probe',
+              note: `Removes UFW DENY rule for ${c.clientIp}`,
+              cmd: `sudo ufw delete deny from ${c.clientIp}`
+            },
+            {
+              mode: 'ops',
+              label: 'Inspect Expiry Warnings, mTLS Upload Log & Append-Only Audit Log',
+              note: 'Checks R6, R7, and SHA-256 hash-chained log',
+              cmd: `cat /var/log/pki-audit/expiry_warnings.log\ncat /var/log/dhrubotara-upload.log\ncat /var/log/pki-audit/alerts.log\ntail -n 20 /var/log/pki-audit/issuance.log`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      const chk = PKIWeb.checkSysReqs(cfg);
+      badgeEl.textContent = chk.message;
+      badgeEl.className = chk.ok ? 'badge green' : 'badge amber';
+      lastGroups = buildServerGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.flatMap((g) =>
+        g.items
+          .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+          .map((it) => `# ${it.label}\n${it.cmd}`)
+      );
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

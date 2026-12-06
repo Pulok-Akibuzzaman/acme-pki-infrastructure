@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Client VM Commands — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Client VM</span>
+      </div>
+      <nav class="nav">
+        <a href="/">Overview</a>
+        <a href="/server">Server VM</a>
+        <a href="/client" class="active">Client VM</a>
+        <a href="/custom-domain">Custom Domain</a>
+        <a href="/verify">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Client VM Configuration &amp; Commands</h1>
+        <p>Configure your pure-client dual-adapter VM (always-on NAT internet + Host-Only lab network) and click <strong>Generate Commands</strong>.</p>
+      </div>
+      <span id="sys-badge" class="badge green">Checking requirements...</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>Role:</b> Single Client (Split-DNS + Trust + ACME + mTLS + Wireshark)</span>
+      <span class="req-pill"><b>RAM:</b> 1 GB min (2 GB+ rec.)</span>
+      <span class="req-pill"><b>Disk:</b> 10 GB+</span>
+      <span class="req-pill"><b>NIC 1:</b> NAT (Internet)</span>
+      <span class="req-pill"><b>NIC 2:</b> Host-Only (never-default=yes)</span>
+    </div>
+
+    <section class="card">
+      <form id="client-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="c-domain">Server Domain (.test)</label>
+            <input id="c-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="c-serverIp">Server VM IP</label>
+            <input id="c-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="c-clientIp">Client VM IP</label>
+            <input id="c-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="c-clientUser">Client Linux Username</label>
+            <input id="c-clientUser" name="clientUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="c-serverUser">Server Linux Username (for SSH/SCP)</label>
+            <input id="c-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="c-vmOs">VM OS</label>
+            <select id="c-vmOs" name="vmOs">
+              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
+              <option value="debian12">Debian 12 / Peppermint</option>
+              <option value="kali">Kali Linux / Mint</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="c-vmRamMb">Allocated RAM (MB)</label>
+            <input id="c-vmRamMb" name="vmRamMb" type="number" min="512" step="256">
+          </div>
+          <div class="field">
+            <label for="c-vmDiskGb">Allocated Disk (GB)</label>
+            <input id="c-vmDiskGb" name="vmDiskGb" type="number" min="8" step="1">
+          </div>
+          <div class="field">
+            <label for="c-setupSsh">Passwordless SSH to Server</label>
+            <select id="c-setupSsh" name="setupSsh">
+              <option value="yes">Yes (Recommended for mTLS &amp; Logs)</option>
+              <option value="no">No (Manual SCP/Logs)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="c-clientPgpName">Client PGP Real Name</label>
+            <input id="c-clientPgpName" name="clientPgpName" type="text">
+          </div>
+          <div class="field">
+            <label for="c-clientPgpEmail">Client PGP Email</label>
+            <input id="c-clientPgpEmail" name="clientPgpEmail" type="email">
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Generate Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy All Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Commands</button>
+        <button type="button" class="tab" data-mode="quick">Quick 1-Command Setup</button>
+        <button type="button" class="tab" data-mode="manual">Manual Phases (DNS / Trust / mTLS / ACME)</button>
+        <button type="button" class="tab" data-mode="ops">Wireshark &amp; Viva Helper</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const form = document.getElementById('client-form');
+    const outEl = document.getElementById('cmd-output');
+    const badgeEl = document.getElementById('sys-badge');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildClientGroups(c) {
+      const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
+      const sshCmds = c.setupSsh === 'yes'
+        ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\nssh-copy-id ${c.serverUser}@${c.serverIp}`
+        : `# SSH key setup skipped (copy mTLS certs manually when testing):`;
+
+      const mtlsPull = `mkdir -p ~/client-certs/mtls && chmod 700 ~/client-certs/mtls\nscp -O ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ${c.serverUser}@${c.serverIp}:~/pki/wildcard-${c.domain}.* ~/client-certs/mtls/`;
+
+      return [
+        {
+          title: 'Phase 0 — Pre-Check & Automated One-Command Client Setup',
+          subtitle: 'Run after Server VM setup finishes',
+          items: [
+            {
+              mode: 'quick',
+              label: 'Verify Client VM Hardware & Network Interfaces',
+              note: `Expects ${c.vmRamMb}MB+ RAM, ${c.vmDiskGb}GB+ Disk, NAT + Host-Only NICs`,
+              cmd: `free -m && df -h / && ip -4 -br addr`
+            },
+            {
+              mode: 'quick',
+              label: 'Install curl & Run Automated Client Setup Script from GitHub (main)',
+              note: `Enter Domain=${c.domain}, ServerIP=${c.serverIp}, ClientIP=${c.clientIp}, SSH=${c.setupSsh === 'yes' ? 'y' : 'N'}`,
+              cmd: `sudo apt update && sudo apt install -y curl\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)`
+            },
+            {
+              mode: 'quick',
+              label: 'Important After Script Completes: Refresh Wireshark Group Permission',
+              note: 'Required once for non-root packet capture (or log out and back in)',
+              cmd: `newgrp wireshark`
+            }
+          ]
+        },
+        {
+          title: 'Phase 1 — Pure Client Cleanup & Dual-Adapter Network Isolation',
+          subtitle: 'Ensures Host-Only never breaks NAT Internet, even on a cloned VM',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Disable Any Cloned Server Services & Set Client Hostname',
+              note: 'Safe even on fresh Client VMs',
+              cmd: `for svc in apache2 named bind9 step-ca suricata cse487-ocsp cse487-defense; do sudo systemctl disable --now "$svc" 2>/dev/null || true; done\nsudo hostnamectl set-hostname client`
+            },
+            {
+              mode: 'manual',
+              label: 'Isolate Host-Only NIC (Assign Static IP With never-default=yes)',
+              note: `Assigns ${c.clientIp}/24 to Adapter 2 while keeping Adapter 1 NAT default route`,
+              cmd: `NAT_DEV=$(ip route show default | awk '/default/ {print $5; exit}')\nHO_DEV=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(en|eth)' | grep -v "^$NAT_DEV$" | head -n 1)\nHO_CONN=$(nmcli -t -f NAME,DEVICE connection show | awk -F: -v d="$HO_DEV" '$2==d {print $1; exit}')\nsudo nmcli connection modify "$HO_CONN" ipv4.addresses "${c.clientIp}/24" ipv4.method manual ipv4.gateway "" ipv4.never-default yes ipv4.ignore-auto-dns yes ipv4.dns ""\nsudo nmcli connection up "$HO_CONN"`
+            },
+            {
+              mode: 'manual',
+              label: 'Set Up Passwordless SSH Key to Server VM',
+              note: `Allows pulling mTLS certs and live server logs from ${c.serverUser}@${c.serverIp}`,
+              cmd: sshCmds
+            }
+          ]
+        },
+        {
+          title: 'Phase 2 — Client Tools & dnsmasq Split-DNS Configuration',
+          subtitle: `Resolves *.${c.domain} via ${c.serverIp} and Internet via 10.0.2.3 / 8.8.8.8`,
+          items: [
+            {
+              mode: 'manual',
+              label: 'Install OpenSSL, curl, dig, netcat, libnss3-tools, gpg, dnsmasq & Wireshark',
+              note: 'Enables non-root dumpcap automatically',
+              cmd: `sudo apt update\necho "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections\nDEBIAN_FRONTEND=noninteractive sudo apt install -y curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq\nsudo usermod -aG wireshark "${c.clientUser}"`
+            },
+            {
+              mode: 'manual',
+              label: 'Configure dnsmasq Split-DNS & Lock /etc/resolv.conf',
+              note: 'Simultaneous internet + local lab resolution',
+              cmd: `sudo tee /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null << 'EOF'\nlisten-address=127.0.0.1\nbind-interfaces\nno-resolv\n# primary-domain\nserver=/${c.domain}/${c.serverIp}\nserver=/local-demo.test/${c.serverIp}\nserver=/${rev.revZone}.in-addr.arpa/${c.serverIp}\nserver=10.0.2.3\nserver=8.8.8.8\nserver=1.1.1.1\nEOF\nsudo tee /etc/NetworkManager/conf.d/99-cse487-dns.conf > /dev/null << 'EOF'\n[main]\ndns=none\nEOF\necho -e "search ${c.domain}\\nnameserver 127.0.0.1\\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf > /dev/null\nsudo systemctl reload NetworkManager 2>/dev/null || true && sudo systemctl enable --now dnsmasq && sudo systemctl restart dnsmasq`
+            }
+          ]
+        },
+        {
+          title: 'Phase 3 — Trust RootCA, Firefox/LibreWolf policies.json & Chrome NSS DB',
+          subtitle: 'Eliminates browser SSL warnings and enables local CRL revocation blocking',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Download RootCA, Sub-CAs, ACME RootCA & CRL from Server VM',
+              note: 'Stores trust anchors in ~/client-certs/',
+              cmd: `mkdir -p ~/client-certs\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\ncurl -fsSL "http://${c.serverIp}/ACMERootCA.pem" -o ~/client-certs/ACMERootCA.pem\ncurl -fsSL "http://${c.serverIp}/index.php?download=dvsubca" -o ~/client-certs/dvsubca.crt\ncurl -fsSL "http://${c.serverIp}/index.php?download=ovsubca" -o ~/client-certs/ovsubca.crt\ncurl -fsSL "http://${c.serverIp}/crl/dvsubca.crl" -o ~/client-certs/revoked_list.crl\nsudo cp ~/client-certs/RootCA.pem /usr/local/share/ca-certificates/ProjectRootCA.crt\nsudo cp ~/client-certs/ACMERootCA.pem /usr/local/share/ca-certificates/ACMERootCA.crt\nsudo update-ca-certificates`
+            },
+            {
+              mode: 'manual',
+              label: 'Trust CAs in Chrome/Chromium (~/.pki/nssdb) & Firefox/LibreWolf Profiles',
+              note: 'Also sets local CRL testing path in user.js',
+              cmd: `mkdir -p ~/.pki/nssdb\n[ ! -f ~/.pki/nssdb/cert9.db ] && certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"\ncertutil -A -n "ACME Project RootCA" -t "C,," -i ~/client-certs/RootCA.pem -d "sql:$HOME/.pki/nssdb"\ncertutil -A -n "CyberSec ACME RootCA" -t "C,," -i ~/client-certs/ACMERootCA.pem -d "sql:$HOME/.pki/nssdb"\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do [ -d "$P" ] && certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P" && echo -e 'user_pref("security.PKIX.crl.testing_enabled", true);\\nuser_pref("security.PKIX.crl.testing_path", "'"$HOME"'/client-certs/revoked_list.crl");' >> "$P/user.js"; done`
+            }
+          ]
+        },
+        {
+          title: 'Phase 4 — mTLS Branch Client Certs, ACME CLI & PGP Setup',
+          subtitle: 'Required for Track 2 branch uploads (R6) and short-lived ACME issuance',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Fetch Valid/Revoked/Expired/Wrong-Type mTLS Certs from Server VM',
+              note: 'Used to run all 5 mTLS upload tests against upload.' + c.domain,
+              cmd: mtlsPull
+            },
+            {
+              mode: 'manual',
+              label: 'Generate Local Rogue Untrusted CA & Rogue Client Cert (R6 Test)',
+              note: 'Simulates an attacker uploading with an untrusted CA',
+              cmd: `openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ~/client-certs/mtls/rogue-ca.key -out ~/client-certs/mtls/rogue-ca.crt -subj "/CN=Rogue Untrusted CA"\nopenssl req -new -newkey rsa:2048 -nodes -keyout ~/client-certs/mtls/rogue-client.key -out ~/client-certs/mtls/rogue-client.csr -subj "/CN=rogue-branch.${c.domain}"\nopenssl x509 -req -in ~/client-certs/mtls/rogue-client.csr -CA ~/client-certs/mtls/rogue-ca.crt -CAkey ~/client-certs/mtls/rogue-ca.key -CAcreateserial -out ~/client-certs/mtls/rogue-client.crt -days 30`
+            },
+            {
+              mode: 'manual',
+              label: 'Request a 5-Minute ACME Certificate Using step-cli (HTTP-01)',
+              note: `Requires DNS client.${c.domain} -> ${c.clientIp} and port 80 free on Client`,
+              cmd: `sudo step ca certificate "client.${c.domain}" ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key --provisioner acme --ca-url "https://${c.serverIp}:9000" --root ~/client-certs/ACMERootCA.pem --standalone --force\nsudo chown ${c.clientUser}:${c.clientUser} ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key\nopenssl x509 -in ~/client-certs/acme-${c.domain}.crt -noout -dates`
+            },
+            {
+              mode: 'manual',
+              label: 'Generate Client PGP Key & Mutually Sign Server PGP Public Key',
+              note: `Identity: ${c.clientPgpName} <${c.clientPgpEmail}>`,
+              cmd: `gpg --batch --passphrase "" --quick-generate-key "${c.clientPgpName} <${c.clientPgpEmail}>" rsa2048 default never\ngpg --export -a "${c.clientPgpEmail}" > ~/client-certs/client-pgp.asc\ncurl -fsSL "http://${c.serverIp}/server-pgp.asc" -o ~/client-certs/server-pgp.asc && gpg --import ~/client-certs/server-pgp.asc`
+            }
+          ]
+        },
+        {
+          title: 'Wireshark Decryption & Interactive Viva Helper Menu',
+          subtitle: 'Quick launch shortcuts during demonstration',
+          items: [
+            {
+              mode: 'ops',
+              label: 'Launch Browser With SSLKEYLOGFILE for Wireshark HTTPS Decryption',
+              note: 'Set Wireshark -> Preferences -> Protocols -> TLS -> (Pre)-Master-Secret log to ~/client-certs/sslkeys.log',
+              cmd: `export SSLKEYLOGFILE="$HOME/client-certs/sslkeys.log"\n$(command -v librewolf || command -v firefox-esr || command -v firefox) "https://portal.${c.domain}/" &`
+            },
+            {
+              mode: 'ops',
+              label: 'Open Interactive 9-Option Client Viva Demo Menu',
+              note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, or Auto-Ban demo',
+              cmd: `~/client-certs/viva_demo.sh`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      const chk = PKIWeb.checkSysReqs(cfg);
+      badgeEl.textContent = chk.message;
+      badgeEl.className = chk.ok ? 'badge green' : 'badge amber';
+      lastGroups = buildClientGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Client commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.flatMap((g) =>
+        g.items
+          .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+          .map((it) => `# ${it.label}\n${it.cmd}`)
+      );
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

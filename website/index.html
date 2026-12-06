@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dhrubotara PKI — Command Generator (1 Server + 1 Client)</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">CSE487 Track 2</span>
+      </div>
+      <nav class="nav">
+        <a href="/" class="active">Overview</a>
+        <a href="/server">Server VM</a>
+        <a href="/client">Client VM</a>
+        <a href="/custom-domain">Custom Domain</a>
+        <a href="/verify">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>What do you want to configure?</h1>
+        <p>Select a target system below, enter your VM &amp; lab details, and generate ready-to-copy commands for every step.</p>
+      </div>
+      <span class="badge green">Architecture: 1 Server VM + 1 Client VM</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>OS:</b> Ubuntu 22.04/24.04, Debian 12/13, Mint, Kali</span>
+      <span class="req-pill"><b>CPU:</b> 2+ vCPU (4 rec.)</span>
+      <span class="req-pill"><b>RAM:</b> 1 GB min (2 GB+ rec.)</span>
+      <span class="req-pill"><b>Disk:</b> 10 GB min (20 GB rec.)</span>
+      <span class="req-pill"><b>NIC 1:</b> NAT (Internet)</span>
+      <span class="req-pill"><b>NIC 2:</b> Host-Only (Lab LAN)</span>
+    </div>
+
+    <section class="sys-grid">
+      <a class="sys-card" href="/server">
+        <div>
+          <h2>1. Server VM <span class="badge">192.168.56.3</span></h2>
+          <p>BIND9 DNS, Offline RootCA + DV/OV/EV Sub-CAs (OpenSSL), strict TLS 1.2/1.3 + HSTS, Dhrubotara dummy portals, mTLS upload, PDF CMS signing, revoke-removes-HTTPS, ACME, OCSP, &amp; Red/Blue Team Auto-Defense bonus.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Configure Server &rarr;</span></div>
+      </a>
+
+      <a class="sys-card" href="/client">
+        <div>
+          <h2>2. Client VM <span class="badge">192.168.56.4</span></h2>
+          <p>Pure-Client daemon cleanup, NAT + Host-Only isolation, <code>dnsmasq</code> split-DNS, OS + Firefox/LibreWolf <code>policies.json</code> + Chrome NSS trust, CRL/OCSP, ACME 5-min cert, mTLS client certs, &amp; Wireshark decryption.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Configure Client &rarr;</span></div>
+      </a>
+
+      <a class="sys-card" href="/custom-domain">
+        <div>
+          <h2>3. Custom Domain &amp; Site <span class="badge amber">Viva / Exam</span></h2>
+          <p>Issue an OpenSSL cert for any faculty-given <code>.test</code> domain, generate its custom <code>index.html</code>, add BIND9 zone + Apache HTTPS vhost, update Client split-DNS, or revoke &amp; remove HTTPS.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Custom Domain Builder &rarr;</span></div>
+      </a>
+
+      <a class="sys-card" href="/verify">
+        <div>
+          <h2>4. Verification &amp; Viva <span class="badge green">10 Tests</span></h2>
+          <p>Automated 10-step E2E audit script + copy-ready verification commands for TLS downgrade refusal, mTLS 5-attack checks, genuine/tampered/revoked PDF reports, expiry alerts, &amp; UFW auto-ban.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Open Test Suite &rarr;</span></div>
+      </a>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>Shared Lab Settings &amp; System Requirements Prefill (Synced Across All Pages)</span>
+        <span id="req-status" class="status-toast"></span>
+      </div>
+      <form id="home-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="h-domain">Primary Domain</label>
+            <input id="h-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="h-serverIp">Server VM IP (Host-Only)</label>
+            <input id="h-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="h-clientIp">Client VM IP (Host-Only)</label>
+            <input id="h-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="h-serverUser">Server Linux Username</label>
+            <input id="h-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="h-clientUser">Client Linux Username</label>
+            <input id="h-clientUser" name="clientUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="h-vmOs">VM Operating System</label>
+            <select id="h-vmOs" name="vmOs">
+              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
+              <option value="debian12">Debian 12 / Peppermint</option>
+              <option value="kali">Kali Linux / Mint</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="h-vmRamMb">VM RAM (MB)</label>
+            <input id="h-vmRamMb" name="vmRamMb" type="number" min="512" step="256">
+          </div>
+          <div class="field">
+            <label for="h-vmDiskGb">VM Disk (GB)</label>
+            <input id="h-vmDiskGb" name="vmDiskGb" type="number" min="8" step="1">
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Save &amp; Apply to All Pages</button>
+            <button type="button" id="home-reset" class="btn-ghost">Reset Defaults</button>
+          </div>
+          <div class="btn-row">
+            <a class="btn btn-green" href="/server">Go to Server VM &rarr;</a>
+            <a class="btn btn-ghost" href="/client">Go to Client VM &rarr;</a>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Ports, Services &amp; Core vs. 1 Bonus Summary</div>
+      <table class="compact">
+        <thead>
+          <tr><th>Port / Service</th><th>Host</th><th>Purpose in Track 2 Spec</th><th>Scope</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>53</code> BIND9 DNS</td><td>Server</td><td>Resolves <code>&lt;domain&gt;</code>, <code>portal.*</code>, <code>doctor.*</code>, <code>upload.*</code>, <code>local-demo.test</code>, and Client ACME DNS</td><td>Core</td></tr>
+          <tr><td><code>80 / 443</code> Apache2</td><td>Server</td><td>HTTP&rarr;HTTPS redirect, TLS 1.2/1.3 + HSTS + OCSP Stapling, CA Portal, Patient/Doctor/mTLS Portals</td><td>Core (R4–R8)</td></tr>
+          <tr><td><code>8888–8890</code> OCSP + CRL</td><td>Server</td><td>Live DV/OV/EV OCSP responders + <code>/crl/*.crl</code> + Revoke-Removes-HTTPS + Expiry monitor</td><td>Core (R7)</td></tr>
+          <tr><td><code>9000</code> step-ca ACME</td><td>Server</td><td>Automated RFC 8555 short-lived 5-minute TLS certificate issuance</td><td>Core</td></tr>
+          <tr><td>Audit &amp; AI Guard</td><td>Server</td><td>Append-only SHA-256 hash-chained log (<code>chattr +a</code>) + Dual-Approval PIN <code>2026</code></td><td>Core (R13)</td></tr>
+          <tr><td>UFW + Suricata + Auto-Defense</td><td>Server</td><td>Perimeter firewall + IDS + automatic UFW ban after &gt;20 404/403 probes</td><td><strong>1 Bonus</strong></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer class="foot">
+      <span>Dhrubotara Diagnostics PKI Lab &bull; Strictly 1 Server VM + 1 Client VM</span>
+      <span><a href="https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure" target="_blank" rel="noopener">GitHub Repository</a></span>
+    </footer>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const form = document.getElementById('home-form');
+    const statusEl = document.getElementById('req-status');
+    function updateStatus(cfg) {
+      const chk = PKIWeb.checkSysReqs(cfg);
+      statusEl.textContent = chk.message;
+      statusEl.style.color = chk.ok ? 'var(--green)' : 'var(--amber)';
+    }
+    updateStatus(PKIWeb.hydrateForm(form));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const cfg = PKIWeb.readForm(form);
+      updateStatus(cfg);
+      statusEl.textContent = 'Saved! ' + PKIWeb.checkSysReqs(cfg).message;
+    });
+    document.getElementById('home-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      updateStatus(PKIWeb.hydrateForm(form));
+    });
+  </script>
+</body>
+</html>

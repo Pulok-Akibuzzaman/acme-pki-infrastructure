@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verification &amp; Viva Tests — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Verify &amp; Viva</span>
+      </div>
+      <nav class="nav">
+        <a href="/">Overview</a>
+        <a href="/server">Server VM</a>
+        <a href="/client">Client VM</a>
+        <a href="/custom-domain">Custom Domain</a>
+        <a href="/verify" class="active">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>End-to-End Verification &amp; Viva Test Commands</h1>
+        <p>Covers all Section 7 test categories: Chain/Trust, Wrong Issuance &amp; mTLS, Expiry &amp; Revocation, Downgrade Refusal, PDF Signing, Audit Log, &amp; 1 Bonus (Auto-Defense).</p>
+      </div>
+      <span class="badge green">Run from Client VM</span>
+    </div>
+
+    <section class="card">
+      <form id="verify-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="v-domain">Target Lab Domain</label>
+            <input id="v-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="v-serverIp">Server VM IP</label>
+            <input id="v-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="v-clientIp">Client VM IP</label>
+            <input id="v-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="v-serverUser">Server Username</label>
+            <input id="v-serverUser" name="serverUser" type="text" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Update Test Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy All Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Tests</button>
+        <button type="button" class="tab" data-mode="e2e">Automated E2E Script</button>
+        <button type="button" class="tab" data-mode="tls">TLS, Downgrade &amp; Revocation</button>
+        <button type="button" class="tab" data-mode="mtls">mTLS Upload (5 Attacks)</button>
+        <button type="button" class="tab" data-mode="pdf">PDF Report Signing (R8)</button>
+        <button type="button" class="tab" data-mode="bonus">1 Bonus (Red/Blue Defense)</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const form = document.getElementById('verify-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildVerifyGroups(c) {
+      return [
+        {
+          title: 'Automated 10-Step End-to-End Audit Script (Client VM)',
+          subtitle: 'Runs all checks automatically and saves timestamped report in ~/client-certs/logs/',
+          items: [
+            {
+              mode: 'e2e',
+              label: 'Run Full E2E Audit Script Directly from GitHub (main)',
+              note: 'Tests DNS, CA chain, TLS 1.2/1.3, HSTS, Downgrade, mTLS, PDF Signing, ACME, OCSP/CRL, Firewall',
+              cmd: `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh)`
+            },
+            {
+              mode: 'e2e',
+              label: 'Non-Interactive Batch Audit Run',
+              note: 'Skips prompts and tests against ' + c.domain,
+              cmd: `DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" CLIENT_IP="${c.clientIp}" bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh) <<< $'\\n\\n\\nN\\n'`
+            }
+          ]
+        },
+        {
+          title: 'Chain, Trust, HSTS & TLS Downgrade Refusal (R4, R5)',
+          subtitle: 'Proves TLS 1.2/1.3 + OCSP Stapling succeed while TLS 1.0/1.1 & weak ciphers fail',
+          items: [
+            {
+              mode: 'tls',
+              label: 'Verify DNS & TLS 1.2 / TLS 1.3 + OCSP Stapling + HSTS Header',
+              note: 'Expect Verify return code: 0 (ok) & Strict-Transport-Security',
+              cmd: `dig +short portal.${c.domain} doctor.${c.domain} upload.${c.domain} local-demo.test\nopenssl s_client -connect portal.${c.domain}:443 -servername portal.${c.domain} -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Verify return code|OCSP Response Status|Cert Status"\ncurl -sI https://portal.${c.domain}/ | grep -i strict-transport-security`
+            },
+            {
+              mode: 'tls',
+              label: 'Prove TLS 1.0 & TLS 1.1 Downgrade Refusal (Expect Handshake Failure)',
+              note: 'Attack test: old protocol versions must be refused',
+              cmd: `openssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1 < /dev/null 2>&1 | tail -n 4\nopenssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1_1 < /dev/null 2>&1 | tail -n 4`
+            },
+            {
+              mode: 'tls',
+              label: 'Prove Wrong Certificate Usage Is Rejected (Branch Client EKU Used as Server)',
+              note: 'Verify branch1-valid.crt only has clientAuth, not serverAuth',
+              cmd: `openssl x509 -in ~/client-certs/mtls/branch1-valid.crt -noout -ext extendedKeyUsage`
+            }
+          ]
+        },
+        {
+          title: 'Revocation, Browser Blocking & Expiry Warnings (R7)',
+          subtitle: 'OCSP :8888, CRL download, browser SEC_ERROR_REVOKED_CERTIFICATE, and 14-day expiry scanner',
+          items: [
+            {
+              mode: 'tls',
+              label: 'Query Live OCSP Port 8888 (Good Site vs. Revoked local-demo.test)',
+              note: 'Expect good for www.' + c.domain + ' and revoked for local-demo.test',
+              cmd: `openssl s_client -connect ${c.serverIp}:443 -servername www.${c.domain} < /dev/null 2>/dev/null | openssl x509 -out /tmp/good.crt\nopenssl s_client -connect ${c.serverIp}:443 -servername local-demo.test < /dev/null 2>/dev/null | openssl x509 -out /tmp/rev.crt\nopenssl ocsp -CAfile ~/client-certs/RootCA.pem -issuer ~/client-certs/dvsubca.crt -url http://${c.serverIp}:8888 -cert /tmp/good.crt -cert /tmp/rev.crt`
+            },
+            {
+              mode: 'tls',
+              label: 'Launch Browser to Demonstrate Pre-Revoked SEC_ERROR_REVOKED_CERTIFICATE',
+              note: 'Uses policies.json + user.js CRL testing',
+              cmd: `curl -fsSL "http://${c.serverIp}/crl/dvsubca.crl" -o ~/client-certs/revoked_list.crl\n$(command -v librewolf || command -v firefox-esr || command -v firefox) "https://local-demo.test" &`
+            },
+            {
+              mode: 'tls',
+              label: 'Check Certificate Expiry Warnings on Server (ex: expiring-soon.' + c.domain + ')',
+              note: 'Shows 1-day test cert flagged <= 14 days before expiry',
+              cmd: `ssh ${c.serverUser}@${c.serverIp} "sudo /usr/local/bin/check_cert_expiry.sh && cat /var/log/pki-audit/expiry_warnings.log"`
+            }
+          ]
+        },
+        {
+          title: 'Mutual TLS Branch Upload Verification — 1 Valid + 5 Attack Rejections (R6)',
+          subtitle: 'Target: https://upload.' + c.domain + '/',
+          items: [
+            {
+              mode: 'mtls',
+              label: 'Test 1 (Valid Branch Client Cert -> Expect 200 UPLOAD ACCEPTED)',
+              note: 'Requires ~/client-certs/mtls/branch1-valid.{crt,key}',
+              cmd: `curl -s --cert ~/client-certs/mtls/branch1-valid.crt --key ~/client-certs/mtls/branch1-valid.key -X POST -d "sample_id=VIVA-100&payload=synthetic-blood" https://upload.${c.domain}/`
+            },
+            {
+              mode: 'mtls',
+              label: 'Run All 5 Attack Rejections (Missing, Rogue CA, Revoked, Expired, Wrong-Type Server Cert)',
+              note: 'Every single attack must fail or return HTTP 403 without storing data',
+              cmd: `M=~/client-certs/mtls\necho "1) Missing:"; curl -sk -o /dev/null -w "%{http_code}\\n" https://upload.${c.domain}/ || echo "TLS Refused"\necho "2) Rogue CA:"; curl -sk --cert $M/rogue-client.crt --key $M/rogue-client.key -o /dev/null -w "%{http_code}\\n" https://upload.${c.domain}/ || echo "TLS Refused"\necho "3) Revoked:"; curl -sk --cert $M/branch-revoked.crt --key $M/branch-revoked.key -o /dev/null -w "%{http_code}\\n" https://upload.${c.domain}/ || echo "TLS Refused"\necho "4) Expired:"; curl -sk --cert $M/branch-expired.crt --key $M/branch-expired.key -o /dev/null -w "%{http_code}\\n" https://upload.${c.domain}/ || echo "TLS Refused"\necho "5) Wrong-Type (serverAuth cert):"; curl -sk --cert $M/wildcard-${c.domain}.crt --key $M/wildcard-${c.domain}.key -w "\\n%{http_code}\\n" https://upload.${c.domain}/`
+            }
+          ]
+        },
+        {
+          title: 'OpenSSL CMS PDF Report Signing & Doctor Verification (R8)',
+          subtitle: 'Genuine report verifies; tampered copy fails; revoked signer is flagged',
+          items: [
+            {
+              mode: 'pdf',
+              label: 'Verify Genuine Report, Reject Tampered PDF & Flag Revoked Signer (CLI + Doctor Portal)',
+              note: 'All 3 outcomes checked via OpenSSL CMS and CRL',
+              cmd: `T=$(mktemp -d) && cat ~/client-certs/dvsubca.crt ~/client-certs/ovsubca.crt ~/client-certs/RootCA.pem > $T/ca.pem\ncurl -fsSL https://portal.${c.domain}/reports/report-1001.pdf -o $T/r1.pdf\ncurl -fsSL https://portal.${c.domain}/reports/report-1001.pdf.p7s -o $T/r1.p7s\ncurl -fsSL https://portal.${c.domain}/reports/report-1001-tampered.pdf -o $T/r1_bad.pdf\necho "--- Genuine (expect OK) ---" && openssl cms -verify -binary -in $T/r1.p7s -inform DER -content $T/r1.pdf -CAfile $T/ca.pem -out /dev/null\necho "--- Tampered (expect FAIL) ---" && (openssl cms -verify -binary -in $T/r1.p7s -inform DER -content $T/r1_bad.pdf -CAfile $T/ca.pem -out /dev/null || echo "REJECTED AS EXPECTED")\necho "--- Revoked Signer Check ---" && curl -s -X POST -d "sample_case=revoked" https://doctor.${c.domain}/ | grep -oE "FLAGGED[^<]*"\nrm -rf "$T"`
+            }
+          ]
+        },
+        {
+          title: '1 Bonus — Red Team vs. Blue Team Automated Defense Test (Run Last!)',
+          subtitle: 'Sending >20 rapid 404 probes triggers Server UFW IP Ban against Client VM',
+          items: [
+            {
+              mode: 'bonus',
+              label: 'Verify Blocked Port 23 & Send 25 Rapid 404 Probes (Triggers UFW Ban)',
+              note: 'Client VM will lose Server access until unbanned on Server',
+              cmd: `nc -zv -w 2 ${c.serverIp} 23 || echo "Port 23 blocked as expected"\nfor i in $(seq 1 25); do curl -s -o /dev/null -w "%{http_code} " "http://${c.serverIp}/fuzz-$i"; done; echo ""\nsleep 3 && (ping -c 1 -W 2 ${c.serverIp} || echo "BANNED by Server UFW Auto-Defense!")`
+            },
+            {
+              mode: 'bonus',
+              label: 'Restore Client VM Access (Run on SERVER VM Terminal After Demo)',
+              note: `Deletes the dynamic UFW deny rule for ${c.clientIp}`,
+              cmd: `sudo ufw delete deny from ${c.clientIp}`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildVerifyGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Verification commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.flatMap((g) =>
+        g.items
+          .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+          .map((it) => `# ${it.label}\n${it.cmd}`)
+      );
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>
