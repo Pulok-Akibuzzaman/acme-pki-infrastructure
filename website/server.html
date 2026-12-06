@@ -32,9 +32,9 @@
     </div>
 
     <div class="req-strip">
-      <span class="req-pill"><b>Role:</b> Single Server (DNS + CA + Web + ACME + OCSP + Defense)</span>
-      <span class="req-pill"><b>RAM:</b> 2 GB+ rec.</span>
-      <span class="req-pill"><b>Disk:</b> 15 GB+</span>
+      <span class="req-pill"><b>Supported OS:</b> Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu, Kali</span>
+      <span class="req-pill"><b>RAM:</b> 768 MB–2 GB+</span>
+      <span class="req-pill"><b>Disk:</b> 10–15 GB+</span>
       <span class="req-pill"><b>Adapters:</b> 1 NAT + 1 Host-Only</span>
       <span class="req-pill"><b>Run As:</b> Normal sudo user (not root)</span>
     </div>
@@ -59,12 +59,8 @@
             <input id="s-serverUser" name="serverUser" type="text" required>
           </div>
           <div class="field">
-            <label for="s-vmOs">VM OS</label>
-            <select id="s-vmOs" name="vmOs">
-              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
-              <option value="debian12">Debian 12 / Peppermint</option>
-              <option value="kali">Kali Linux / Mint</option>
-            </select>
+            <label for="s-vmOs">VM OS (Debian-Based)</label>
+            <select id="s-vmOs" name="vmOs"></select>
           </div>
           <div class="field">
             <label for="s-vmRamMb">Allocated RAM (MB)</label>
@@ -148,29 +144,33 @@
     let lastGroups = [];
 
     function buildServerGroups(c) {
+      const distro = PKIWeb.DISTROS[c.vmOs] || PKIWeb.DISTROS.peppermint;
       const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
       const crev = PKIWeb.ipv4ReverseParts(c.clientIp);
       const tlsProto = c.tlsMode === 'tls13' ? '-all +TLSv1.3' : '-all +TLSv1.2 +TLSv1.3';
       const ptrClient = (crev.o1 === rev.o1 && crev.o2 === rev.o2 && crev.o3 === rev.o3 && crev.o4 !== rev.o4)
         ? `\necho "${crev.o4}   IN  PTR client.${c.domain}." | sudo tee -a /etc/bind/db.${rev.o1}.${rev.o2}.${rev.o3}`
         : '';
+      const mxCheck = c.vmOs === 'mx_systemd'
+        ? `\npidof systemd >/dev/null || echo "WARNING: Boot MX Linux with systemd in GRUB Advanced Options!"`
+        : '';
 
       return [
         {
           title: 'Phase 0 — Pre-Check & Automated One-Command Server Setup',
-          subtitle: 'Fastest way to deploy everything on a fresh Server VM',
+          subtitle: `OS: ${distro.label} (${distro.note})`,
           items: [
             {
               mode: 'quick',
-              label: 'Verify VM System Requirements & Host-Only Interface',
-              note: `Expects ${c.vmRamMb}MB+ RAM, ${c.vmDiskGb}GB+ disk, and Host-Only IP`,
-              cmd: `free -m && df -h / && ip -4 -br addr`
+              label: `Verify ${distro.label} System Requirements, apt & systemd`,
+              note: `Min ${distro.minRam}MB RAM (rec ${distro.recRam}MB), ${distro.minDisk}GB+ disk, Host-Only IP`,
+              cmd: `grep -E '^(PRETTY_NAME|ID)=' /etc/os-release && pidof systemd >/dev/null && echo "systemd OK" && command -v apt nmcli && free -m && df -h / && ip -4 -br addr${mxCheck}`
             },
             {
               mode: 'quick',
-              label: 'Install curl & Run Full Automated Server Setup Script from GitHub (main)',
+              label: 'Install Pre-Reqs (curl, ca-certificates, network-manager) & Run Automated Server Script',
               note: `Enter Domain=${c.domain}, ServerIP=${c.serverIp}, ClientIP=${c.clientIp}, Admin=${c.portalUser}`,
-              cmd: `sudo apt update && sudo apt install -y curl\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+              cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
             },
             {
               mode: 'quick',

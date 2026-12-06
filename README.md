@@ -78,7 +78,7 @@ acme-pki-infrastructure/
 | **Client VM** | `client` | `192.168.56.4/24` | Split-DNS (`dnsmasq`), Browser/OS trust & `policies.json`, Wireshark decryption, ACME client, OCSP/CRL & probe tests |
 | **Host PC** | `host` | `192.168.56.1` | VirtualBox Host-Only gateway |
 
-- **Supported OS:** Debian 12/13, Ubuntu 22.04/24.04, Peppermint OS, Linux Mint, or Kali (`apt` + `systemd` + `nmcli`).
+- **Supported OS (Debian-Based + Lightweight Distros):** Peppermint OS, Debian 12/13 (Xfce/LXQt/Netinst), Lubuntu, Xubuntu, Linux Mint XFCE, Q4OS, Bodhi Linux, MX Linux (booted with `systemd`), Ubuntu 22.04/24.04, or Kali Linux (`apt` + `systemd` + `nmcli`).
 - **Low-Resource Tip (1 GB RAM / 10 GB Disk):** In VirtualBox **Settings → Display**, set **16 MB Video Memory** and uncheck **3D Acceleration**. On the Client VM, keep only one browser tab open while running Wireshark.
 
 ---

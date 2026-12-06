@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # CSE487 Server VM Automated Setup & Persistent Deployment Script (v8)
-# Target OS: Debian 12/13, Ubuntu 22.04/24.04, Kali, Linux Mint (apt + systemd)
+# Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu 22.04/24.04, Kali (apt + systemd + nmcli)
 # Aligned with CSE487 Fall 2026 Track 2 (Dhrubotara Diagnostics) + 1 Server / 1 Client:
 #  - Two-Tier OpenSSL PKI: Offline Root CA + Online DV/OV/EV Issuing Sub-CAs
 #  - Strict EKU separation (serverAuth vs clientAuth vs doc_sign)

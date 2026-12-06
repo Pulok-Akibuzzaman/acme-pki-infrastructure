@@ -32,10 +32,10 @@
     </div>
 
     <div class="req-strip">
-      <span class="req-pill"><b>Role:</b> Single Client (Split-DNS + Trust + ACME + mTLS + Wireshark)</span>
-      <span class="req-pill"><b>RAM:</b> 1 GB min (2 GB+ rec.)</span>
+      <span class="req-pill"><b>Light Debian Distros:</b> Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd)</span>
+      <span class="req-pill"><b>RAM:</b> 768 MB min (1.5 GB+ for Wireshark + Browser)</span>
       <span class="req-pill"><b>Disk:</b> 10 GB+</span>
-      <span class="req-pill"><b>NIC 1:</b> NAT (Internet)</span>
+      <span class="req-pill"><b>NIC 1:</b> NAT</span>
       <span class="req-pill"><b>NIC 2:</b> Host-Only (never-default=yes)</span>
     </div>
 
@@ -63,12 +63,8 @@
             <input id="c-serverUser" name="serverUser" type="text" required>
           </div>
           <div class="field">
-            <label for="c-vmOs">VM OS</label>
-            <select id="c-vmOs" name="vmOs">
-              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
-              <option value="debian12">Debian 12 / Peppermint</option>
-              <option value="kali">Kali Linux / Mint</option>
-            </select>
+            <label for="c-vmOs">VM OS (Debian-Based)</label>
+            <select id="c-vmOs" name="vmOs"></select>
           </div>
           <div class="field">
             <label for="c-vmRamMb">Allocated RAM (MB)</label>
@@ -128,29 +124,33 @@
     let lastGroups = [];
 
     function buildClientGroups(c) {
+      const distro = PKIWeb.DISTROS[c.vmOs] || PKIWeb.DISTROS.peppermint;
       const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
       const sshCmds = c.setupSsh === 'yes'
         ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\nssh-copy-id ${c.serverUser}@${c.serverIp}`
         : `# SSH key setup skipped (copy mTLS certs manually when testing):`;
 
       const mtlsPull = `mkdir -p ~/client-certs/mtls && chmod 700 ~/client-certs/mtls\nscp -O ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ${c.serverUser}@${c.serverIp}:~/pki/wildcard-${c.domain}.* ~/client-certs/mtls/`;
+      const mxCheck = c.vmOs === 'mx_systemd'
+        ? `\npidof systemd >/dev/null || echo "WARNING: Boot MX Linux with systemd in GRUB Advanced Options!"`
+        : '';
 
       return [
         {
           title: 'Phase 0 — Pre-Check & Automated One-Command Client Setup',
-          subtitle: 'Run after Server VM setup finishes',
+          subtitle: `OS: ${distro.label} (${distro.note})`,
           items: [
             {
               mode: 'quick',
-              label: 'Verify Client VM Hardware & Network Interfaces',
-              note: `Expects ${c.vmRamMb}MB+ RAM, ${c.vmDiskGb}GB+ Disk, NAT + Host-Only NICs`,
-              cmd: `free -m && df -h / && ip -4 -br addr`
+              label: `Verify ${distro.label} Requirements, systemd & Dual NICs`,
+              note: `Min ${distro.minRam}MB RAM (rec ${distro.recRam}MB), ${distro.minDisk}GB+ Disk, Browser: ${distro.browser}`,
+              cmd: `grep -E '^(PRETTY_NAME|ID)=' /etc/os-release && pidof systemd >/dev/null && echo "systemd OK" && command -v apt nmcli && free -m && df -h / && ip -4 -br addr${mxCheck}`
             },
             {
               mode: 'quick',
-              label: 'Install curl & Run Automated Client Setup Script from GitHub (main)',
+              label: `Install Pre-Reqs (curl, ${distro.browser}, network-manager) & Run Client Script`,
               note: `Enter Domain=${c.domain}, ServerIP=${c.serverIp}, ClientIP=${c.clientIp}, SSH=${c.setupSsh === 'yes' ? 'y' : 'N'}`,
-              cmd: `sudo apt update && sudo apt install -y curl\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)`
+              cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager ${distro.browser}\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)`
             },
             {
               mode: 'quick',

@@ -32,12 +32,11 @@
     </div>
 
     <div class="req-strip">
-      <span class="req-pill"><b>OS:</b> Ubuntu 22.04/24.04, Debian 12/13, Mint, Kali</span>
-      <span class="req-pill"><b>CPU:</b> 2+ vCPU (4 rec.)</span>
-      <span class="req-pill"><b>RAM:</b> 1 GB min (2 GB+ rec.)</span>
-      <span class="req-pill"><b>Disk:</b> 10 GB min (20 GB rec.)</span>
-      <span class="req-pill"><b>NIC 1:</b> NAT (Internet)</span>
-      <span class="req-pill"><b>NIC 2:</b> Host-Only (Lab LAN)</span>
+      <span class="req-pill"><b>Light Debian Distros:</b> Peppermint OS, Debian 12/13 Netinst, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd)</span>
+      <span class="req-pill"><b>Standard:</b> Ubuntu 22.04/24.04, Kali</span>
+      <span class="req-pill"><b>RAM:</b> 768 MB+ (Light) / 2 GB+</span>
+      <span class="req-pill"><b>Disk:</b> 10 GB+</span>
+      <span class="req-pill"><b>NICs:</b> Adapter 1 NAT + Adapter 2 Host-Only</span>
     </div>
 
     <section class="sys-grid">
@@ -102,12 +101,8 @@
             <input id="h-clientUser" name="clientUser" type="text" required>
           </div>
           <div class="field">
-            <label for="h-vmOs">VM Operating System</label>
-            <select id="h-vmOs" name="vmOs">
-              <option value="ubuntu24">Ubuntu 24.04 / 22.04</option>
-              <option value="debian12">Debian 12 / Peppermint</option>
-              <option value="kali">Kali Linux / Mint</option>
-            </select>
+            <label for="h-vmOs">VM OS (Debian-Based)</label>
+            <select id="h-vmOs" name="vmOs"></select>
           </div>
           <div class="field">
             <label for="h-vmRamMb">VM RAM (MB)</label>

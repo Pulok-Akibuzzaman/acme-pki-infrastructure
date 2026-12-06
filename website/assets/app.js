@@ -1,15 +1,90 @@
 (function () {
   const STORAGE_KEY = 'dhrubotara_pki_lab_cfg_v1';
 
+  const DISTROS = {
+    peppermint: {
+      label: 'Peppermint OS (Debian-based, Lightweight Xfce)',
+      minRam: 1024,
+      recRam: 1536,
+      minDisk: 10,
+      browser: 'firefox-esr',
+      note: 'Great for 1-2 GB VMs. Uses apt + systemd; verify curl & Firefox/LibreWolf.'
+    },
+    debian_netinst: {
+      label: 'Debian 12 / 13 (Xfce / LXQt / Netinst)',
+      minRam: 768,
+      recRam: 1024,
+      minDisk: 10,
+      browser: 'firefox-esr',
+      note: 'Lightest footprint for Server VM (~512-1024 MB RAM).'
+    },
+    lubuntu: {
+      label: 'Lubuntu 24.04 / 22.04 (Ubuntu LXQt, Lightweight)',
+      minRam: 1024,
+      recRam: 1536,
+      minDisk: 10,
+      browser: 'firefox',
+      note: 'Lightweight Ubuntu derivative; ships LXQt desktop.'
+    },
+    xubuntu: {
+      label: 'Xubuntu 24.04 / 22.04 (Ubuntu Xfce, Lightweight)',
+      minRam: 1024,
+      recRam: 2048,
+      minDisk: 12,
+      browser: 'firefox',
+      note: 'Balanced lightweight desktop; smooth Wireshark + browser.'
+    },
+    mint_xfce: {
+      label: 'Linux Mint 21 / 22 XFCE (Ubuntu-based)',
+      minRam: 1536,
+      recRam: 2048,
+      minDisk: 15,
+      browser: 'firefox',
+      note: 'Clean GUI; disable snap blocks not needed for native Firefox.'
+    },
+    q4os: {
+      label: 'Q4OS / Bodhi Linux (Ultra-Light Debian/Ubuntu)',
+      minRam: 768,
+      recRam: 1024,
+      minDisk: 10,
+      browser: 'firefox-esr',
+      note: 'Ideal when host PC has <= 8 GB total RAM.'
+    },
+    mx_systemd: {
+      label: 'MX Linux (Debian-based — Boot with systemd)',
+      minRam: 1024,
+      recRam: 1536,
+      minDisk: 12,
+      browser: 'firefox-esr',
+      note: 'Select "systemd" in MX GRUB Advanced Options so systemctl works.'
+    },
+    ubuntu24: {
+      label: 'Ubuntu 24.04 / 22.04 (Server or Desktop)',
+      minRam: 2048,
+      recRam: 2048,
+      minDisk: 15,
+      browser: 'firefox',
+      note: 'Standard Ubuntu LTS; use Ubuntu Server CLI for low-RAM Server VM.'
+    },
+    kali: {
+      label: 'Kali Linux (Debian-based)',
+      minRam: 2048,
+      recRam: 2048,
+      minDisk: 20,
+      browser: 'firefox-esr',
+      note: 'Pre-installed security tools + Wireshark.'
+    }
+  };
+
   const DEFAULTS = {
     domain: 'dhrubotara.test',
     serverIp: '192.168.56.3',
     clientIp: '192.168.56.4',
     serverUser: 'pulok',
     clientUser: 'pulok',
-    vmRamMb: '2048',
-    vmDiskGb: '20',
-    vmOs: 'ubuntu24',
+    vmRamMb: '1536',
+    vmDiskGb: '15',
+    vmOs: 'peppermint',
     subcaPass: 'cybersec123',
     stepPass: 'cybersec123',
     portalUser: 'admin',
@@ -55,12 +130,24 @@
     return Object.assign({}, DEFAULTS);
   }
 
+  function populateDistroSelect(selectEl) {
+    if (!selectEl) return;
+    selectEl.innerHTML = Object.entries(DISTROS)
+      .map(([id, d]) => `<option value="${escHtml(id)}">${escHtml(d.label)}</option>`)
+      .join('');
+  }
+
   function hydrateForm(formEl) {
     const cfg = getConfig();
     if (!formEl) return cfg;
+    populateDistroSelect(formEl.querySelector('select[name="vmOs"]'));
     Array.from(formEl.elements).forEach((el) => {
       if (el.name && cfg[el.name] !== undefined) {
-        el.value = cfg[el.name];
+        if (el.name === 'vmOs' && !DISTROS[cfg.vmOs]) {
+          el.value = 'peppermint';
+        } else {
+          el.value = cfg[el.name];
+        }
       }
     });
     return cfg;
@@ -191,26 +278,30 @@
   }
 
   function checkSysReqs(cfg) {
-    const ram = Number(cfg.vmRamMb || 2048);
-    const disk = Number(cfg.vmDiskGb || 20);
+    const distro = DISTROS[cfg.vmOs] || DISTROS.peppermint;
+    const ram = Number(cfg.vmRamMb || distro.recRam);
+    const disk = Number(cfg.vmDiskGb || distro.minDisk);
     const sameIp = cfg.serverIp === cfg.clientIp;
     const issues = [];
-    if (ram < 1024) issues.push(`RAM ${ram}MB is too low (min 1024MB, 2048MB recommended)`);
-    if (disk < 10) issues.push(`Disk ${disk}GB is tight (min 10GB, 20GB recommended)`);
+    if (ram < distro.minRam) issues.push(`RAM ${ram}MB below ${distro.label} min (${distro.minRam}MB)`);
+    if (disk < distro.minDisk) issues.push(`Disk ${disk}GB tight (min ${distro.minDisk}GB)`);
     if (sameIp) issues.push(`Server IP and Client IP cannot both be ${cfg.serverIp}`);
     return {
       ok: issues.length === 0,
+      distro,
       message: issues.length === 0
-        ? `Ready: ${cfg.vmOs.toUpperCase()} | ${ram} MB RAM | ${disk} GB Disk | Server ${cfg.serverIp} <-> Client ${cfg.clientIp}`
+        ? `Ready: ${distro.label} | ${ram} MB RAM | ${disk} GB Disk | ${cfg.serverIp} <-> ${cfg.clientIp}`
         : `Warning: ${issues.join(' • ')}`
     };
   }
 
   window.PKIWeb = {
+    DISTROS,
     DEFAULTS,
     getConfig,
     saveConfig,
     resetConfig,
+    populateDistroSelect,
     hydrateForm,
     readForm,
     copyText,

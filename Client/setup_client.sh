@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 Client VM Automated Setup & Viva Verification Script (v4)
-# Target OS: Peppermint OS / Debian 12-13 / Ubuntu / Kali (apt + nmcli)
+# CSE487 Client VM Automated Setup & Viva Verification Script (v6)
+# Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu, Kali (apt + systemd + nmcli)
 # Guaranteed Internet + PKI Lab Split-DNS:
 #   - Keeps NAT Adapter (Adapter 1) default route & ISP/NAT DNS untouched
 #   - Automatically assigns 192.168.56.4/24 to Host-Only Adapter (Adapter 2)
