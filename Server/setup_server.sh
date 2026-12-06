@@ -573,6 +573,7 @@ sudo a2enmod ssl headers rewrite
 sudo mkdir -p /var/www/html/crl /var/www/local-demo /var/www/portal/reports /var/www/doctor /var/www/upload/received /var/www/revoke-demo /var/lib/ca-portal/gnupg /var/log/pki-audit
 sudo cp "$HOME/pki/rootca/certs/rootca.crt" /var/www/html/RootCA.pem
 sudo chmod 644 /var/www/html/RootCA.pem
+sudo chattr -a /var/log/pki-audit/issuance.log 2>/dev/null || true
 sudo touch /var/log/dhrubotara-upload.log /var/log/pki-audit/issuance.log /var/log/pki-audit/alerts.log /var/log/pki-audit/expiry_warnings.log
 sudo chown www-data:www-data /var/www/upload/received /var/log/dhrubotara-upload.log
 sudo chmod 755 /var/log/pki-audit
