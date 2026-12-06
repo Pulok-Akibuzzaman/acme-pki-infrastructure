@@ -13,7 +13,7 @@ RED='\033[0;31m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-DOMAIN="${DOMAIN:-cse487.com}"
+DOMAIN="${DOMAIN:-dhrubotara.test}"
 SERVER_IP="${SERVER_IP:-192.168.56.3}"
 CLIENT_IP="${CLIENT_IP:-192.168.56.4}"
 SERVER_USER="${SERVER_USER:-$USER}"
@@ -81,7 +81,7 @@ else
     fail "Cannot ping Server ($SERVER_IP). Check VirtualBox Host-Only adapter."
 fi
 
-for SUB in "$DOMAIN" "www.$DOMAIN" "cse.$DOMAIN" "api.$DOMAIN" "local-demo.test"; do
+for SUB in "$DOMAIN" "www.$DOMAIN" "portal.$DOMAIN" "doctor.$DOMAIN" "upload.$DOMAIN" "revoke-demo.$DOMAIN" "local-demo.test"; do
     DIG_OUT=$(dig +short "$SUB" @"$SERVER_IP" | head -n 1)
     echo "dig @$SERVER_IP $SUB -> ${DIG_OUT:-EMPTY}"
     if [[ "$DIG_OUT" == "$SERVER_IP" ]]; then
@@ -357,6 +357,78 @@ if [[ "$RUN_BAN_TEST" =~ ^[Yy]$ ]]; then
 else
     echo "Skipped destructive auto-ban burst test (re-run and enter 'y' when ready to test IP ban)."
 fi
+
+# ==============================================================================
+# TEST 10: TRACK 2 SPEC TESTS (HSTS, DOWNGRADE, mTLS, PDF SIGNING, X4 AUDIT)
+# ==============================================================================
+section "10/10" "Track 2 Spec Tests: HSTS, TLS Downgrade, mTLS Upload & PDF Signing"
+
+echo "--- R5: HSTS Header & TLS Downgrade Refusal ---"
+HSTS_HDR=$(curl -skI --connect-timeout 5 "https://portal.${DOMAIN}/" | grep -i "strict-transport-security" || true)
+echo "HSTS: ${HSTS_HDR:-NONE}"
+[[ -n "$HSTS_HDR" ]] && pass "HSTS header active on portal.${DOMAIN}" || fail "Missing Strict-Transport-Security header"
+
+if openssl s_client -connect "${SERVER_IP}:443" -servername "portal.${DOMAIN}" -tls1 < /dev/null 2>&1 | grep -q "Verify return code: 0"; then
+    fail "TLS 1.0 was accepted! Downgrade must be refused."
+else
+    pass "TLS 1.0 downgrade refused."
+fi
+
+if openssl s_client -connect "${SERVER_IP}:443" -servername "portal.${DOMAIN}" -tls1_1 < /dev/null 2>&1 | grep -q "Verify return code: 0"; then
+    fail "TLS 1.1 was accepted! Downgrade must be refused."
+else
+    pass "TLS 1.1 downgrade refused."
+fi
+
+echo "--- R6: Mutual TLS Branch Upload Tests (upload.${DOMAIN}) ---"
+NO_CERT_CODE=$(curl -sk --connect-timeout 5 -o /dev/null -w "%{http_code}" "https://upload.${DOMAIN}/" 2>/dev/null || echo "000")
+[[ "$NO_CERT_CODE" != "200" ]] && pass "mTLS upload refused missing client cert (code=$NO_CERT_CODE)" || fail "mTLS upload allowed missing cert!"
+
+MTLS_DIR="$HOME/client-certs/mtls"
+if [[ -f "$MTLS_DIR/rogue-client.crt" ]]; then
+    ROGUE_CODE=$(curl -sk --connect-timeout 5 --cert "$MTLS_DIR/rogue-client.crt" --key "$MTLS_DIR/rogue-client.key" -o /dev/null -w "%{http_code}" "https://upload.${DOMAIN}/" 2>/dev/null || echo "000")
+    [[ "$ROGUE_CODE" != "200" ]] && pass "mTLS upload refused untrusted rogue CA cert (code=$ROGUE_CODE)" || fail "mTLS upload allowed rogue CA cert!"
+fi
+
+if [[ -f "$MTLS_DIR/branch1-valid.crt" ]]; then
+    VALID_OUT=$(curl -sk --connect-timeout 5 --cert "$MTLS_DIR/branch1-valid.crt" --key "$MTLS_DIR/branch1-valid.key" -X POST -d "sample_id=E2E-01&payload=synthetic" "https://upload.${DOMAIN}/" 2>/dev/null || true)
+    echo "$VALID_OUT" | grep -q "UPLOAD ACCEPTED" && pass "mTLS upload accepted valid branch client cert" || fail "mTLS valid branch cert failed: $VALID_OUT"
+
+    REV_CODE=$(curl -sk --connect-timeout 5 --cert "$MTLS_DIR/branch-revoked.crt" --key "$MTLS_DIR/branch-revoked.key" -o /dev/null -w "%{http_code}" "https://upload.${DOMAIN}/" 2>/dev/null || echo "000")
+    [[ "$REV_CODE" != "200" ]] && pass "mTLS upload refused revoked branch cert (code=$REV_CODE)" || fail "mTLS upload allowed revoked branch cert!"
+
+    EXP_CODE=$(curl -sk --connect-timeout 5 --cert "$MTLS_DIR/branch-expired.crt" --key "$MTLS_DIR/branch-expired.key" -o /dev/null -w "%{http_code}" "https://upload.${DOMAIN}/" 2>/dev/null || echo "000")
+    [[ "$EXP_CODE" != "200" ]] && pass "mTLS upload refused expired branch cert (code=$EXP_CODE)" || fail "mTLS upload allowed expired branch cert!"
+
+    WRONG_CODE=$(curl -sk --connect-timeout 5 --cert "$MTLS_DIR/wildcard-${DOMAIN}.crt" --key "$MTLS_DIR/wildcard-${DOMAIN}.key" -o /dev/null -w "%{http_code}" "https://upload.${DOMAIN}/" 2>/dev/null || echo "000")
+    [[ "$WRONG_CODE" != "200" ]] && pass "mTLS upload refused wrong-type serverAuth cert (code=$WRONG_CODE)" || fail "mTLS upload allowed serverAuth cert as client!"
+fi
+
+echo "--- R8: Signed PDF Lab Report Verification ---"
+TMP_PDF=$(mktemp -d)
+if curl -fsSL --connect-timeout 5 "https://portal.${DOMAIN}/reports/report-1001.pdf" -o "$TMP_PDF/r1.pdf" && \
+   curl -fsSL --connect-timeout 5 "https://portal.${DOMAIN}/reports/report-1001.pdf.p7s" -o "$TMP_PDF/r1.p7s" && \
+   curl -fsSL --connect-timeout 5 "https://portal.${DOMAIN}/reports/report-1001-tampered.pdf" -o "$TMP_PDF/r1_bad.pdf"; then
+    cat "$HOME/client-certs/dvsubca.crt" "$HOME/client-certs/ovsubca.crt" "$HOME/client-certs/RootCA.pem" > "$TMP_PDF/chain.pem"
+    if openssl cms -verify -binary -in "$TMP_PDF/r1.p7s" -inform DER -content "$TMP_PDF/r1.pdf" -CAfile "$TMP_PDF/chain.pem" -out /dev/null 2>/dev/null; then
+        pass "Genuine PDF report (report-1001.pdf) signature verified."
+    else
+        fail "Genuine PDF report verification failed!"
+    fi
+    if openssl cms -verify -binary -in "$TMP_PDF/r1.p7s" -inform DER -content "$TMP_PDF/r1_bad.pdf" -CAfile "$TMP_PDF/chain.pem" -out /dev/null 2>/dev/null; then
+        fail "Tampered PDF report unexpectedly passed verification!"
+    else
+        pass "Tampered PDF report (report-1001-tampered.pdf) rejected."
+    fi
+    if curl -fsSL --connect-timeout 5 -X POST -d "sample_case=revoked" "https://doctor.${DOMAIN}/" | grep -q "FLAGGED"; then
+        pass "Revoked-signer PDF report flagged by Doctor Portal."
+    else
+        fail "Revoked-signer PDF report was not flagged!"
+    fi
+else
+    fail "Failed to download PDF reports from portal.${DOMAIN}."
+fi
+rm -rf "$TMP_PDF"
 
 # ==============================================================================
 # FINAL AUDIT SUMMARY

@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 Server VM Automated Setup & Persistent Deployment Script (v7)
+# CSE487 Server VM Automated Setup & Persistent Deployment Script (v8)
 # Target OS: Debian 12/13, Ubuntu 22.04/24.04, Kali, Linux Mint (apt + systemd)
-# Full Spec Compliance Upgrades in v7:
-#  1. Explicit BIND9 A records for client & e2e-test -> CLIENT_IP (fixes ACME HTTP-01)
-#  2. Multi-Tier OCSP Responders (DV:8888, OV:8889, EV:8890) with -ndays 1 +
-#     Apache2 OCSP Stapling (SSLUseStapling on) & OCSP Must-Staple support
-#  3. Dedicated revoked certificate VirtualHost for https://local-demo.test
-#     (Method 2 browser CRL SEC_ERROR_REVOKED_CERTIFICATE demonstration)
-#  4. Real Python-generated /var/www/html/instructions.pdf + Web Portal upgrades:
-#     - HCI risk warning & consent gate before remote key generation
-#     - Cryptool-style tools (Keypair, Private->Public derive, Base64 Public decode,
-#       CSR & Self-Signed Cert from existing key, Post-Issuance Apache/TLS guide)
-#     - PGP Mutual Certification integrated into Web Portal (/var/lib/ca-portal/gnupg)
-#  5. Deduplicated auto_defense.sh (prevents repeated UFW rules every 2s)
+# Aligned with CSE487 Fall 2026 Track 2 (Dhrubotara Diagnostics) + 1 Server / 1 Client:
+#  - Two-Tier OpenSSL PKI: Offline Root CA + Online DV/OV/EV Issuing Sub-CAs
+#  - Strict EKU separation (serverAuth vs clientAuth vs doc_sign)
+#  - Strict TLS 1.2/1.3 + strong ciphers + HSTS + HTTP->HTTPS redirect
+#  - Dummy Portals for the chosen domain:
+#      portal.<domain> (Patient Portal + Signed PDF Reports)
+#      doctor.<domain> (Doctor Portal + OpenSSL CMS PDF Report Verifier)
+#      upload.<domain> (mTLS Branch Upload Service — clientAuth required)
+#      revoke-demo.<domain> (Live HTTPS site where Revoke removes HTTPS)
+#      local-demo.test (Pre-revoked SEC_ERROR_REVOKED_CERTIFICATE demo)
+#  - Core: step-ca ACME (:9000), OCSP (:8888-8890) + OCSP Stapling, CRLs,
+#          Append-only SHA-256 Issuance Audit Log + Policy Alerts,
+#          AI-Impersonation Dual-Approval Guard (R13) & Expiry Warning Monitor (R7)
+#  - 1 Bonus: Red Team vs. Blue Team Automated Defense (UFW + Suricata + auto_defense.sh)
 # ==============================================================================
 set -euo pipefail
 
@@ -48,8 +50,8 @@ while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 # INTERACTIVE PROMPTS
 # ==============================================================================
 echo ""
-read -rp "1. Enter primary domain name [default: cse487.com]: " INPUT_DOMAIN
-export DOMAIN="${INPUT_DOMAIN:-cse487.com}"
+read -rp "1. Enter primary domain name [default: dhrubotara.test]: " INPUT_DOMAIN
+export DOMAIN="${INPUT_DOMAIN:-dhrubotara.test}"
 
 HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
 FIRST_IP=$(hostname -I | awk '{print $1}')
@@ -106,9 +108,9 @@ while true; do
 done
 
 echo ""
-echo "6. Server PGP Key Details (for Bonus 2 Mutual Certification):"
-read -rp "   PGP Real Name [default: CSE487 Server]: " PGP_NAME
-PGP_NAME="${PGP_NAME:-CSE487 Server}"
+echo "6. Server PGP Key Details (for Mutual Certification):"
+read -rp "   PGP Real Name [default: Dhrubotara Diagnostics CA]: " PGP_NAME
+PGP_NAME="${PGP_NAME:-Dhrubotara Diagnostics CA}"
 read -rp "   PGP Email Address [default: admin@$DOMAIN]: " PGP_EMAIL
 PGP_EMAIL="${PGP_EMAIL:-admin@$DOMAIN}"
 read -rsp "   PGP Key Passphrase (leave empty for passwordless demo key): " PGP_PASS
@@ -356,20 +358,51 @@ keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth, clientAuth
 crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl
 authorityInfoAccess = OCSP;URI:http://$SERVER_IP:$OCSP_PORT
+
+[ server_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl
+authorityInfoAccess = OCSP;URI:http://$SERVER_IP:$OCSP_PORT
+
+[ client_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature
+extendedKeyUsage = clientAuth
+crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl
+authorityInfoAccess = OCSP;URI:http://$SERVER_IP:$OCSP_PORT
+
+[ doc_sign_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, nonRepudiation
+extendedKeyUsage = codeSigning, emailProtection
+crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl
+authorityInfoAccess = OCSP;URI:http://$SERVER_IP:$OCSP_PORT
 EOF
 done
-ok "Two-Tier PKI (RootCA + DV:8888, OV:8889, EV:8890 Sub-CAs) built."
+
+# Take Root CA private key offline after signing Sub-CAs (R4)
+chmod 000 "$HOME/pki/rootca/private/rootca.key"
+echo "Root CA private key locked (chmod 000) and taken offline at $(date -u '+%Y-%m-%d %H:%M:%S UTC') after signing DV/OV/EV Issuing Sub-CAs." > "$HOME/pki/rootca/OFFLINE_STATUS.txt"
+ok "Two-Tier PKI (Offline RootCA + Online DV:8888, OV:8889, EV:8890 Sub-CAs) built."
 
 # ==============================================================================
-# PHASE 5: Wildcard SSL Cert (with OCSP Must-Staple) + Revoked local-demo.test
+# PHASE 5: Server, Revoke-Demo, Expiring-Soon, mTLS Branch & Doc-Signing Certs
 # ==============================================================================
-log "Phase 5: Issuing Wildcard Certificate (*.$DOMAIN) & Revoked local-demo.test Cert..."
+log "Phase 5: Issuing Wildcard, Revoke-Demo, Expiring-Soon, mTLS Branch & Doc-Signing Certs..."
 cat << EOF > "$HOME/pki/wildcard.ext"
 basicConstraints = CA:FALSE
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 keyUsage = critical, digitalSignature, keyEncipherment
-extendedKeyUsage = serverAuth, clientAuth
+extendedKeyUsage = serverAuth
 tlsfeature = status_request
 crlDistributionPoints = URI:http://$SERVER_IP/crl/dvsubca.crl
 authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888
@@ -379,7 +412,7 @@ EOF
 openssl req -new -newkey rsa:2048 -nodes \
   -keyout "$HOME/pki/wildcard-$DOMAIN.key" \
   -out "$HOME/pki/wildcard-$DOMAIN.csr" \
-  -subj "/C=BD/ST=Dhaka/O=Example Org/CN=*.$DOMAIN"
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/CN=*.$DOMAIN"
 
 openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" \
   -in "$HOME/pki/wildcard-$DOMAIN.csr" \
@@ -390,6 +423,92 @@ cat "$HOME/pki/wildcard-$DOMAIN.crt" \
     "$HOME/pki/dvsubca/certs/dvsubca.crt" \
     "$HOME/pki/rootca/certs/rootca.crt" \
     > "$HOME/pki/wildcard-$DOMAIN-chain.pem"
+
+# Live Revocable Demo site: https://revoke-demo.<domain> (revoking removes its HTTPS vhost)
+cat << EOF > "$HOME/pki/revoke-demo.ext"
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+crlDistributionPoints = URI:http://$SERVER_IP/crl/dvsubca.crl
+authorityInfoAccess = OCSP;URI:http://$SERVER_IP:8888
+subjectAltName = DNS:revoke-demo.$DOMAIN
+EOF
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/revoke-demo.$DOMAIN.key" \
+  -out "$HOME/pki/revoke-demo.$DOMAIN.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/CN=revoke-demo.$DOMAIN"
+
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" \
+  -in "$HOME/pki/revoke-demo.$DOMAIN.csr" \
+  -out "$HOME/pki/revoke-demo.$DOMAIN.crt" \
+  -extfile "$HOME/pki/revoke-demo.ext" -batch
+
+cat "$HOME/pki/revoke-demo.$DOMAIN.crt" \
+    "$HOME/pki/dvsubca/certs/dvsubca.crt" \
+    "$HOME/pki/rootca/certs/rootca.crt" \
+    > "$HOME/pki/revoke-demo.$DOMAIN-chain.pem"
+
+# Short-validity (1 day) certificate to trigger R7 Expiry Warning monitor
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/expiring-soon.$DOMAIN.key" \
+  -out "$HOME/pki/expiring-soon.$DOMAIN.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/CN=expiring-soon.$DOMAIN"
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -days 1 -extensions server_cert \
+  -in "$HOME/pki/expiring-soon.$DOMAIN.csr" \
+  -out "$HOME/pki/expiring-soon.$DOMAIN.crt" -batch
+
+# Document-signing certificates (R8: genuine pathologist + revoked pathologist)
+mkdir -p "$HOME/pki/docsign" "$HOME/pki/mtls-samples"
+chmod 700 "$HOME/pki/docsign" "$HOME/pki/mtls-samples"
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/docsign/pathologist1.key" \
+  -out "$HOME/pki/docsign/pathologist1.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Pathology/CN=Dr. Synthetic Pathologist/emailAddress=pathologist1@$DOMAIN"
+openssl ca -config "$HOME/pki/ovsubca/openssl.cnf" -extensions doc_sign_cert \
+  -in "$HOME/pki/docsign/pathologist1.csr" \
+  -out "$HOME/pki/docsign/pathologist1.crt" -batch
+cat "$HOME/pki/docsign/pathologist1.crt" "$HOME/pki/ovsubca/certs/ovsubca.crt" "$HOME/pki/rootca/certs/rootca.crt" \
+  > "$HOME/pki/docsign/pathologist1-chain.pem"
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/docsign/pathologist-revoked.key" \
+  -out "$HOME/pki/docsign/pathologist-revoked.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Pathology/CN=Dr. Revoked Signer/emailAddress=pathologist-revoked@$DOMAIN"
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -extensions doc_sign_cert \
+  -in "$HOME/pki/docsign/pathologist-revoked.csr" \
+  -out "$HOME/pki/docsign/pathologist-revoked.crt" -batch
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -revoke "$HOME/pki/docsign/pathologist-revoked.crt" -crl_reason keyCompromise
+
+# Branch mTLS Client Certificates (R6: valid, revoked, expired)
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/mtls-samples/branch1-valid.key" \
+  -out "$HOME/pki/mtls-samples/branch1-valid.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Branch-01/CN=branch1.$DOMAIN"
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -extensions client_cert \
+  -in "$HOME/pki/mtls-samples/branch1-valid.csr" \
+  -out "$HOME/pki/mtls-samples/branch1-valid.crt" -batch
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/mtls-samples/branch-revoked.key" \
+  -out "$HOME/pki/mtls-samples/branch-revoked.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Branch-Revoked/CN=branch-revoked.$DOMAIN"
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -extensions client_cert \
+  -in "$HOME/pki/mtls-samples/branch-revoked.csr" \
+  -out "$HOME/pki/mtls-samples/branch-revoked.crt" -batch
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -revoke "$HOME/pki/mtls-samples/branch-revoked.crt" -crl_reason affiliationChanged
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/pki/mtls-samples/branch-expired.key" \
+  -out "$HOME/pki/mtls-samples/branch-expired.csr" \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Branch-Expired/CN=branch-expired.$DOMAIN"
+openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -extensions client_cert \
+  -startdate 20240101000000Z -enddate 20240102000000Z \
+  -in "$HOME/pki/mtls-samples/branch-expired.csr" \
+  -out "$HOME/pki/mtls-samples/branch-expired.crt" -batch
 
 # Dedicated certificate for https://local-demo.test — immediately revoked for Method 2 demo
 cat << EOF > "$HOME/pki/local-demo.ext"
@@ -424,14 +543,20 @@ openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" \
 ok "Wildcard certificate (with Must-Staple) & revoked local-demo.test certificate generated."
 
 # ==============================================================================
-# PHASE 6: Apache2 HTTPS (TLS 1.2/1.3 + OCSP Stapling) & Full CA Web Portal
+# PHASE 6: Apache2 Strict TLS 1.2/1.3, HSTS, mTLS, Dummy Portals & Helper Tools
 # ==============================================================================
-log "Phase 6: Configuring Apache2 TLS 1.2/1.3, OCSP Stapling, and Full CA Portal..."
+log "Phase 6: Configuring Apache2 TLS 1.2/1.3, HSTS, OCSP Stapling, mTLS & Dummy Portals..."
 sudo cp "$HOME/pki/wildcard-$DOMAIN-chain.pem" "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
 sudo cp "$HOME/pki/wildcard-$DOMAIN.key" "/etc/ssl/private/wildcard-$DOMAIN.key"
 sudo chmod 644 "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
 sudo chmod 600 "/etc/ssl/private/wildcard-$DOMAIN.key"
 sudo chown root:root "/etc/ssl/private/wildcard-$DOMAIN.key"
+
+sudo cp "$HOME/pki/revoke-demo.$DOMAIN-chain.pem" "/etc/ssl/certs/revoke-demo.$DOMAIN-chain.pem"
+sudo cp "$HOME/pki/revoke-demo.$DOMAIN.key" "/etc/ssl/private/revoke-demo.$DOMAIN.key"
+sudo chmod 644 "/etc/ssl/certs/revoke-demo.$DOMAIN-chain.pem"
+sudo chmod 600 "/etc/ssl/private/revoke-demo.$DOMAIN.key"
+sudo chown root:root "/etc/ssl/private/revoke-demo.$DOMAIN.key"
 
 sudo cp "$HOME/pki/local-demo.test-chain.pem" "/etc/ssl/certs/local-demo.test-chain.pem"
 sudo cp "$HOME/pki/local-demo.test.key" "/etc/ssl/private/local-demo.test.key"
@@ -439,10 +564,94 @@ sudo chmod 644 "/etc/ssl/certs/local-demo.test-chain.pem"
 sudo chmod 600 "/etc/ssl/private/local-demo.test.key"
 sudo chown root:root "/etc/ssl/private/local-demo.test.key"
 
+# Combined CA chain for mTLS client verification & PDF verification
+cat "$HOME/pki/dvsubca/certs/dvsubca.crt" "$HOME/pki/ovsubca/certs/ovsubca.crt" "$HOME/pki/rootca/certs/rootca.crt" \
+  | sudo tee /etc/ssl/certs/dhrubotara-ca-chain.pem > /dev/null
+sudo chmod 644 /etc/ssl/certs/dhrubotara-ca-chain.pem
+
 sudo a2enmod ssl headers rewrite
-sudo mkdir -p /var/www/html/crl /var/www/local-demo /var/lib/ca-portal /var/lib/ca-portal/gnupg
+sudo mkdir -p /var/www/html/crl /var/www/local-demo /var/www/portal/reports /var/www/doctor /var/www/upload/received /var/www/revoke-demo /var/lib/ca-portal/gnupg /var/log/pki-audit
 sudo cp "$HOME/pki/rootca/certs/rootca.crt" /var/www/html/RootCA.pem
 sudo chmod 644 /var/www/html/RootCA.pem
+sudo touch /var/log/dhrubotara-upload.log /var/log/pki-audit/issuance.log /var/log/pki-audit/alerts.log /var/log/pki-audit/expiry_warnings.log
+sudo chown www-data:www-data /var/www/upload/received /var/log/dhrubotara-upload.log
+sudo chmod 755 /var/log/pki-audit
+sudo chmod 644 /var/log/pki-audit/*.log
+
+# Global OCSP Stapling + Strict TLS 1.2/1.3 Strong Ciphers + HSTS (R5)
+sudo tee /etc/apache2/conf-available/ocsp-stapling.conf > /dev/null << 'EOF'
+SSLStaplingCache "shmcb:${APACHE_RUN_DIR}/ssl_stapling(32768)"
+SSLStaplingResponderTimeout 5
+SSLStaplingReturnResponderErrors off
+SSLStaplingFakeTryLater off
+EOF
+
+sudo tee /etc/apache2/conf-available/tls-hardening.conf > /dev/null << 'EOF'
+SSLProtocol -all +TLSv1.2 +TLSv1.3
+SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+SSLHonorCipherOrder on
+SSLCompression off
+Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+EOF
+sudo a2enconf ocsp-stapling tls-hardening
+
+# Dummy Website Pages for the Domain (Home, Patient Portal, Doctor Portal, Branch mTLS Upload, Revoke Demo)
+cat << EOF | sudo tee /var/www/html/home.html > /dev/null
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Dhrubotara Diagnostics — $DOMAIN</title>
+<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px;color:#1a202c}.card{max-width:960px;margin:auto;background:#fff;padding:28px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}.nav a{display:inline-block;margin:6px 8px 6px 0;padding:10px 14px;background:#2b6cb0;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold}.nav a.red{background:#c53030}</style>
+</head>
+<body><div class="card">
+<h1>Dhrubotara Diagnostics Ltd. (<code>$DOMAIN</code>)</h1>
+<p><strong>Synthetic Lab Environment (1 Server + 1 Client VM)</strong> — Protected by Two-Tier OpenSSL PKI, TLS 1.2/1.3 + HSTS, Mutual TLS, CRL/OCSP, and Signed PDF Reports.</p>
+<div class="nav">
+  <a href="https://portal.$DOMAIN/">Patient Portal (Signed PDFs)</a>
+  <a href="https://doctor.$DOMAIN/">Doctor Portal (Verify PDF Reports)</a>
+  <a href="https://upload.$DOMAIN/">Branch Upload (mTLS Required)</a>
+  <a href="https://$DOMAIN/index.php">CA &amp; Admin Portal</a>
+  <a href="https://revoke-demo.$DOMAIN/">Revocable HTTPS Site Demo</a>
+  <a class="red" href="https://local-demo.test/">Pre-Revoked Demo (local-demo.test)</a>
+</div>
+<hr style="margin:20px 0;border:0;border-top:1px solid #e2e8f0;">
+<h3>Architecture Summary</h3>
+<ul>
+  <li><strong>Offline Root CA:</strong> <code>rootca.key</code> locked (<code>chmod 000</code>) after signing Issuing Sub-CAs (DV/OV/EV).</li>
+  <li><strong>Strict EKU Separation:</strong> Server TLS (<code>serverAuth</code>), Branch mTLS (<code>clientAuth</code>), Pathologist PDF Signing (<code>codeSigning, emailProtection</code>).</li>
+  <li><strong>Revocation Removes HTTPS:</strong> Revoking a site certificate via the CA Portal disables its Apache HTTPS VirtualHost and updates CRL/OCSP.</li>
+</ul>
+</div></body></html>
+EOF
+
+cat << EOF | sudo tee /var/www/portal/index.html > /dev/null
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Patient Portal — portal.$DOMAIN</title>
+<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px}.card{max-width:920px;margin:auto;background:#fff;padding:24px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #cbd5e0;padding:8px;text-align:left}th{background:#edf2f7}a.btn{padding:5px 10px;background:#2f855a;color:#fff;text-decoration:none;border-radius:4px;font-size:13px}a.warn{background:#c53030}</style>
+</head>
+<body><div class="card">
+<h1>Dhrubotara Patient Portal (<code>portal.$DOMAIN</code>)</h1>
+<p>Synthetic patient diagnostic reports. All genuine reports are signed with OpenSSL CMS using an Issuing-CA Document Signing certificate.</p>
+<table>
+  <tr><th>Patient ID (Synthetic)</th><th>Test</th><th>Result</th><th>Signed PDF Report &amp; Signature</th></tr>
+  <tr><td>PAT-1001</td><td>Lipid Profile &amp; HbA1c</td><td>Normal (Synthetic)</td><td><a class="btn" href="/reports/report-1001.pdf">report-1001.pdf</a> <a class="btn" href="/reports/report-1001.pdf.p7s">.p7s Signature</a></td></tr>
+  <tr><td>PAT-1001 (Tampered Copy)</td><td>Lipid Profile (Edited)</td><td>Altered Copy (R8 Test)</td><td><a class="btn warn" href="/reports/report-1001-tampered.pdf">report-1001-tampered.pdf</a></td></tr>
+  <tr><td>PAT-1002 (Revoked Signer)</td><td>CBC Panel</td><td>Signed by Revoked Key</td><td><a class="btn warn" href="/reports/report-1002-revoked.pdf">report-1002-revoked.pdf</a> <a class="btn warn" href="/reports/report-1002-revoked.pdf.p7s">.p7s Signature</a></td></tr>
+</table>
+<p style="margin-top:16px;"><a href="https://doctor.$DOMAIN/">Open Doctor Portal to Verify These Reports &rarr;</a> | <a href="https://$DOMAIN/home.html">Back to Home</a></p>
+</div></body></html>
+EOF
+
+cat << EOF | sudo tee /var/www/revoke-demo/index.html > /dev/null
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Revocable HTTPS Site — revoke-demo.$DOMAIN</title></head>
+<body style="font-family:sans-serif;padding:40px;">
+<h1>revoke-demo.$DOMAIN — Live HTTPS Site</h1>
+<p>This site currently has an active HTTPS VirtualHost (<code>revoke-demo.$DOMAIN-ssl.conf</code>).</p>
+<p>When you revoke its certificate in the <a href="https://$DOMAIN/index.php">CA Portal</a>, the revoke system will revoke it in OpenSSL, regenerate the CRL, restart OCSP, and <strong>remove HTTPS</strong> by disabling this SSL VirtualHost.</p>
+</body></html>
+EOF
 
 cat << 'EOF' | sudo tee /var/www/local-demo/index.html > /dev/null
 <!DOCTYPE html>
@@ -456,16 +665,183 @@ cat << 'EOF' | sudo tee /var/www/local-demo/index.html > /dev/null
 </html>
 EOF
 
-# Global OCSP Stapling cache configuration
-sudo tee /etc/apache2/conf-available/ocsp-stapling.conf > /dev/null << 'EOF'
-SSLStaplingCache "shmcb:${APACHE_RUN_DIR}/ssl_stapling(32768)"
-SSLStaplingResponderTimeout 5
-SSLStaplingReturnResponderErrors off
-SSLStaplingFakeTryLater off
-EOF
-sudo a2enconf ocsp-stapling
+# Generate 3 synthetic PDF lab reports & sign with OpenSSL CMS (R8)
+sudo python3 - << 'PYEOF'
+def write_pdf(path, title, body_lines):
+    lines = [title, "=" * len(title)] + body_lines
+    def esc(s): return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = "BT\n/F1 10 Tf\n40 750 Td\n15 TL\n" + "".join(f"({esc(l)}) Tj T*\n" for l in lines) + "ET\n"
+    sb = stream.encode("latin-1", "replace")
+    objs = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+        f"4 0 obj\n<< /Length {len(sb)} >>\nstream\n".encode() + sb + b"endstream\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n",
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offs = []
+    for o in objs:
+        offs.append(len(pdf)); pdf.extend(o)
+    xp = len(pdf)
+    pdf.extend(f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode())
+    for off in offs: pdf.extend(f"{off:010d} 00000 n \n".encode())
+    pdf.extend(f"trailer\n<< /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xp}\n%%EOF\n".encode())
+    with open(path, "wb") as f: f.write(pdf)
 
-# Redirect HTTP portal traffic to HTTPS while keeping public trust/revocation URLs on HTTP
+write_pdf("/var/www/portal/reports/report-1001.pdf", "DHRUBOTARA DIAGNOSTICS - SYNTHETIC LAB REPORT", [
+    "Report ID: REP-1001 (Synthetic Demo Data)",
+    "Patient ID: PAT-1001 | Specimen: Whole Blood",
+    "HbA1c: 5.4% (Normal Reference: < 5.7%)",
+    "Approved By: Dr. Synthetic Pathologist (pathologist1)"
+])
+write_pdf("/var/www/portal/reports/report-1001-tampered.pdf", "DHRUBOTARA DIAGNOSTICS - SYNTHETIC LAB REPORT", [
+    "Report ID: REP-1001 (Synthetic Demo Data)",
+    "Patient ID: PAT-1001 | Specimen: Whole Blood",
+    "HbA1c: 9.8% (EDITED / FORGED RESULT)",
+    "Approved By: Dr. Synthetic Pathologist (pathologist1)"
+])
+write_pdf("/var/www/portal/reports/report-1002-revoked.pdf", "DHRUBOTARA DIAGNOSTICS - SYNTHETIC LAB REPORT", [
+    "Report ID: REP-1002 (Signed with Compromised/Revoked Key)",
+    "Patient ID: PAT-1002 | Specimen: Serum",
+    "CBC Panel: Within Reference Range",
+    "Approved By: Dr. Revoked Signer (REVOKED)"
+])
+PYEOF
+
+sudo openssl cms -sign -binary -in /var/www/portal/reports/report-1001.pdf \
+  -signer "$HOME/pki/docsign/pathologist1.crt" -inkey "$HOME/pki/docsign/pathologist1.key" \
+  -certfile "$HOME/pki/ovsubca/certs/ovsubca.crt" -outform DER -out /var/www/portal/reports/report-1001.pdf.p7s
+sudo openssl cms -sign -binary -in /var/www/portal/reports/report-1002-revoked.pdf \
+  -signer "$HOME/pki/docsign/pathologist-revoked.crt" -inkey "$HOME/pki/docsign/pathologist-revoked.key" \
+  -certfile "$HOME/pki/dvsubca/certs/dvsubca.crt" -outform DER -out /var/www/portal/reports/report-1002-revoked.pdf.p7s
+sudo chmod 644 /var/www/portal/reports/*
+
+# Doctor Portal: OpenSSL CMS PDF Report Verifier (R8)
+sudo tee /var/www/doctor/index.php > /dev/null << EOF
+<?php
+\$ca_chain = "/etc/ssl/certs/dhrubotara-ca-chain.pem";
+\$dv_crl   = "/var/www/html/crl/dvsubca.crl";
+\$ov_crl   = "/var/www/html/crl/ovsubca.crl";
+\$res_msg  = "";
+\$res_cls  = "info";
+
+function verify_pdf_report(\$pdf_path, \$p7s_path, \$ca_chain, \$dv_crl, \$ov_crl) {
+    if (!file_exists(\$pdf_path) || !file_exists(\$p7s_path)) {
+        return ["err", "Missing PDF or .p7s signature file."];
+    }
+    \$tmp_signer = tempnam(sys_get_temp_dir(), 'sig');
+    \$cmd = "openssl cms -verify -binary -in " . escapeshellarg(\$p7s_path)
+         . " -inform DER -content " . escapeshellarg(\$pdf_path)
+         . " -CAfile " . escapeshellarg(\$ca_chain)
+         . " -signer " . escapeshellarg(\$tmp_signer) . " -out /dev/null 2>&1";
+    \$out = (string)shell_exec(\$cmd);
+    if (strpos(\$out, "Verification successful") === false) {
+        @unlink(\$tmp_signer);
+        return ["err", "FAILED — Signature invalid or PDF report was tampered/edited!\nDetails: " . \$out];
+    }
+    \$subj = trim((string)shell_exec("openssl x509 -in " . escapeshellarg(\$tmp_signer) . " -subject -noout 2>/dev/null"));
+    \$ser  = strtoupper(str_replace("serial=", "", trim((string)shell_exec("openssl x509 -in " . escapeshellarg(\$tmp_signer) . " -serial -noout 2>/dev/null"))));
+    // Check CRL revocation against DV & OV CRLs
+    \$tmp_crl = tempnam(sys_get_temp_dir(), 'crl');
+    shell_exec("cat " . escapeshellarg(\$ca_chain) . " > " . escapeshellarg(\$tmp_crl));
+    \$dv_txt = (string)shell_exec("openssl crl -in " . escapeshellarg(\$dv_crl) . " -text -noout 2>/dev/null");
+    \$ov_txt = (string)shell_exec("openssl crl -in " . escapeshellarg(\$ov_crl) . " -text -noout 2>/dev/null");
+    @unlink(\$tmp_signer); @unlink(\$tmp_crl);
+    if (\$ser !== "" && (stripos(\$dv_txt, "Serial Number: \$ser") !== false || stripos(\$ov_txt, "Serial Number: \$ser") !== false)) {
+        return ["warn", "FLAGGED — Cryptographic signature matches file, BUT Signer Certificate (Serial \$ser) is REVOKED in CRL!\nSigner: \$subj"];
+    }
+    return ["ok", "VERIFIED GENUINE — Authentic Dhrubotara Diagnostics PDF report.\nSigner: \$subj\nSerial: \$ser (Not Revoked)"];
+}
+
+if (isset(\$_POST['sample_case'])) {
+    \$c = \$_POST['sample_case'];
+    if (\$c === 'genuine') {
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+    } elseif (\$c === 'tampered') {
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001-tampered.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+    } elseif (\$c === 'revoked') {
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1002-revoked.pdf", "/var/www/portal/reports/report-1002-revoked.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+    }
+} elseif (isset(\$_FILES['pdf_file'], \$_FILES['p7s_file']) && is_uploaded_file(\$_FILES['pdf_file']['tmp_name']) && is_uploaded_file(\$_FILES['p7s_file']['tmp_name'])) {
+    [\$res_cls, \$res_msg] = verify_pdf_report(\$_FILES['pdf_file']['tmp_name'], \$_FILES['p7s_file']['tmp_name'], \$ca_chain, \$dv_crl, \$ov_crl);
+}
+?>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Doctor Portal — PDF Verifier</title>
+<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px}.card{max-width:860px;margin:auto;background:#fff;padding:24px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}.ok{background:#c6f6d5;border-left:5px solid #2f855a;padding:12px;white-space:pre-wrap}.err{background:#fed7d7;border-left:5px solid #c53030;padding:12px;white-space:pre-wrap}.warn{background:#fefcbf;border-left:5px solid #d69e2e;padding:12px;white-space:pre-wrap}button{padding:9px 14px;background:#2b6cb0;color:#fff;border:0;border-radius:4px;cursor:pointer;margin:6px 6px 6px 0}</style>
+</head><body><div class="card">
+<h1>Referring Doctor Portal — PDF Report Verifier (<code>doctor.$DOMAIN</code>)</h1>
+<p>Verify any forwarded patient PDF report using its detached OpenSSL CMS signature (<code>.p7s</code>) against Dhrubotara Issuing CA + CRLs.</p>
+<?php if (\$res_msg !== ""): ?><div class="<?= htmlspecialchars(\$res_cls) ?>"><?= htmlspecialchars(\$res_msg) ?></div><?php endif; ?>
+<h3>1. One-Click Lab Report Verification Demos (R8)</h3>
+<form method="post">
+  <button type="submit" name="sample_case" value="genuine">Verify Genuine Report (report-1001.pdf)</button>
+  <button type="submit" name="sample_case" value="tampered" style="background:#c53030;">Verify Edited/Tampered Copy</button>
+  <button type="submit" name="sample_case" value="revoked" style="background:#b7791f;">Verify Revoked Signer Report</button>
+</form>
+<h3>2. Upload &amp; Verify Custom PDF + .p7s Signature</h3>
+<form method="post" enctype="multipart/form-data">
+  <p>PDF File: <input type="file" name="pdf_file" required></p>
+  <p>Signature (.p7s): <input type="file" name="p7s_file" required></p>
+  <button type="submit">Verify Uploaded Report</button>
+</form>
+<p><a href="https://portal.$DOMAIN/">Patient Portal</a> | <a href="https://$DOMAIN/home.html">Home</a></p>
+</div></body></html>
+EOF
+
+# Branch Upload Service (mTLS Protected — R6)
+sudo tee /var/www/upload/index.php > /dev/null << 'EOF'
+<?php
+$log_file = "/var/log/dhrubotara-upload.log";
+$verify   = $_SERVER['SSL_CLIENT_VERIFY'] ?? 'NONE';
+$dn       = $_SERVER['SSL_CLIENT_S_DN'] ?? 'UNKNOWN';
+$eku      = $_SERVER['SSL_CLIENT_CERT_RFC4523_CEA'] ?? '';
+$cert_pem = $_SERVER['SSL_CLIENT_CERT'] ?? '';
+$ip       = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+
+// Enforce clientAuth EKU and reject serverAuth-only certs (wrong-type cert protection)
+$eku_ok = false;
+if ($cert_pem !== '') {
+    $tmp = tempnam(sys_get_temp_dir(), 'mcert');
+    file_put_contents($tmp, $cert_pem);
+    $txt = (string)shell_exec("openssl x509 -in " . escapeshellarg($tmp) . " -text -noout 2>/dev/null");
+    @unlink($tmp);
+    if (strpos($txt, 'TLS Web Client Authentication') !== false) {
+        $eku_ok = true;
+    }
+}
+
+if ($verify !== 'SUCCESS' || !$eku_ok) {
+    $reason = ($verify !== 'SUCCESS') ? "SSL_CLIENT_VERIFY=$verify" : "Wrong certificate type (missing TLS Web Client Authentication EKU)";
+    @file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [REFUSED] ip=$ip dn=\"$dn\" reason=\"$reason\"\n", FILE_APPEND);
+    http_response_code(403);
+    echo "403 Forbidden — Branch mTLS upload refused ($reason). Nothing stored.\n";
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $sample_id = preg_replace('/[^a-zA-Z0-9._-]/', '_', $_POST['sample_id'] ?? ('sample_' . time()));
+    $payload   = $_POST['payload'] ?? 'synthetic-sample-registration';
+    @file_put_contents("/var/www/upload/received/{$sample_id}.txt", "DN: $dn\n$payload\n");
+    @file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [ACCEPTED] ip=$ip dn=\"$dn\" sample=$sample_id\n", FILE_APPEND);
+    echo "UPLOAD ACCEPTED (mTLS verified): $sample_id stored.\n";
+    exit;
+}
+@file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [MTLS-OK] ip=$ip dn=\"$dn\"\n", FILE_APPEND);
+?>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Branch Upload Service (mTLS)</title></head>
+<body style="font-family:Arial,sans-serif;margin:30px;">
+<h1>Dhrubotara Branch Upload Service (mTLS Verified)</h1>
+<p><strong>Authenticated Client DN:</strong> <code><?= htmlspecialchars($dn) ?></code></p>
+<form method="post">
+  <p>Sample ID: <input type="text" name="sample_id" value="SMP-2026-001"></p>
+  <p>Synthetic Payload: <input type="text" name="payload" value="CBC sample batch"></p>
+  <button type="submit">Upload Sample Registration</button>
+</form>
+</body></html>
+EOF
+
+# Global OCSP Stapling & HTTP->HTTPS Redirect (R5)
 sudo tee /etc/apache2/sites-available/000-default.conf > /dev/null << EOF
 <VirtualHost *:80>
     ServerName $DOMAIN
@@ -485,14 +861,62 @@ EOF
 sudo tee "/etc/apache2/sites-available/$DOMAIN-ssl.conf" > /dev/null << EOF
 <VirtualHost *:443>
     ServerName $DOMAIN
-    ServerAlias *.$DOMAIN
+    ServerAlias www.$DOMAIN ca.$DOMAIN
     DocumentRoot /var/www/html
     SSLEngine on
     SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
-    SSLProtocol -all +TLSv1.2 +TLSv1.3
-    SSLHonorCipherOrder off
     SSLUseStapling on
+</VirtualHost>
+EOF
+
+sudo tee "/etc/apache2/sites-available/portal.$DOMAIN-ssl.conf" > /dev/null << EOF
+<VirtualHost *:443>
+    ServerName portal.$DOMAIN
+    DocumentRoot /var/www/portal
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
+    SSLUseStapling on
+</VirtualHost>
+EOF
+
+sudo tee "/etc/apache2/sites-available/doctor.$DOMAIN-ssl.conf" > /dev/null << EOF
+<VirtualHost *:443>
+    ServerName doctor.$DOMAIN
+    DocumentRoot /var/www/doctor
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
+    SSLUseStapling on
+</VirtualHost>
+EOF
+
+sudo tee "/etc/apache2/sites-available/upload.$DOMAIN-ssl.conf" > /dev/null << EOF
+<VirtualHost *:443>
+    ServerName upload.$DOMAIN
+    DocumentRoot /var/www/upload
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
+    SSLVerifyClient require
+    SSLVerifyDepth 2
+    SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem
+    SSLCARevocationCheck chain
+    SSLCARevocationFile /var/www/html/crl/dvsubca.crl
+    SSLOptions +ExportCertData +StdEnvVars
+    SSLUseStapling on
+</VirtualHost>
+EOF
+
+sudo tee "/etc/apache2/sites-available/revoke-demo.$DOMAIN-ssl.conf" > /dev/null << EOF
+<VirtualHost *:443>
+    ServerName revoke-demo.$DOMAIN
+    DocumentRoot /var/www/revoke-demo
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/revoke-demo.$DOMAIN-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/revoke-demo.$DOMAIN.key
+    SSLUseStapling off
 </VirtualHost>
 EOF
 
@@ -504,13 +928,103 @@ sudo tee /etc/apache2/sites-available/local-demo.test-ssl.conf > /dev/null << 'E
     SSLEngine on
     SSLCertificateFile /etc/ssl/certs/local-demo.test-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/local-demo.test.key
-    SSLProtocol -all +TLSv1.2 +TLSv1.3
-    SSLHonorCipherOrder off
     SSLUseStapling off
 </VirtualHost>
 EOF
 
-sudo a2ensite "$DOMAIN-ssl.conf" local-demo.test-ssl.conf
+sudo a2ensite "$DOMAIN-ssl.conf" "portal.$DOMAIN-ssl.conf" "doctor.$DOMAIN-ssl.conf" "upload.$DOMAIN-ssl.conf" "revoke-demo.$DOMAIN-ssl.conf" local-demo.test-ssl.conf
+
+# Bonus (Extension X4): Append-only SHA-256 Issuance Audit Log + Policy Alerts
+sudo tee /usr/local/bin/pki_audit_log.sh > /dev/null << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+LOG="/var/log/pki-audit/issuance.log"
+ALERT="/var/log/pki-audit/alerts.log"
+EVENT="${1:-INFO}"
+DETAILS="${2:-}"
+TS=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+PREV_HASH="GENESIS"
+if [[ -s "$LOG" ]]; then
+    PREV_HASH=$(tail -n 1 "$LOG" | sha256sum | awk '{print $1}')
+fi
+ENTRY="[$TS] PREV=$PREV_HASH EVENT=$EVENT $DETAILS"
+chattr -a "$LOG" 2>/dev/null || true
+echo "$ENTRY" >> "$LOG"
+chattr +a "$LOG" 2>/dev/null || true
+if [[ "$EVENT" == "POLICY_ALERT" || "$EVENT" == "AI_THREAT_BLOCKED" ]]; then
+    echo "[$TS] [POLICY-ALERT] $DETAILS" >> "$ALERT"
+fi
+EOF
+sudo chmod 755 /usr/local/bin/pki_audit_log.sh
+
+# Revoke System Helper: revokes cert, updates CRL, restarts OCSP, AND removes HTTPS vhost!
+sudo tee /usr/local/bin/revoke_and_disable_https.sh > /dev/null << EOF
+#!/usr/bin/env bash
+set -euo pipefail
+SERIAL="\${1:?Missing serial}"
+TIER="\${2:-DV}"
+REASON="\${3:-keyCompromise}"
+TIER_L=\$(echo "\$TIER" | tr '[:upper:]' '[:lower:]')
+CNF="$HOME/pki/\${TIER_L}subca/openssl.cnf"
+CERT_FILE="$HOME/pki/\${TIER_L}subca/newcerts/\${SERIAL}.pem"
+CRL_OUT="/var/www/html/crl/\${TIER_L}subca.crl"
+
+if [[ ! -f "\$CERT_FILE" ]]; then
+    echo "Certificate \$CERT_FILE not found." >&2
+    exit 1
+fi
+
+openssl ca -config "\$CNF" -revoke "\$CERT_FILE" -crl_reason "\$REASON"
+openssl ca -config "\$CNF" -gencrl -out "\$CRL_OUT"
+cp "\$CRL_OUT" "$HOME/pki/\${TIER_L}subca/crl/\${TIER_L}subca.crl"
+
+# Extract CN and SANs to check if any Apache HTTPS VirtualHost uses this cert -> REMOVE HTTPS
+CN=\$(openssl x509 -in "\$CERT_FILE" -subject -noout | sed -n 's/.*CN *= *//p' | cut -d',' -f1 | tr -d ' ')
+REMOVED_VHOSTS=""
+for SITE in /etc/apache2/sites-enabled/*-ssl.conf; do
+    [[ -f "\$SITE" ]] || continue
+    BASE=\$(basename "\$SITE" -ssl.conf)
+    if [[ -n "\$CN" && ("\$BASE" == "\$CN" || grep -q "ServerName \$CN" "\$SITE") ]]; then
+        a2dissite "\$(basename "\$SITE")" >/dev/null 2>&1 || true
+        REMOVED_VHOSTS="\$REMOVED_VHOSTS \$(basename "\$SITE")"
+    fi
+done
+systemctl reload apache2 2>/dev/null || true
+systemctl restart cse487-ocsp.service 2>/dev/null || true
+/usr/local/bin/pki_audit_log.sh "REVOKED" "serial=\$SERIAL tier=\$TIER cn=\$CN reason=\$REASON https_removed=[\$REMOVED_VHOSTS]"
+echo "Revoked \$SERIAL (\$TIER), updated CRL, restarted OCSP. Removed HTTPS sites: \${REMOVED_VHOSTS:-none}"
+EOF
+sudo chmod 755 /usr/local/bin/revoke_and_disable_https.sh
+
+# Expiry Warning Scanner (R7)
+sudo tee /usr/local/bin/check_cert_expiry.sh > /dev/null << EOF
+#!/usr/bin/env bash
+OUT="/var/log/pki-audit/expiry_warnings.log"
+: > "\$OUT"
+NOW=\$(date -u +%s)
+WARN_DAYS=14
+for TIER in dv ov ev; do
+    for CRT in "$HOME/pki/\${TIER}subca/newcerts"/*.pem; do
+        [[ -f "\$CRT" ]] || continue
+        SER=\$(basename "\$CRT" .pem)
+        grep -qE "^V\t.*\t\${SER}\t" "$HOME/pki/\${TIER}subca/index.txt" || continue
+        END_STR=\$(openssl x509 -in "\$CRT" -enddate -noout | cut -d= -f2)
+        END_TS=\$(date -u -d "\$END_STR" +%s 2>/dev/null || echo 0)
+        REM_DAYS=\$(( (END_TS - NOW) / 86400 ))
+        if [[ "\$REM_DAYS" -le "\$WARN_DAYS" ]]; then
+            SUBJ=\$(openssl x509 -in "\$CRT" -subject -noout | sed 's/subject=//')
+            echo "[EXPIRY-WARNING] tier=\${TIER^^} serial=\$SER days_left=\$REM_DAYS expires='\$END_STR' \$SUBJ" >> "\$OUT"
+        fi
+    done
+done
+EOF
+sudo chmod 755 /usr/local/bin/check_cert_expiry.sh
+
+sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh
+EOF
+sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
+
 sudo apt install -y php libapache2-mod-php php-sqlite3
 
 # Generate a real, valid PDF file for /var/www/html/instructions.pdf
@@ -599,6 +1113,9 @@ with open("/var/www/html/instructions.pdf", "wb") as f:
 PYEOF
 
 sudo chmod 644 /var/www/html/instructions.pdf
+# Allow www-data to traverse $HOME and $HOME/pki without opening private rootca.key (which stays chmod 000)
+chmod o+x "$HOME"
+chmod o+x "$HOME/pki"
 sudo chown -R www-data:www-data /var/lib/ca-portal
 sudo chmod 770 /var/lib/ca-portal
 sudo chmod 700 /var/lib/ca-portal/gnupg
@@ -611,6 +1128,7 @@ for TIER in dv ov ev; do
 done
 sudo chown -R "$USER":www-data /var/www/html/crl
 sudo chmod -R 775 /var/www/html/crl
+sudo /usr/local/bin/check_cert_expiry.sh || true
 
 ADMIN_U_B64=$(printf '%s' "$PORTAL_ADMIN_USER" | base64 -w0)
 ADMIN_P_B64=$(printf '%s' "$PORTAL_ADMIN_PASS" | base64 -w0)
@@ -931,18 +1449,28 @@ if ($logged_in && isset($_POST['run_key_util'])) {
     @unlink($tmp_in); @unlink($tmp_out); @unlink($tmp_ext);
 }
 
-// 2. Sign Submitted CSR using selected Sub-CA (DV, OV, or EV)
+// 2. Sign Submitted CSR using selected Sub-CA (DV, OV, or EV) with EKU & AI-Impersonation Guard
 if ($logged_in && isset($_POST['submit_csr'])) {
     $tier = strtoupper($_POST['tier'] ?? 'DV');
     if (!isset($tiers[$tier])) $tier = 'DV';
     $tcfg = $tiers[$tier];
 
+    $cert_type   = $_POST['cert_type'] ?? 'server_cert';
     $csr_pem     = trim($_POST['csr_pem'] ?? '');
     $san_input   = trim($_POST['san'] ?? '');
     $must_staple = !empty($_POST['must_staple']);
+    $days_req    = max(1, (int)($_POST['days_req'] ?? 365));
+    $urgent_req  = !empty($_POST['urgent_override']);
+    $dual_pin    = trim($_POST['dual_pin'] ?? '');
 
     if (empty($csr_pem)) {
         $msg = "Error: Please paste a valid PEM CSR.";
+    } elseif ($urgent_req && $dual_pin !== '2026') {
+        shell_exec("sudo /usr/local/bin/pki_audit_log.sh AI_THREAT_BLOCKED " . escapeshellarg("user=$uname urgent_override_without_dual_approval"));
+        $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency certificate issuance requires 2nd IT Officer Dual-Approval PIN. Attempt logged to append-only audit log!";
+    } elseif ($days_req > 365 && $dual_pin !== '2026') {
+        shell_exec("sudo /usr/local/bin/pki_audit_log.sh POLICY_ALERT " . escapeshellarg("user=$uname days_requested=$days_req exceeds_365d_policy"));
+        $msg = "POLICY ALERT (Bonus X4): Requested validity ($days_req days) exceeds 365-day certificate policy without Dual-Approval PIN. Blocked and logged!";
     } else {
         $tmp_csr = tempnam(sys_get_temp_dir(), 'csr');
         $tmp_crt = tempnam(sys_get_temp_dir(), 'crt');
@@ -956,10 +1484,20 @@ if ($logged_in && isset($_POST['submit_csr'])) {
             $issued_cn = preg_replace('/[^a-zA-Z0-9._-]/', '_', $csr_cn);
         }
 
+        if ($cert_type === 'client_cert') {
+            $ku_line  = "keyUsage = critical, digitalSignature\n";
+            $eku_line = "extendedKeyUsage = clientAuth\n";
+        } elseif ($cert_type === 'doc_sign_cert') {
+            $ku_line  = "keyUsage = critical, digitalSignature, nonRepudiation\n";
+            $eku_line = "extendedKeyUsage = codeSigning, emailProtection\n";
+        } else {
+            $ku_line  = "keyUsage = critical, digitalSignature, keyEncipherment\n";
+            $eku_line = "extendedKeyUsage = serverAuth\n";
+        }
+
         $san_str = build_san_line($san_input, $csr_cn);
         $ext_content = "basicConstraints = CA:FALSE\n"
-                     . "keyUsage = critical, digitalSignature, keyEncipherment\n"
-                     . "extendedKeyUsage = serverAuth, clientAuth\n"
+                     . $ku_line . $eku_line
                      . "subjectKeyIdentifier = hash\n"
                      . "authorityKeyIdentifier = keyid,issuer\n"
                      . "crlDistributionPoints = URI:{$tcfg['crl_url']}\n"
@@ -967,12 +1505,12 @@ if ($logged_in && isset($_POST['submit_csr'])) {
         if ($must_staple) {
             $ext_content .= "tlsfeature = status_request\n";
         }
-        if ($san_str !== '') {
+        if ($san_str !== '' && $cert_type === 'server_cert') {
             $ext_content .= "subjectAltName = $san_str\n";
         }
         file_put_contents($tmp_ext, $ext_content);
 
-        $cmd = "openssl ca -batch -config " . escapeshellarg($tcfg['cnf'])
+        $cmd = "openssl ca -batch -days $days_req -config " . escapeshellarg($tcfg['cnf'])
              . " -in " . escapeshellarg($tmp_csr)
              . " -out " . escapeshellarg($tmp_crt)
              . " -extfile " . escapeshellarg($tmp_ext) . " 2>&1";
@@ -991,8 +1529,10 @@ if ($logged_in && isset($_POST['submit_csr'])) {
             if (!empty($serial_hex)) {
                 $ins = $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)");
                 $ins->execute([$serial_hex, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
+                shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type days=$days_req user=$uname cn=$csr_cn"));
+                shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
             }
-            $msg = "Certificate (Serial: $serial_hex) issued to user '$uname' under $tier Sub-CA.";
+            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
         } else {
             $msg = "Signing failed:\n" . htmlspecialchars((string)$out);
         }
@@ -1000,7 +1540,7 @@ if ($logged_in && isset($_POST['submit_csr'])) {
     }
 }
 
-// 3A. One-Click Revoke
+// 3A. One-Click Revoke (Revokes in OpenSSL + Updates CRL + Restarts OCSP + Removes HTTPS VirtualHost)
 if ($logged_in && isset($_POST['revoke_serial'])) {
     $serial = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $_POST['revoke_serial']));
     $tier   = strtoupper($_POST['cert_tier'] ?? 'DV');
@@ -1015,9 +1555,8 @@ if ($logged_in && isset($_POST['revoke_serial'])) {
     if ($urole !== 'admin' && (int)$owner_id !== (int)$uid) {
         $msg = "Access Denied: You can only revoke certificates issued by your account.";
     } elseif (!empty($serial) && file_exists($cert_file)) {
-        $rev_out = shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -revoke " . escapeshellarg($cert_file) . " -crl_reason keyCompromise 2>&1");
-        $crl_gen = shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -gencrl -out " . escapeshellarg($tcfg['crl_out']) . " 2>&1");
-        $msg = "Certificate $serial ($tier) revoked by '$uname' and CRL updated.\n$rev_out $crl_gen";
+        $rev_out = shell_exec("sudo /usr/local/bin/revoke_and_disable_https.sh " . escapeshellarg($serial) . " " . escapeshellarg($tier) . " keyCompromise 2>&1");
+        $msg = "Revocation executed by '$uname':\n$rev_out";
     } else {
         $msg = "Error: Certificate file for serial $serial under $tier Sub-CA not found.";
     }
@@ -1230,6 +1769,14 @@ if ($logged_in) {
             <?php endif; ?>
         </div>
         <div>
+            <a class="btn" href="/home.html">Lab Home</a>
+            <a class="btn" href="https://portal.<?= htmlspecialchars($lab_domain) ?>/">Patient Portal</a>
+            <a class="btn" href="https://doctor.<?= htmlspecialchars($lab_domain) ?>/">Doctor PDF Verifier</a>
+            <a class="btn" href="https://upload.<?= htmlspecialchars($lab_domain) ?>/">Branch Upload (mTLS)</a>
+            <a class="btn" href="https://revoke-demo.<?= htmlspecialchars($lab_domain) ?>/">Revoke-Demo Site</a>
+            <a class="btn btn-danger" href="https://local-demo.test/">local-demo.test (Revoked)</a>
+        </div>
+        <div>
             <a class="btn" href="?download=rootca">Root CA (.crt)</a>
             <a class="btn" href="?download=dvsubca">DV Sub-CA (.crt)</a>
             <a class="btn" href="?download=ovsubca">OV Sub-CA (.crt)</a>
@@ -1380,13 +1927,26 @@ openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
                         <option value="OV">Organization Validated (OV Sub-CA — OCSP :8889)</option>
                         <option value="EV">Extended Validation (EV Sub-CA — OCSP :8890)</option>
                     </select>
-                    <label>Subject Alternative Names (comma-separated domains/IPs)</label>
+                    <label>Certificate Type / Key Usage Profile (R4 Strict EKU)</label>
+                    <select name="cert_type">
+                        <option value="server_cert">Server TLS Certificate (serverAuth only)</option>
+                        <option value="client_cert">Branch Client mTLS Certificate (clientAuth only)</option>
+                        <option value="doc_sign_cert">Pathologist Document Signing (codeSigning, emailProtection)</option>
+                    </select>
+                    <label>Validity Days (Policy Max: 365)</label>
+                    <input type="number" name="days_req" value="365" min="1" max="3650">
+                    <label>Subject Alternative Names (comma-separated domains/IPs, serverAuth only)</label>
                     <input type="text" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>, IP:<?= htmlspecialchars($server_ip) ?>">
                     <label style="font-weight:normal;margin-top:8px;">
                         <input type="checkbox" name="must_staple" value="1"> Include <strong>OCSP Must-Staple</strong> extension (<code>tlsfeature = status_request</code>)
                     </label>
+                    <div class="warn" style="margin-top:8px;">
+                        <strong>AI-Impersonation / Social-Engineering Guard (R13):</strong> Urgent/emergency or &gt;365d requests require 2nd IT Officer Dual-Approval PIN (<code>2026</code>).
+                        <label style="font-weight:normal;margin-top:4px;"><input type="checkbox" name="urgent_override" value="1"> Urgent / Emergency Request</label>
+                        <input type="password" name="dual_pin" placeholder="2nd Officer Dual-Approval PIN (if urgent or &gt;365d)">
+                    </div>
                     <label>PEM Certificate Signing Request (CSR)</label>
-                    <textarea name="csr_pem" rows="9" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
+                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
                     <button type="submit" name="submit_csr">Sign Certificate</button>
                 </form>
 
@@ -1522,6 +2082,21 @@ Filter: ip.addr == <?= htmlspecialchars($server_ip) ?> &amp;&amp; tls  (inspect 
                 <pre><?= htmlspecialchars($pgp_sigs) ?></pre>
             <?php endif; ?>
         </div>
+        <div class="card">
+            <h2>5. Certificate Expiry Warnings (R7) &amp; Append-Only Issuance Audit Log</h2>
+            <div class="grid">
+                <div>
+                    <label>Expiry Warnings (&le; 14 Days Remaining)</label>
+                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/expiry_warnings.log') ?: 'No certificates expiring within 14 days.') ?></pre>
+                    <label>Out-of-Policy &amp; AI-Impersonation Alerts</label>
+                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/alerts.log') ?: 'No policy alerts recorded yet.') ?></pre>
+                </div>
+                <div>
+                    <label>Append-Only SHA-256 Chained Issuance Audit Log (<code>chattr +a</code>)</label>
+                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/issuance.log') ?: 'Audit log initialized.') ?></pre>
+                </div>
+            </div>
+        </div>
     <?php endif; ?>
 </div>
 </body>
@@ -1556,9 +2131,9 @@ sudo systemctl enable --now suricata || true
 ok "UFW Firewall and Suricata IDS active."
 
 # ==============================================================================
-# BONUS 1: step-ca ACME Server & 5-Minute Short-Lived Certificates
+# CORE EXTENSION: step-ca ACME Server & 5-Minute Short-Lived Certificates
 # ==============================================================================
-log "Bonus 1: Installing step-cli & step-ca from GitHub Releases..."
+log "Core ACME: Installing step-cli & step-ca from GitHub Releases..."
 if ! command -v step &>/dev/null || ! command -v step-ca &>/dev/null; then
     rm -f /tmp/step-cli_amd64.deb /tmp/step-ca_amd64.deb
     CLI_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smallstep/cli/releases/latest | awk -F'/' '{print $NF}')
@@ -1622,9 +2197,9 @@ done
 ok "step-ca ACME configured & Root CAs trusted in OS + LibreWolf/Firefox!"
 
 # ==============================================================================
-# BONUS 2: CRL, Live OCSP Responders (DV/OV/EV), RSA vs ECC & PGP Mutual Cert
+# CORE PKI: CRL, Live OCSP Responders (DV/OV/EV), RSA vs ECC & PGP Mutual Cert
 # ==============================================================================
-log "Bonus 2: Setting up CRLs, OCSP Responders, ECC/RSA keys & PGP..."
+log "Core PKI: Setting up CRLs, OCSP Responders, ECC/RSA keys & PGP..."
 rm -f "$HOME/test-revoke.key" "$HOME/test-revoke.csr" "$HOME/test-revoke.crt"
 openssl req -new -newkey rsa:2048 -nodes \
   -keyout "$HOME/test-revoke.key" -out "$HOME/test-revoke.csr" \
@@ -1700,12 +2275,12 @@ if [[ -n "$CLIENT_PGP_PATH" && -f "$CLIENT_PGP_PATH" ]]; then
         ok "Signed client PGP key: $CLIENT_UID"
     fi
 fi
-ok "Bonus 2 (CRLs, RSA/ECC keys, PGP export & portal keyring) complete."
+ok "Core PKI (CRLs, RSA/ECC keys, PGP export & portal keyring) complete."
 
 # ==============================================================================
-# BONUS 3 & PERSISTENT SYSTEMD SERVICES (step-ca, OCSP DV/OV/EV, auto_defense)
+# 1 BONUS (RED TEAM vs BLUE TEAM AUTO-DEFENSE) & PERSISTENT SYSTEMD SERVICES
 # ==============================================================================
-log "Bonus 3 & Persistence: Creating deduplicated auto_defense.sh & persistent services..."
+log "1 Bonus (Red/Blue Auto-Defense) & Persistence: Creating deduplicated auto_defense.sh & persistent services..."
 cat << 'EOF' > "$HOME/auto_defense.sh"
 #!/bin/bash
 LOG_FILE="/var/log/apache2/access.log"
@@ -1829,25 +2404,52 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
+sudo tee /etc/systemd/system/dhrubotara-expiry.service > /dev/null << 'EOF'
+[Unit]
+Description=Dhrubotara PKI Certificate Expiry Warning Scanner
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/check_cert_expiry.sh
+EOF
+
+sudo tee /etc/systemd/system/dhrubotara-expiry.timer > /dev/null << 'EOF'
+[Unit]
+Description=Run Dhrubotara PKI Expiry Scanner Daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 sudo systemctl daemon-reload
-sudo systemctl enable --now step-ca.service cse487-ocsp.service cse487-ocsp-ov.service cse487-ocsp-ev.service cse487-defense.service
+sudo systemctl enable --now step-ca.service cse487-ocsp.service cse487-ocsp-ov.service cse487-ocsp-ev.service cse487-defense.service dhrubotara-expiry.timer
+sudo /usr/local/bin/check_cert_expiry.sh || true
+sudo /usr/local/bin/pki_audit_log.sh "SETUP_COMPLETE" "domain=$DOMAIN server_ip=$SERVER_IP offline_rootca=locked"
 sleep 2
 # Restart Apache2 after OCSP responders are active so OCSP stapling works immediately
 sudo systemctl restart apache2
-ok "All services (apache2, named, ssh, ufw, suricata, step-ca, ocsp 8888-8890, defense) are enabled & running!"
+ok "All services (apache2, named, ssh, ufw, suricata, step-ca, ocsp 8888-8890, defense, expiry-timer) are enabled & running!"
 
 # ==============================================================================
 # FINAL VERIFICATION & LOGIN INSTRUCTIONS
 # ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   ALL PHASES (1-7) & BONUS TASKS (1-3) DEPLOYED SUCCESSFULLY!   ${NC}"
+echo -e "${GREEN}   ALL CORE REQUIREMENTS + 1 BONUS (RED/BLUE AUTO-DEFENSE) DEPLOYED!   ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
 echo ""
-echo -e "${YELLOW}>>> OPEN THE CA WEB PORTAL IN YOUR BROWSER NOW <<<${NC}"
-echo -e "  Domain Portal URL: ${CYAN}https://$DOMAIN/index.php${NC}"
-echo -e "  IP Portal URL:     ${CYAN}https://$SERVER_IP/index.php${NC}"
-echo -e "  Revoked Demo URL:  ${CYAN}https://local-demo.test${NC}"
+echo -e "${YELLOW}>>> OPEN THE DHRUBOTARA PORTALS IN YOUR BROWSER NOW <<<${NC}"
+echo -e "  Lab Landing Page:  ${CYAN}https://$DOMAIN/home.html${NC}"
+echo -e "  CA Admin Portal:   ${CYAN}https://$DOMAIN/index.php${NC}"
+echo -e "  Patient Portal:    ${CYAN}https://portal.$DOMAIN/${NC}"
+echo -e "  Doctor Verifier:   ${CYAN}https://doctor.$DOMAIN/${NC}"
+echo -e "  Branch Upload mTLS:${CYAN}https://upload.$DOMAIN/${NC} (requires clientAuth cert)"
+echo -e "  Revoke-Demo Site:  ${CYAN}https://revoke-demo.$DOMAIN/${NC} (revoking removes HTTPS)"
+echo -e "  Pre-Revoked Demo:  ${CYAN}https://local-demo.test${NC}"
 echo -e "  Admin Username:    ${GREEN}$PORTAL_ADMIN_USER${NC}"
 echo -e "  Admin Password:    ${GREEN}$PORTAL_ADMIN_PASS${NC}"
 echo ""

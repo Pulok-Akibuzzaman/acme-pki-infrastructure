@@ -42,8 +42,8 @@ while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 # INTERACTIVE CONFIGURATION PROMPTS
 # ==============================================================================
 echo ""
-read -rp "1. Enter Server primary domain name [default: cse487.com]: " INPUT_DOMAIN
-export DOMAIN="${INPUT_DOMAIN:-cse487.com}"
+read -rp "1. Enter Server primary domain name [default: dhrubotara.test]: " INPUT_DOMAIN
+export DOMAIN="${INPUT_DOMAIN:-dhrubotara.test}"
 
 read -rp "2. Enter Server VM Host-Only IP [default: 192.168.56.3]: " INPUT_SERVER_IP
 export SERVER_IP="${INPUT_SERVER_IP:-192.168.56.3}"
@@ -66,8 +66,8 @@ fi
 
 echo ""
 echo "5. Client PGP Key Details (for Mutual Certification):"
-read -rp "   Client PGP Real Name [default: CSE487 Client]: " PGP_NAME
-PGP_NAME="${PGP_NAME:-CSE487 Client}"
+read -rp "   Client PGP Real Name [default: Dhrubotara Branch Client]: " PGP_NAME
+PGP_NAME="${PGP_NAME:-Dhrubotara Branch Client}"
 read -rp "   Client PGP Email Address [default: client@$DOMAIN]: " PGP_EMAIL
 PGP_EMAIL="${PGP_EMAIL:-client@$DOMAIN}"
 
@@ -351,9 +351,9 @@ ab -n 50 -c 5 "http://${SERVER_IP}/RootCA.pem" | grep -E "Complete requests|Requ
 ok "Phase 4 complete."
 
 # ==============================================================================
-# BONUS 1: Install step-cli, Trust ACMERootCA & Request 5-Min Short-Lived Cert
+# CORE ACME: Install step-cli, Trust ACMERootCA & Request 5-Min Short-Lived Cert
 # ==============================================================================
-log "Bonus 1: Installing step-cli & testing 5-minute ACME HTTP-01 certificate..."
+log "Core ACME: Installing step-cli & testing 5-minute ACME HTTP-01 certificate..."
 if ! command -v step &>/dev/null; then
     rm -f /tmp/step-cli_amd64.deb
     CLI_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smallstep/cli/releases/latest | awk -F'/' '{print $NF}')
@@ -388,12 +388,12 @@ if [[ "$RUN_DEMOS" =~ ^[Yy]$ ]]; then
     echo "  -> Short-lived ACME Certificate Validity Window (5 minutes):"
     openssl x509 -in "$HOME/client-certs/acme-${DOMAIN}.crt" -noout -dates
 fi
-ok "Bonus 1 complete."
+ok "Core ACME complete."
 
 # ==============================================================================
-# BONUS 2 & 3: OCSP Responder Check, ECC vs RSA Keys & PGP Mutual Certification
+# CORE PKI: OCSP Responder Check, ECC vs RSA Keys & PGP Mutual Certification
 # ==============================================================================
-log "Bonus 2 & 3: Generating ECC/RSA keys, testing OCSP (leaf & revoked), and PGP..."
+log "Core PKI: Generating ECC/RSA keys, testing OCSP (leaf & revoked), and PGP..."
 openssl genrsa -out "$HOME/client-certs/rsa-${DOMAIN}.key" 2048
 openssl ecparam -name prime256v1 -genkey -noout -out "$HOME/client-certs/ecc-${DOMAIN}.key"
 
@@ -445,7 +445,32 @@ if curl -fsSL "http://${SERVER_IP}/server-pgp.asc" -o "$HOME/client-certs/server
         ok "Imported and signed Server PGP key: $SERVER_PGP_UID"
     fi
 fi
-ok "Bonus 2 & 3 complete (client-pgp.asc saved in $HOME/client-certs/client-pgp.asc)."
+ok "Core PKI complete (client-pgp.asc saved in $HOME/client-certs/client-pgp.asc)."
+
+# ==============================================================================
+# PREPARE mTLS BRANCH CLIENT TEST CERTS (R6)
+# ==============================================================================
+log "Preparing mTLS test certificates in $HOME/client-certs/mtls..."
+mkdir -p "$HOME/client-certs/mtls"
+chmod 700 "$HOME/client-certs/mtls"
+
+# Rogue untrusted CA + client cert (for untrusted-CA rejection test)
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
+  -keyout "$HOME/client-certs/mtls/rogue-ca.key" \
+  -out "$HOME/client-certs/mtls/rogue-ca.crt" \
+  -subj "/CN=Rogue Untrusted CA" 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$HOME/client-certs/mtls/rogue-client.key" \
+  -out "$HOME/client-certs/mtls/rogue-client.csr" \
+  -subj "/CN=rogue-branch.$DOMAIN" 2>/dev/null
+openssl x509 -req -in "$HOME/client-certs/mtls/rogue-client.csr" \
+  -CA "$HOME/client-certs/mtls/rogue-ca.crt" -CAkey "$HOME/client-certs/mtls/rogue-ca.key" \
+  -CAcreateserial -out "$HOME/client-certs/mtls/rogue-client.crt" -days 30 2>/dev/null
+
+if [[ "$SETUP_SSH" =~ ^[Yy]$ ]]; then
+    scp -o BatchMode=yes -o ConnectTimeout=5 "${SERVER_USER}@${SERVER_IP}:~/pki/mtls-samples/*" "$HOME/client-certs/mtls/" 2>/dev/null || true
+    scp -o BatchMode=yes -o ConnectTimeout=5 "${SERVER_USER}@${SERVER_IP}:~/pki/wildcard-${DOMAIN}.*" "$HOME/client-certs/mtls/" 2>/dev/null || true
+fi
 
 # ==============================================================================
 # CREATE VIVA QUICK-DEMO HELPER SCRIPT (~/client-certs/viva_demo.sh)
@@ -457,23 +482,29 @@ export DOMAIN="$DOMAIN"
 export SERVER_IP="$SERVER_IP"
 export CLIENT_IP="$CLIENT_IP"
 
-echo "=== CSE487 Client Viva Quick-Demo Menu ==="
-echo "1) Verify DNS + TLS 1.2 / TLS 1.3 & OCSP Stapling"
+echo "=== Dhrubotara PKI Client Viva Quick-Demo Menu ==="
+echo "1) Verify DNS + TLS 1.2/1.3, HSTS & Downgrade Refusal (TLS 1.0/1.1/RC4)"
 echo "2) Request New 5-Minute ACME Certificate (HTTP-01)"
-echo "3) Refresh CRL & Query Live OCSP Responder (Port 8888)"
-echo "4) Launch Browser with SSLKEYLOGFILE (Wireshark HTTPS Decryption)"
-echo "5) Decode RSA vs ECC Key Parameters"
-echo "6) Run Simulated Automated Fuzzing Burst (WARNING: triggers Server UFW IP Ban!)"
-echo "7) Swap Viva Domain Live (updates split-DNS to any examiner domain)"
-echo "8) Open Revoked Demo Site (https://local-demo.test) in Browser"
-read -rp "Choose option [1-8]: " OPT
+echo "3) Test Branch mTLS Upload (upload.\$DOMAIN — Valid + 5 Attack Rejections)"
+echo "4) Refresh CRL & Query Live OCSP Responder (Port 8888)"
+echo "5) Verify Signed PDF Lab Reports (Genuine / Tampered / Revoked)"
+echo "6) Launch Browser with SSLKEYLOGFILE (Wireshark HTTPS Decryption)"
+echo "7) Decode RSA vs ECC Key Parameters"
+echo "8) Run Simulated Automated Fuzzing Burst (WARNING: triggers Server UFW IP Ban!)"
+echo "9) Open Revoked Demo Site (https://local-demo.test) in Browser"
+read -rp "Choose option [1-9]: " OPT
 
 case "\$OPT" in
   1)
-    dig +short "www.\$DOMAIN"
-    openssl s_client -connect "www.\$DOMAIN:443" -servername "www.\$DOMAIN" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
-    openssl s_client -connect "www.\$DOMAIN:443" -servername "www.\$DOMAIN" -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code|OCSP Response Status|Cert Status"
-    curl -I "https://cse.\$DOMAIN"
+    dig +short "portal.\$DOMAIN"
+    echo "--- TLS 1.2 & 1.3 + OCSP Stapling ---"
+    openssl s_client -connect "portal.\$DOMAIN:443" -servername "portal.\$DOMAIN" -tls1_2 < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"
+    openssl s_client -connect "portal.\$DOMAIN:443" -servername "portal.\$DOMAIN" -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code|OCSP Response Status|Cert Status"
+    echo "--- HSTS Header ---"
+    curl -sI "https://portal.\$DOMAIN" | grep -i strict-transport-security
+    echo "--- Downgrade Refusal (TLS 1.0 / TLS 1.1 / Weak Cipher) ---"
+    openssl s_client -connect "portal.\$DOMAIN:443" -tls1 < /dev/null 2>&1 | tail -n 3 || true
+    openssl s_client -connect "portal.\$DOMAIN:443" -tls1_1 < /dev/null 2>&1 | tail -n 3 || true
     ;;
   2)
     rm -f "\$HOME/client-certs/acme-\$DOMAIN.crt" "\$HOME/client-certs/acme-\$DOMAIN.key"
@@ -483,6 +514,25 @@ case "\$OPT" in
     openssl x509 -in "\$HOME/client-certs/acme-\$DOMAIN.crt" -noout -dates
     ;;
   3)
+    MTLS_DIR="\$HOME/client-certs/mtls"
+    echo "--- (a) Missing client cert (expect REFUSED) ---"
+    curl -sk -o /dev/null -w "HTTP %{http_code}\n" "https://upload.\$DOMAIN/" || echo "Connection refused at TLS handshake"
+    echo "--- (b) Untrusted rogue CA cert (expect REFUSED) ---"
+    curl -sk --cert "\$MTLS_DIR/rogue-client.crt" --key "\$MTLS_DIR/rogue-client.key" -o /dev/null -w "HTTP %{http_code}\n" "https://upload.\$DOMAIN/" || echo "Connection refused at TLS handshake"
+    if [[ -f "\$MTLS_DIR/branch1-valid.crt" ]]; then
+      echo "--- (c) Valid branch client cert (expect 200 ACCEPTED) ---"
+      curl -s --cert "\$MTLS_DIR/branch1-valid.crt" --key "\$MTLS_DIR/branch1-valid.key" -X POST -d "sample_id=DEMO-01&payload=synthetic" "https://upload.\$DOMAIN/"
+      echo "--- (d) Revoked branch client cert (expect REFUSED) ---"
+      curl -sk --cert "\$MTLS_DIR/branch-revoked.crt" --key "\$MTLS_DIR/branch-revoked.key" -o /dev/null -w "HTTP %{http_code}\n" "https://upload.\$DOMAIN/" || echo "Connection refused"
+      echo "--- (e) Expired branch client cert (expect REFUSED) ---"
+      curl -sk --cert "\$MTLS_DIR/branch-expired.crt" --key "\$MTLS_DIR/branch-expired.key" -o /dev/null -w "HTTP %{http_code}\n" "https://upload.\$DOMAIN/" || echo "Connection refused"
+      echo "--- (f) Wrong-type serverAuth cert used as client (expect 403 REFUSED) ---"
+      curl -sk --cert "\$MTLS_DIR/wildcard-\$DOMAIN.crt" --key "\$MTLS_DIR/wildcard-\$DOMAIN.key" -w "\nHTTP %{http_code}\n" "https://upload.\$DOMAIN/"
+    else
+      echo "Note: Run with passwordless SSH or copy ~/pki/mtls-samples from Server to test valid/revoked/expired/wrong-type certs."
+    fi
+    ;;
+  4)
     curl -fsSL "http://\$SERVER_IP/crl/dvsubca.crl" -o "\$HOME/client-certs/revoked_list.crl"
     openssl crl -in "\$HOME/client-certs/revoked_list.crl" -inform DER -noout -text | head -n 20
     openssl s_client -connect "\$SERVER_IP:443" -servername "www.\$DOMAIN" < /dev/null 2>/dev/null | openssl x509 -out "\$HOME/client-certs/server-leaf.crt"
@@ -494,35 +544,42 @@ case "\$OPT" in
     openssl ocsp -CAfile "\$HOME/client-certs/RootCA.pem" -issuer "\$HOME/client-certs/dvsubca.crt" \
       -url "http://\$SERVER_IP:8888" -cert "\$HOME/client-certs/local-demo-leaf.crt"
     ;;
-  4)
+  5)
+    TMPD=\$(mktemp -d)
+    curl -fsSL "https://portal.\$DOMAIN/reports/report-1001.pdf" -o "\$TMPD/r1.pdf"
+    curl -fsSL "https://portal.\$DOMAIN/reports/report-1001.pdf.p7s" -o "\$TMPD/r1.p7s"
+    curl -fsSL "https://portal.\$DOMAIN/reports/report-1001-tampered.pdf" -o "\$TMPD/r1_bad.pdf"
+    curl -fsSL "https://portal.\$DOMAIN/reports/report-1002-revoked.pdf" -o "\$TMPD/r2.pdf"
+    curl -fsSL "https://portal.\$DOMAIN/reports/report-1002-revoked.pdf.p7s" -o "\$TMPD/r2.p7s"
+    cat "\$HOME/client-certs/dvsubca.crt" "\$HOME/client-certs/ovsubca.crt" "\$HOME/client-certs/RootCA.pem" > "\$TMPD/chain.pem"
+    echo "--- (a) Genuine report ---"
+    openssl cms -verify -binary -in "\$TMPD/r1.p7s" -inform DER -content "\$TMPD/r1.pdf" -CAfile "\$TMPD/chain.pem" -out /dev/null
+    echo "--- (b) Tampered report (expect Failure) ---"
+    openssl cms -verify -binary -in "\$TMPD/r1.p7s" -inform DER -content "\$TMPD/r1_bad.pdf" -CAfile "\$TMPD/chain.pem" -out /dev/null || echo "Tampered PDF rejected as expected!"
+    echo "--- (c) Revoked-signer report (CRL check via Doctor Portal) ---"
+    curl -s -X POST -d "sample_case=revoked" "https://doctor.\$DOMAIN/" | grep -oE "FLAGGED[^<]*" || true
+    rm -rf "\$TMPD"
+    ;;
+  6)
     export SSLKEYLOGFILE="\$HOME/client-certs/sslkeys.log"
     echo "SSLKEYLOGFILE=\$SSLKEYLOGFILE"
     BROWSER=\$(command -v firefox-esr || command -v firefox || command -v librewolf)
-    "\$BROWSER" "https://www.\$DOMAIN/instructions.pdf" &
+    "\$BROWSER" "https://portal.\$DOMAIN/" &
     ;;
-  5)
+  7)
     echo "--- ECC P-256 Parameters ---"
     openssl ec -in "\$HOME/client-certs/ecc-\$DOMAIN.key" -text -noout
     echo "--- RSA 2048 Public Key ---"
     openssl rsa -in "\$HOME/client-certs/rsa-\$DOMAIN.key" -pubout | openssl rsa -pubin -text -noout
     ;;
-  6)
+  8)
     echo "Sending 25 rapid 404 probes to \$SERVER_IP (check Server UFW status after)..."
     for i in \$(seq 1 25); do
       curl -s -o /dev/null -w "%{http_code} " "http://\$SERVER_IP/probe-\$i"
     done
     echo ""
     ;;
-  7)
-    read -rp "Enter new examiner domain name: " NEW_DOM
-    if [[ -n "\$NEW_DOM" ]]; then
-      sudo sed -i "/# primary-domain/{n;s|server=/[^/]*/|server=/\$NEW_DOM/|}" /etc/dnsmasq.d/cse487-split-dns.conf
-      sudo systemctl restart dnsmasq
-      echo "Updated split-DNS to forward *.\$NEW_DOM -> \$SERVER_IP"
-      dig +short "www.\$NEW_DOM"
-    fi
-    ;;
-  8)
+  9)
     curl -fsSL "http://\$SERVER_IP/crl/dvsubca.crl" -o "\$HOME/client-certs/revoked_list.crl"
     BROWSER=\$(command -v firefox-esr || command -v firefox || command -v librewolf)
     "\$BROWSER" "https://local-demo.test" &
@@ -539,7 +596,7 @@ chmod +x "$HOME/client-certs/viva_demo.sh"
 # ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   CLIENT VM SETUP v5 COMPLETED (FULL SPEC COMPLIANCE + SPLITDNS) ${NC}"
+echo -e "${GREEN}   CLIENT VM SETUP v6 COMPLETED (FULL SPEC COMPLIANCE + SPLITDNS) ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
 echo "  - NAT Interface (${NAT_DEV:-auto}):   Internet + ISP/NAT DNS preserved"
 echo "  - Host-Only Interface (${HO_DEV:-eth1}): ${CLIENT_IP}/24 (never-default=yes)"
@@ -547,6 +604,10 @@ echo "  - Split-DNS (dnsmasq):          *.${DOMAIN} -> ${SERVER_IP} | Internet -
 echo "  - Trusted Root CAs + policies.json + user.js CRL installed for Firefox/LibreWolf & Chrome"
 echo "  - Live Viva Demo Helper Menu:   $HOME/client-certs/viva_demo.sh"
 echo ""
-echo "  Open in Browser: https://$DOMAIN/index.php"
-echo "  Revoked Demo:    https://local-demo.test"
+echo "  Open in Browser:"
+echo "    - Lab Home:       https://$DOMAIN/home.html"
+echo "    - CA Portal:      https://$DOMAIN/index.php"
+echo "    - Patient Portal: https://portal.$DOMAIN/"
+echo "    - Doctor Portal:  https://doctor.$DOMAIN/"
+echo "    - Revoked Demo:   https://local-demo.test"
 echo ""
