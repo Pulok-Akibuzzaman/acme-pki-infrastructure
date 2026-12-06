@@ -276,9 +276,9 @@
             },
             {
               mode: 'manual',
-              label: `Configure step-ca ACME Lifetime (${c.acmeMinutes} minutes) & Restart`,
-              note: 'Core ACME service on port 9000',
-              cmd: `python3 -c 'import json,os;p=os.path.expanduser("~/.step/config/ca.json");d=json.load(open(p));[pr.__setitem__("claims",{"minTLSCertDuration":"1m","maxTLSCertDuration":"${c.acmeMinutes}m","defaultTLSCertDuration":"${c.acmeMinutes}m"}) for pr in d["authority"]["provisioners"] if pr.get("type")=="ACME"];json.dump(d,open(p,"w"),indent=2)'\nsudo systemctl restart step-ca`
+              label: `Initialize & Configure step-ca ACME (${c.acmeMinutes} minutes) & Restart`,
+              note: 'Initializes ~/.step if missing, adds ACME provisioner, sets lifetime, and restarts step-ca',
+              cmd: `mkdir -p ~/.step && echo "${c.stepPass}" > ~/.step/password.txt && chmod 600 ~/.step/password.txt\nif [ ! -f ~/.step/config/ca.json ]; then\n  step ca init --name="CyberSec ACME CA" --dns="${c.serverIp},127.0.0.1,${c.domain},acme.${c.domain},www.${c.domain}" --address=":9000" --provisioner="admin@acme.${c.domain}" --password-file=~/.step/password.txt\n  step ca provisioner add acme --type ACME\nfi\npython3 -c 'import json,os;p=os.path.expanduser("~/.step/config/ca.json");d=json.load(open(p));[pr.__setitem__("claims",{"minTLSCertDuration":"1m","maxTLSCertDuration":"${c.acmeMinutes}m","defaultTLSCertDuration":"${c.acmeMinutes}m"}) for pr in d["authority"]["provisioners"] if pr.get("type")=="ACME"];json.dump(d,open(p,"w"),indent=2)'\nsudo systemctl restart step-ca 2>/dev/null || (nohup step-ca ~/.step/config/ca.json --password-file ~/.step/password.txt >/dev/null 2>&1 &)`
             },
             {
               mode: 'ops',
