@@ -281,6 +281,18 @@
               cmd: `mkdir -p "$HOME/.step" && echo "${c.stepPass}" > "$HOME/.step/password.txt" && chmod 600 "$HOME/.step/password.txt"\nif [ ! -f "$HOME/.step/config/ca.json" ]; then\n  step ca init --name="CyberSec ACME CA" --dns="${c.serverIp},127.0.0.1,${c.domain},acme.${c.domain},www.${c.domain}" --address=":9000" --provisioner="admin@acme.${c.domain}" --password-file="$HOME/.step/password.txt"\n  step ca provisioner add acme --type ACME\nfi\npython3 -c 'import json,os;p=os.path.expanduser("~/.step/config/ca.json");d=json.load(open(p));[pr.__setitem__("claims",{"minTLSCertDuration":"1m","maxTLSCertDuration":"${c.acmeMinutes}m","defaultTLSCertDuration":"${c.acmeMinutes}m"}) for pr in d["authority"]["provisioners"] if pr.get("type")=="ACME"];json.dump(d,open(p,"w"),indent=2)'\nsudo systemctl restart step-ca 2>/dev/null || (nohup step-ca "$HOME/.step/config/ca.json" --password-file "$HOME/.step/password.txt" >/dev/null 2>&1 &)`
             },
             {
+              mode: 'manual',
+              label: 'Deploy CA Admin Panel (index.php), Doctor PDF Verifier & mTLS Upload Portal',
+              note: 'Runs the full automated portal & helper installer from GitHub (main)',
+              cmd: `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+            },
+            {
+              mode: 'manual',
+              label: 'Start Live OpenSSL OCSP Responders (Ports 8888 DV, 8889 OV, 8890 EV)',
+              note: 'Runs persistent systemd OCSP responders for all 3 Sub-CAs',
+              cmd: `OPENSSL_BIN=$(command -v openssl)\nfor PAIR in "cse487-ocsp:dv:8888" "cse487-ocsp-ov:ov:8889" "cse487-ocsp-ev:ev:8890"; do\n  SVC="\${PAIR%%:*}"; REST="\${PAIR#*:}"; TIER="\${REST%%:*}"; PORT="\${REST#*:}"\n  sudo tee "/etc/systemd/system/\${SVC}.service" > /dev/null << EOF\n[Unit]\nDescription=OpenSSL OCSP Responder (\${TIER^^} :\${PORT})\nAfter=network.target\n[Service]\nType=simple\nUser=$USER\nExecStart=\$OPENSSL_BIN ocsp -index $HOME/pki/\${TIER}subca/index.txt -port \${PORT} -rsigner $HOME/pki/\${TIER}subca/certs/\${TIER}subca.crt -rkey $HOME/pki/\${TIER}subca/private/\${TIER}subca-nopass.key -CA $HOME/pki/\${TIER}subca/certs/\${TIER}subca.crt -ndays 1 -text\nRestart=always\nRestartSec=3\n[Install]\nWantedBy=multi-user.target\nEOF\ndone\nsudo systemctl daemon-reload && sudo systemctl enable --now cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev`
+            },
+            {
               mode: 'ops',
               label: 'Verify All Dummy Websites & Their OpenSSL Certificates Locally on Server',
               note: 'Confirms every dummy vhost serves its HTTPS certificate cleanly',
@@ -297,6 +309,12 @@
               label: 'Configure UFW Firewall Rules & Start Suricata IDS',
               note: 'Allows only 22, 53, 80, 443, 8888-8890, 9000',
               cmd: `sudo ufw default deny incoming && sudo ufw default allow outgoing\nfor p in 22/tcp 53 80/tcp 443/tcp 8888/tcp 8889/tcp 8890/tcp 9000/tcp; do sudo ufw allow "$p"; done\nsudo ufw limit 22/tcp && sudo ufw logging medium && sudo ufw --force enable\nsudo suricata-update || true && sudo systemctl enable --now suricata`
+            },
+            {
+              mode: 'manual',
+              label: `Create & Start 1 Bonus Red/Blue Auto-Defense Service (Bans > ${c.banThreshold} Probes)`,
+              note: 'Polls Apache access.log every 2s and inserts UFW deny rules',
+              cmd: `cat << 'EOF' > ~/auto_defense.sh\n#!/bin/bash\nLOG="/var/log/apache2/access.log"; STATE="/var/run/cse487_defense.offset"; [ -f "$LOG" ] || exit 0\nLAST=$(cat "$STATE" 2>/dev/null || echo 0); TOT=$(wc -l < "$LOG" 2>/dev/null || echo 0)\n[ "$TOT" -lt "$LAST" ] && LAST=0; [ "$TOT" -eq "$LAST" ] && exit 0\nfor IP in $(sed -n "$((LAST+1)),\${TOT}p" "$LOG" | awk '($9==404||$9==403)&&$7!="/favicon.ico"{print $1}' | sort | uniq -c | awk '$1 > ${c.banThreshold} {print $2}'); do\n  [ "$IP" = "127.0.0.1" ] || [ "$IP" = "::1" ] && continue\n  sudo ufw status | grep -qF "$IP" || sudo ufw insert 1 deny from "$IP"\ndone\necho "$TOT" > "$STATE"\nEOF\nchmod +x ~/auto_defense.sh\nsudo tee /etc/systemd/system/cse487-defense.service > /dev/null << EOF\n[Unit]\nDescription=CSE487 Automated Defense Agent\nAfter=network.target apache2.service ufw.service\n[Service]\nType=simple\nUser=root\nExecStart=/bin/bash -c 'while true; do $HOME/auto_defense.sh; sleep 2; done'\nRestart=always\n[Install]\nWantedBy=multi-user.target\nEOF\nsudo systemctl daemon-reload && sudo systemctl enable --now cse487-defense`
             },
             {
               mode: 'ops',
