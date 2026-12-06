@@ -234,6 +234,12 @@
             },
             {
               mode: 'manual',
+              label: `Issue Wildcard SSL Certificate (*.${c.domain}) & Install Into /etc/ssl/`,
+              note: 'Secures apex, portal, doctor, upload dummy websites',
+              cmd: `cat << 'EOF' > ~/pki/wildcard.ext\nbasicConstraints = CA:FALSE\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid,issuer\nkeyUsage = critical, digitalSignature, keyEncipherment\nextendedKeyUsage = serverAuth\ntlsfeature = status_request\nauthorityInfoAccess = OCSP;URI:http://${c.serverIp}:8888\nsubjectAltName = DNS:${c.domain}, DNS:*.${c.domain}, IP:${c.serverIp}\nEOF\nopenssl req -new -newkey rsa:2048 -nodes -keyout ~/pki/wildcard-${c.domain}.key -out ~/pki/wildcard-${c.domain}.csr -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics/CN=*.${c.domain}"\nopenssl ca -batch -config ~/pki/dvsubca/openssl.cnf -in ~/pki/wildcard-${c.domain}.csr -out ~/pki/wildcard-${c.domain}.crt -extfile ~/pki/wildcard.ext\ncat ~/pki/wildcard-${c.domain}.crt ~/pki/dvsubca/certs/dvsubca.crt ~/pki/rootca/certs/rootca.crt > ~/pki/wildcard-${c.domain}-chain.pem\nsudo cp ~/pki/wildcard-${c.domain}-chain.pem /etc/ssl/certs/ && sudo chmod 644 /etc/ssl/certs/wildcard-${c.domain}-chain.pem\nsudo cp ~/pki/wildcard-${c.domain}.key /etc/ssl/private/ && sudo chmod 600 /etc/ssl/private/wildcard-${c.domain}.key`
+            },
+            {
+              mode: 'manual',
               label: 'Grant Apache (www-data) Portal Permission to Sign/Revoke CSRs',
               note: 'Prevents OpenSSL Permission Denied on /home/' + c.serverUser,
               cmd: `chmod o+x "/home/${c.serverUser}" "/home/${c.serverUser}/pki"\nsudo chgrp -R www-data ~/pki/{dvsubca,ovsubca,evsubca}\nsudo chmod -R g+rwX ~/pki/{dvsubca,ovsubca,evsubca}`
@@ -252,9 +258,21 @@
             },
             {
               mode: 'manual',
+              label: `Create Dummy Portal Pages (/var/www/html/home.html & /var/www/portal/index.html) + SSL VHost`,
+              note: `Wait-free setup for https://${c.domain}/home.html & https://portal.${c.domain}/ with OpenSSL wildcard cert`,
+              cmd: `sudo mkdir -p /var/www/html /var/www/portal\necho "<h1>Dhrubotara Diagnostics (${c.domain})</h1><a href='https://portal.${c.domain}/'>Patient Portal</a> | <a href='https://${c.domain}/index.php'>CA Portal</a>" | sudo tee /var/www/html/home.html > /dev/null\necho "<h1>Patient Portal — portal.${c.domain} (HTTPS Verified)</h1>" | sudo tee /var/www/portal/index.html > /dev/null\nsudo tee /etc/apache2/sites-available/portal.${c.domain}-ssl.conf > /dev/null << 'EOF'\n<VirtualHost *:443>\n    ServerName portal.${c.domain}\n    DocumentRoot /var/www/portal\n    SSLEngine on\n    SSLCertificateFile /etc/ssl/certs/wildcard-${c.domain}-chain.pem\n    SSLCertificateKeyFile /etc/ssl/private/wildcard-${c.domain}.key\n    SSLUseStapling on\n</VirtualHost>\nEOF\nsudo a2ensite portal.${c.domain}-ssl.conf && sudo apache2ctl configtest && sudo systemctl reload apache2`
+            },
+            {
+              mode: 'manual',
               label: `Configure step-ca ACME Lifetime (${c.acmeMinutes} minutes) & Restart`,
               note: 'Core ACME service on port 9000',
               cmd: `python3 -c 'import json,os;p=os.path.expanduser("~/.step/config/ca.json");d=json.load(open(p));[pr.__setitem__("claims",{"minTLSCertDuration":"1m","maxTLSCertDuration":"${c.acmeMinutes}m","defaultTLSCertDuration":"${c.acmeMinutes}m"}) for pr in d["authority"]["provisioners"] if pr.get("type")=="ACME"];json.dump(d,open(p,"w"),indent=2)'\nsudo systemctl restart step-ca`
+            },
+            {
+              mode: 'ops',
+              label: 'Verify All Dummy Websites & Their OpenSSL Certificates Locally on Server',
+              note: 'Confirms every dummy vhost serves its HTTPS certificate cleanly',
+              cmd: `for SITE in "${c.domain}" "portal.${c.domain}" "doctor.${c.domain}" "upload.${c.domain}" "revoke-demo.${c.domain}" "local-demo.test"; do\n  echo "=== $SITE ==="\n  openssl s_client -connect 127.0.0.1:443 -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates\ndone`
             }
           ]
         },
