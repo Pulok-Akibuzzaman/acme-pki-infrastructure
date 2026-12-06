@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verification &amp; Viva Tests — Dhrubotara PKI</title>
-  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
   <header class="topbar">
@@ -13,11 +13,11 @@
         Dhrubotara PKI Command Hub <span class="brand-tag">Verify &amp; Viva</span>
       </div>
       <nav class="nav">
-        <a href="/">Overview</a>
-        <a href="/server">Server VM</a>
-        <a href="/client">Client VM</a>
-        <a href="/custom-domain">Custom Domain</a>
-        <a href="/verify" class="active">Verify &amp; Viva</a>
+        <a href="index.html">Overview</a>
+        <a href="server.html">Server VM</a>
+        <a href="client.html">Client VM</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html" class="active">Verify &amp; Viva</a>
       </nav>
     </div>
   </header>
@@ -76,7 +76,7 @@
     <div id="cmd-output"></div>
   </main>
 
-  <script src="/assets/app.js"></script>
+  <script src="assets/app.js"></script>
   <script>
     const form = document.getElementById('verify-form');
     const outEl = document.getElementById('cmd-output');
@@ -226,11 +226,11 @@
     });
 
     document.getElementById('btn-copy-all').addEventListener('click', (e) => {
-      const visible = lastGroups.flatMap((g) =>
+      const visible = lastGroups.reduce((acc, g) => acc.concat(
         g.items
           .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
           .map((it) => `# ${it.label}\n${it.cmd}`)
-      );
+      ), []);
       PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
     });
 

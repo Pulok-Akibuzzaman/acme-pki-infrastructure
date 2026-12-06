@@ -132,8 +132,8 @@
 
   function populateDistroSelect(selectEl) {
     if (!selectEl) return;
-    selectEl.innerHTML = Object.entries(DISTROS)
-      .map(([id, d]) => `<option value="${escHtml(id)}">${escHtml(d.label)}</option>`)
+    selectEl.innerHTML = Object.keys(DISTROS)
+      .map((id) => `<option value="${escHtml(id)}">${escHtml(DISTROS[id].label)}</option>`)
       .join('');
   }
 

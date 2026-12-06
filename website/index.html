@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dhrubotara PKI — Command Generator (1 Server + 1 Client)</title>
-  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
   <header class="topbar">
@@ -13,11 +13,11 @@
         Dhrubotara PKI Command Hub <span class="brand-tag">CSE487 Track 2</span>
       </div>
       <nav class="nav">
-        <a href="/" class="active">Overview</a>
-        <a href="/server">Server VM</a>
-        <a href="/client">Client VM</a>
-        <a href="/custom-domain">Custom Domain</a>
-        <a href="/verify">Verify &amp; Viva</a>
+        <a href="index.html" class="active">Overview</a>
+        <a href="server.html">Server VM</a>
+        <a href="client.html">Client VM</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html">Verify &amp; Viva</a>
       </nav>
     </div>
   </header>
@@ -40,7 +40,7 @@
     </div>
 
     <section class="sys-grid">
-      <a class="sys-card" href="/server">
+      <a class="sys-card" href="server.html">
         <div>
           <h2>1. Server VM <span class="badge">192.168.56.3</span></h2>
           <p>BIND9 DNS, Offline RootCA + DV/OV/EV Sub-CAs (OpenSSL), strict TLS 1.2/1.3 + HSTS, Dhrubotara dummy portals, mTLS upload, PDF CMS signing, revoke-removes-HTTPS, ACME, OCSP, &amp; Red/Blue Team Auto-Defense bonus.</p>
@@ -48,7 +48,7 @@
         <div class="btn-row"><span class="btn">Configure Server &rarr;</span></div>
       </a>
 
-      <a class="sys-card" href="/client">
+      <a class="sys-card" href="client.html">
         <div>
           <h2>2. Client VM <span class="badge">192.168.56.4</span></h2>
           <p>Pure-Client daemon cleanup, NAT + Host-Only isolation, <code>dnsmasq</code> split-DNS, OS + Firefox/LibreWolf <code>policies.json</code> + Chrome NSS trust, CRL/OCSP, ACME 5-min cert, mTLS client certs, &amp; Wireshark decryption.</p>
@@ -56,7 +56,7 @@
         <div class="btn-row"><span class="btn">Configure Client &rarr;</span></div>
       </a>
 
-      <a class="sys-card" href="/custom-domain">
+      <a class="sys-card" href="custom-domain.html">
         <div>
           <h2>3. Custom Domain &amp; Site <span class="badge amber">Viva / Exam</span></h2>
           <p>Issue an OpenSSL cert for any faculty-given <code>.test</code> domain, generate its custom <code>index.html</code>, add BIND9 zone + Apache HTTPS vhost, update Client split-DNS, or revoke &amp; remove HTTPS.</p>
@@ -64,7 +64,7 @@
         <div class="btn-row"><span class="btn">Custom Domain Builder &rarr;</span></div>
       </a>
 
-      <a class="sys-card" href="/verify">
+      <a class="sys-card" href="verify.html">
         <div>
           <h2>4. Verification &amp; Viva <span class="badge green">10 Tests</span></h2>
           <p>Automated 10-step E2E audit script + copy-ready verification commands for TLS downgrade refusal, mTLS 5-attack checks, genuine/tampered/revoked PDF reports, expiry alerts, &amp; UFW auto-ban.</p>
@@ -119,8 +119,8 @@
             <button type="button" id="home-reset" class="btn-ghost">Reset Defaults</button>
           </div>
           <div class="btn-row">
-            <a class="btn btn-green" href="/server">Go to Server VM &rarr;</a>
-            <a class="btn btn-ghost" href="/client">Go to Client VM &rarr;</a>
+            <a class="btn btn-green" href="server.html">Go to Server VM &rarr;</a>
+            <a class="btn btn-ghost" href="client.html">Go to Client VM &rarr;</a>
           </div>
         </div>
       </form>
@@ -149,7 +149,7 @@
     </footer>
   </main>
 
-  <script src="/assets/app.js"></script>
+  <script src="assets/app.js"></script>
   <script>
     const form = document.getElementById('home-form');
     const statusEl = document.getElementById('req-status');
