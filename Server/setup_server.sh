@@ -579,6 +579,15 @@ sudo chown www-data:www-data /var/www/upload/received /var/log/dhrubotara-upload
 sudo chmod 755 /var/log/pki-audit
 sudo chmod 644 /var/log/pki-audit/*.log
 
+# Self-signed invalid fallback cert used when a domain's cert is revoked (removes trusted HTTPS lock)
+if [[ ! -f /etc/ssl/certs/revoked-snakeoil.pem ]]; then
+    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+      -keyout /etc/ssl/private/revoked-snakeoil.key \
+      -out /etc/ssl/certs/revoked-snakeoil.pem \
+      -subj "/CN=revoked.invalid" 2>/dev/null || true
+    sudo chmod 600 /etc/ssl/private/revoked-snakeoil.key 2>/dev/null || true
+fi
+
 # Global OCSP Stapling + Strict TLS 1.2/1.3 Strong Ciphers + HSTS (R5)
 sudo tee /etc/apache2/conf-available/ocsp-stapling.conf > /dev/null << 'EOF'
 SSLStaplingCache "shmcb:${APACHE_RUN_DIR}/ssl_stapling(32768)"
@@ -986,20 +995,22 @@ REMOVED_VHOSTS=""
 for SITE in /etc/apache2/sites-enabled/*-ssl.conf; do
     [[ -f "\$SITE" ]] || continue
     BASE=\$(basename "\$SITE" -ssl.conf)
-    if [[ -n "\$CN" && ("\$BASE" == "\$CN" || grep -q "ServerName \$CN" "\$SITE") ]]; then
+    if [[ -n "\$CN" ]] && { [[ "\$BASE" == "\$CN" ]] || grep -qE "ServerName[[:space:]]+\${CN//./\\\\.}\\b" "\$SITE"; }; then
         a2dissite "\$(basename "\$SITE")" >/dev/null 2>&1 || true
-        cat > "/etc/apache2/sites-available/revoked-\$CN-block.conf" << BEOF
+        SAFE_CN=\$(echo "\$CN" | tr -cd 'a-zA-Z0-9._-')
+        cat > "/etc/apache2/sites-available/revoked-\${SAFE_CN}-block.conf" << BEOF
 <VirtualHost *:443>
     ServerName \$CN
     SSLEngine on
-    SSLCertificateFile \$CERT_FILE
-    SSLCertificateKeyFile /etc/ssl/private/\$CN.key
+    SSLCertificateFile /etc/ssl/certs/revoked-snakeoil.pem
+    SSLCertificateKeyFile /etc/ssl/private/revoked-snakeoil.key
+    SSLUseStapling off
     <Location />
         Require all denied
     </Location>
 </VirtualHost>
 BEOF
-        a2ensite "revoked-\$CN-block.conf" >/dev/null 2>&1 || true
+        a2ensite "revoked-\${SAFE_CN}-block.conf" >/dev/null 2>&1 || true
         REMOVED_VHOSTS="\$REMOVED_VHOSTS \$(basename "\$SITE")"
     fi
 done
