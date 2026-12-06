@@ -55,10 +55,14 @@ acme-pki-infrastructure/
 │   └── End-to-End System Verification Guide.pdf
 └── Guides/
     └── Custom Domain Certificate & Website Viva Guide.pdf
+└── Report/
+    ├── CSE487_Track2_Dhrubotara_PKI_Report.pdf
+    └── CSE487_Track2_Dhrubotara_PKI_Report.docx
 ```
 
 | File | What It Does |
 | --- | --- |
+| [`Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf) & [`.docx`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.docx) | Complete 16-section CSE487 Track 2 final project report with architecture/attack-tree diagrams, Certificate Policy, 2025–2026 Bangladeshi legal & ACM ethical analysis, Appendices A1–A9, sanitized configs, and Form B (also editable in `.docx` to insert group IDs and live screenshots). |
 | [`vercel.json`](./vercel.json) & [`website/`](./website) | Static Vercel web application providing a multi-page interactive command generator (`Overview`, `Server VM`, `Client VM`, `Custom Domain`, `Verify & Viva`) with system requirements fields, dynamic form-driven command output, and one-click copy buttons for every command. |
 | [`Server/setup_server.sh`](./Server/setup_server.sh) | One-command setup script (**v8**) for the **Server VM** (DNS, Offline RootCA + DV/OV/EV Sub-CAs, strict TLS/HSTS, dummy Dhrubotara portals, mTLS upload, OpenSSL PDF signing/verifier, revoke-removes-HTTPS, ACME, OCSP `8888`–`8890`, append-only audit log, and **1 Bonus: Red/Blue Team Auto-Defense**). |
 | [`Server/Server VM Complete Setup & Viva Guide.pdf`](./Server/Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | Step-by-step manual setup handbook and viva Q&A for the **Server VM**. |
