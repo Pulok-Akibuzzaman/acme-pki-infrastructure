@@ -251,9 +251,21 @@
           ]
         },
         {
-          title: 'Wireshark Decryption & Interactive Viva Helper Menu',
-          subtitle: 'Quick launch shortcuts during demonstration',
+          title: 'Dummy Websites, SSL Certificate Check, Wireshark & Viva Helper',
+          subtitle: 'Visit every dummy site in the browser, verify SSL padlocks, and run Wireshark/Viva shortcuts',
           items: [
+            {
+              mode: 'ops',
+              label: 'Inspect SSL Certificate & Verify Code (0=ok) on Every Dummy Website',
+              note: 'Checks Subject, Issuer, SAN, Validity & Verify code across all 6 HTTPS hosts',
+              cmd: `for SITE in "${c.domain}" "portal.${c.domain}" "doctor.${c.domain}" "upload.${c.domain}" "revoke-demo.${c.domain}" "local-demo.test"; do\n  echo "=== $SITE ==="\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | grep -E "Protocol|Verify return code"\ndone`
+            },
+            {
+              mode: 'ops',
+              label: 'Open All Dummy Websites in Browser (Home, CA Portal, Patient, Doctor, Revoke-Demo, Revoked)',
+              note: 'Click the address bar padlock on any tab to inspect its OpenSSL Issuing CA chain',
+              cmd: `$(command -v librewolf || command -v firefox-esr || command -v firefox || command -v chromium) \\\n  "https://${c.domain}/home.html" \\\n  "https://${c.domain}/index.php" \\\n  "https://portal.${c.domain}/" \\\n  "https://doctor.${c.domain}/" \\\n  "https://revoke-demo.${c.domain}/" \\\n  "https://local-demo.test/" &`
+            },
             {
               mode: 'ops',
               label: 'Launch Browser With SSLKEYLOGFILE for Wireshark HTTPS Decryption',

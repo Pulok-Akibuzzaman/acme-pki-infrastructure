@@ -65,6 +65,7 @@
     <div class="toolbar">
       <div class="tabs" id="filter-tabs">
         <button type="button" class="tab active" data-mode="all">All Tests</button>
+        <button type="button" class="tab" data-mode="sites">Dummy Websites &amp; SSL</button>
         <button type="button" class="tab" data-mode="e2e">Automated E2E Script</button>
         <button type="button" class="tab" data-mode="tls">TLS, Downgrade &amp; Revocation</button>
         <button type="button" class="tab" data-mode="mtls">mTLS Upload (5 Attacks)</button>
@@ -86,6 +87,36 @@
 
     function buildVerifyGroups(c) {
       return [
+        {
+          title: 'Visit Dummy Websites & Inspect Their SSL Certificates',
+          subtitle: 'Opens all Dhrubotara dummy portals in your browser and inspects every HTTPS certificate via OpenSSL',
+          items: [
+            {
+              mode: 'sites',
+              label: 'Inspect SSL Cert (Subject, Issuer, SAN, Dates & Verify Code) for All Dummy Sites',
+              note: 'Checks apex, portal, doctor, upload, revoke-demo, and local-demo.test',
+              cmd: `for SITE in "${c.domain}" "portal.${c.domain}" "doctor.${c.domain}" "upload.${c.domain}" "revoke-demo.${c.domain}" "local-demo.test"; do\n  echo "=== $SITE ==="\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code"\ndone`
+            },
+            {
+              mode: 'sites',
+              label: 'Open All Dummy Websites in Browser to Verify Green HTTPS Padlock & View Cert',
+              note: 'Click padlock in URL bar -> Connection Secure -> View Certificate (local-demo.test shows Revoked)',
+              cmd: `$(command -v librewolf || command -v firefox-esr || command -v firefox || command -v google-chrome || command -v chromium) \\\n  "https://${c.domain}/home.html" \\\n  "https://${c.domain}/index.php" \\\n  "https://portal.${c.domain}/" \\\n  "https://doctor.${c.domain}/" \\\n  "https://revoke-demo.${c.domain}/" \\\n  "https://local-demo.test/" &`
+            },
+            {
+              mode: 'sites',
+              label: 'Fetch Dummy HTML Pages & Verify HTTP 200 Status + SSL Chain via curl',
+              note: 'Confirms every dummy site loads cleanly over verified HTTPS',
+              cmd: `for SITE in "${c.domain}/home.html" "portal.${c.domain}/" "doctor.${c.domain}/" "revoke-demo.${c.domain}/"; do\n  echo "--- https://$SITE ---"\n  curl -sS -o /dev/null -w "HTTP %{http_code} | TLS %{ssl_verify_result} (0=ok)\\n" "https://$SITE"\ndone`
+            },
+            {
+              mode: 'sites',
+              label: 'Optional: Convert Branch Client Cert to .p12 to Visit upload.' + c.domain + ' in Browser',
+              note: 'Import branch1-valid.p12 (password: branch123) in Browser -> Certificates -> Your Certificates',
+              cmd: `openssl pkcs12 -export -out ~/client-certs/mtls/branch1-valid.p12 -inkey ~/client-certs/mtls/branch1-valid.key -in ~/client-certs/mtls/branch1-valid.crt -certfile ~/client-certs/dvsubca.crt -passout pass:branch123`
+            }
+          ]
+        },
         {
           title: 'Automated 10-Step End-to-End Audit Script (Client VM)',
           subtitle: 'Runs all checks automatically and saves timestamped report in ~/client-certs/logs/',
