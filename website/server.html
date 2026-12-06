@@ -333,6 +333,12 @@
               label: 'Inspect Expiry Warnings, mTLS Upload Log & Append-Only Audit Log',
               note: 'Checks R6, R7, and SHA-256 hash-chained log',
               cmd: `cat /var/log/pki-audit/expiry_warnings.log\ncat /var/log/dhrubotara-upload.log\ncat /var/log/pki-audit/alerts.log\ntail -n 20 /var/log/pki-audit/issuance.log`
+            },
+            {
+              mode: 'ops',
+              label: 'Fresh Reset on Server VM (Keeps Installed Packages, Wipes Certs, Sites & Configs)',
+              note: 'Run this to start completely fresh without reinstalling apt packages',
+              cmd: `sudo systemctl stop step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer 2>/dev/null || true\nsudo chmod -R u+w ~/pki 2>/dev/null || true\nsudo rm -rf ~/pki ~/.step /var/lib/ca-portal /var/log/pki-audit /var/log/dhrubotara-upload.log /var/www/portal /var/www/doctor /var/www/upload /var/www/revoke-demo /var/www/local-demo /var/www/html/{index.php,index.html,home.html,RootCA.pem,ACMERootCA.pem,server-pgp.asc,instructions.pdf,crl}\nsudo rm -f /etc/ssl/certs/{wildcard-*,revoke-demo.*,local-demo.test*,dhrubotara-ca-chain.pem} /etc/ssl/private/{wildcard-*,revoke-demo.*,local-demo.test*}\nsudo rm -f /etc/apache2/sites-enabled/*-ssl.conf /etc/apache2/sites-available/*-ssl.conf /etc/apache2/conf-enabled/{tls-hardening,ocsp-stapling}.conf /etc/apache2/conf-available/{tls-hardening,ocsp-stapling}.conf\nsudo truncate -s 0 /etc/bind/named.conf.local && sudo rm -f /etc/bind/db.${c.domain} /etc/bind/db.local-demo.test\nsudo ufw --force reset && sudo systemctl reload apache2 named 2>/dev/null || true\necho "Fresh Server reset complete (installed packages kept)."`
             }
           ]
         }

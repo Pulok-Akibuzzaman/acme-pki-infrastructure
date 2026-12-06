@@ -277,6 +277,12 @@
               label: 'Open Interactive 9-Option Client Viva Demo Menu',
               note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, or Auto-Ban demo',
               cmd: `~/client-certs/viva_demo.sh`
+            },
+            {
+              mode: 'ops',
+              label: 'Fresh Reset on Client VM (Keeps Installed Packages, Wipes Certs, Trust & Split-DNS)',
+              note: 'Run this to start completely fresh without reinstalling apt packages',
+              cmd: `rm -rf ~/client-certs\nsudo rm -f /usr/local/share/ca-certificates/{ProjectRootCA,ACMERootCA}.crt && sudo update-ca-certificates --fresh\nsudo rm -f /etc/dnsmasq.d/cse487-split-dns.conf /etc/NetworkManager/conf.d/99-cse487-dns.conf /etc/firefox/policies/policies.json /etc/librewolf/policies/policies.json\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do [ -d "$P" ] && sed -i '/security\\.PKIX\\.crl\\.testing_/d' "$P/user.js" 2>/dev/null || true; done\nsudo systemctl restart dnsmasq NetworkManager 2>/dev/null || true\necho "Fresh Client reset complete (installed packages kept)."`
             }
           ]
         }
