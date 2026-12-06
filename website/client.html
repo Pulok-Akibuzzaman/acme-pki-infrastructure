@@ -256,6 +256,12 @@
           items: [
             {
               mode: 'ops',
+              label: 'Refresh Root CA in Browser (Fixes SEC_ERROR_BAD_SIGNATURE After Server Reset)',
+              note: 'Closes Firefox/LibreWolf so cert9.db unlocks and imports the latest RootCA.pem',
+              cmd: `pkill -f librewolf 2>/dev/null || true; pkill -f firefox 2>/dev/null || true\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\nfor P in ~/.librewolf/*.default* ~/.mozilla/firefox/*.default*; do\n  [ -d "$P" ] && certutil -D -n "ACME Project RootCA" -d "sql:$P" 2>/dev/null || true\n  [ -d "$P" ] && certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P"\ndone`
+            },
+            {
+              mode: 'ops',
               label: 'Inspect SSL Certificate & Verify Code (0=ok) on Every Dummy Website',
               note: 'Checks Subject, Issuer, SAN, Validity & Verify code across all 6 HTTPS hosts',
               cmd: `for SITE in "${c.domain}" "portal.${c.domain}" "doctor.${c.domain}" "upload.${c.domain}" "revoke-demo.${c.domain}" "local-demo.test"; do\n  echo "=== $SITE ==="\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | grep -E "Protocol|Verify return code"\ndone`
