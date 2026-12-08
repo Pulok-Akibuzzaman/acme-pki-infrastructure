@@ -10,8 +10,8 @@ fi
 
 if [[ -f /var/www/html/index.php && -d "$HOME/pki" ]]; then
   echo "Existing PKI installation detected."
-  echo "1) Upgrade existing server (preserves existing CA keys and database)"
-  echo "2) Fresh installation (may replace system configuration)"
+  echo "1) Upgrade existing server UI & security controls (preserves existing CA keys and database)"
+  echo "2) Fresh installation (rebuilds PKI, portals, DNS, SSH hardening, UFW & Suricata)"
   read -rp "Choose [1/2] (default 1): " CHOICE
   CHOICE="${CHOICE:-1}"
   case "$CHOICE" in
@@ -27,26 +27,34 @@ fi
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+cat > "$TMP_DIR/shared_ui.py" <<'__SHARED_UI__'
+# Helper marker — embedded directly in fresh.sh and upgrade.sh
+__SHARED_UI__
+
 cat > "$TMP_DIR/fresh.sh" <<'__FRESH_SCRIPT__'
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 Server VM Automated Setup & Persistent Deployment Script (v8)
-# Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu 22.04/24.04, Kali (apt + systemd + nmcli)
-# Aligned with CSE487 Fall 2026 Track 2 (Dhrubotara Diagnostics) + 1 Server / 1 Client:
-#  - Two-Tier OpenSSL PKI: Offline Root CA + Online DV/OV/EV Issuing Sub-CAs
-#  - Admin website deployment: issue server certificate + matching key -> lab DNS zone + HTTPS index.php site
+# CSE487 Server VM Automated Setup & Persistent Deployment Script (v9)
+# Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS,
+#            Bodhi, MX (systemd), Ubuntu 22.04/24.04/26.04, Kali (apt + systemd)
+# Aligned with CSE487 Fall 2026 Track 2 (Dhrubotara Diagnostics) + Demo Best Practices:
+#  - Dynamic NIC / IP / DNS detection (NAT vs Host-Only)
+#  - Hardened OpenSSH (migrated off port 22 -> default 3000, PermitRootLogin no, AllowUsers)
+#  - Two-Tier OpenSSL PKI: Offline Root CA (chmod 000) + Online DV/OV/EV Sub-CAs
 #  - Strict EKU separation (serverAuth vs clientAuth vs doc_sign)
-#  - Strict TLS 1.2/1.3 + strong ciphers + HSTS + HTTP->HTTPS redirect
-#  - Dummy Portals for the chosen domain:
-#      portal.<domain> (Patient Portal + Signed PDF Reports)
-#      doctor.<domain> (Doctor Portal + OpenSSL CMS PDF Report Verifier)
-#      upload.<domain> (mTLS Branch Upload Service — clientAuth required)
-#      revoke-demo.<domain> (Live HTTPS site where Revoke removes HTTPS)
-#      local-demo.test (Pre-revoked SEC_ERROR_REVOKED_CERTIFICATE demo)
-#  - Core: step-ca ACME (:9000), OCSP (:8888-8890) + OCSP Stapling, CRLs,
-#          Append-only SHA-256 Issuance Audit Log + Policy Alerts,
-#          AI-Impersonation Dual-Approval Guard (R13) & Expiry Warning Monitor (R7)
-#  - 1 Bonus: Red Team vs. Blue Team Automated Defense (UFW + Suricata + auto_defense.sh)
+#  - Strict TLS 1.2/1.3 + strong ciphers + HSTS + HTTP->HTTPS redirect (/crl/ exempt)
+#  - Modernized Medical-Security UI across all Dhrubotara portals:
+#      <domain>/home.html  (Lab Service Directory & Trust Anchors)
+#      <domain>/index.php  (CA Admin & Subscriber Portal: Argon2id, 5-attempt Lockout,
+#                           Tokenized Password Reset, Browser WebCrypto Keygen + CSR,
+#                           CSRF & Ownership Enforcement, Dual-Approval PIN 2026)
+#      portal.<domain>     (Patient Portal + Signed PDF Reports)
+#      doctor.<domain>     (Doctor Portal + OpenSSL CMS PDF Report Verifier)
+#      upload.<domain>     (mTLS Branch Upload Service — clientAuth + all-tier CRL check)
+#      revoke-demo.<domain>(Live HTTPS site where Revoke removes HTTPS)
+#      local-demo.test     (Pre-revoked SEC_ERROR_REVOKED_CERTIFICATE demo)
+#  - Core: step-ca ACME (:9000), OCSP (:8888-8890) + Stapling, CRLs, Append-only Audit Log
+#  - Bonus: UFW Default-Deny + Suricata IDS (custom SYN/SSH/ICMP rules) + auto_defense.sh
 # ==============================================================================
 set -euo pipefail
 
@@ -70,7 +78,7 @@ if ! command -v apt &>/dev/null; then
 fi
 
 echo -e "${CYAN}=================================================================${NC}"
-echo -e "${CYAN}   CSE487 PKI, Login Portal, ACME, OCSP, PGP & Defense Installer ${NC}"
+echo -e "${CYAN}   CSE487 Server VM Automated Installer v9 (PKI + Web + Defense) ${NC}"
 echo -e "${CYAN}=================================================================${NC}"
 sudo -v
 
@@ -78,40 +86,77 @@ sudo -v
 while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 
 # ==============================================================================
-# INTERACTIVE PROMPTS
+# DYNAMIC NETWORK DETECTION & INTERACTIVE PROMPTS
 # ==============================================================================
+NAT_DEV=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}' || true)
+HO_DEV=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(en|eth)' | grep -v "^${NAT_DEV}$" | head -n 1 || true)
+
+HO_IP=""
+if [[ -n "$HO_DEV" ]]; then
+    HO_IP=$(ip -4 -o addr show dev "$HO_DEV" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1 || true)
+fi
+HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
+FIRST_IP=$(hostname -I | awk '{print $1}' || true)
+DETECTED_IP="${HO_IP:-${HOSTONLY_IP:-${FIRST_IP:-192.168.56.3}}}"
+
+IFS='.' read -r DO1 DO2 DO3 DO4 <<< "$DETECTED_IP"
+if [[ "$DO4" == "105" ]]; then
+    SUGGEST_CLIENT_IP="${DO1}.${DO2}.${DO3}.106"
+elif [[ "$DO4" == "4" ]]; then
+    SUGGEST_CLIENT_IP="${DO1}.${DO2}.${DO3}.5"
+else
+    SUGGEST_CLIENT_IP="${DO1}.${DO2}.${DO3}.4"
+fi
+
 echo ""
 read -rp "1. Enter primary domain name [default: dhrubotara.test]: " INPUT_DOMAIN
 export DOMAIN="${INPUT_DOMAIN:-dhrubotara.test}"
 
-HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
-FIRST_IP=$(hostname -I | awk '{print $1}')
-DETECTED_IP="${HOSTONLY_IP:-$FIRST_IP}"
-
 echo ""
 echo "2. Network Configuration:"
-echo "   Detected active IPs: $(hostname -I)"
-echo "   Selected Server IP:  ${DETECTED_IP:-none}"
-read -rp "   Configure/modify static Host-Only IP via nmcli? (y/N) [default: N]: " CONFIG_STATIC
+echo "   NAT Interface:       ${NAT_DEV:-not detected}"
+echo "   Host-Only Interface: ${HO_DEV:-not detected}"
+echo "   Detected Active IPs: $(hostname -I)"
+echo "   Selected Server IP:  ${DETECTED_IP}"
+read -rp "   Configure/modify static Host-Only IP via NetworkManager? (y/N) [default: N]: " CONFIG_STATIC
 CONFIG_STATIC="${CONFIG_STATIC:-N}"
 
 if [[ "$CONFIG_STATIC" =~ ^[Yy]$ ]]; then
-    nmcli connection show || true
-    read -rp "   Enter nmcli connection name [default: Wired connection 2]: " NM_CONN
-    NM_CONN="${NM_CONN:-Wired connection 2}"
-    read -rp "   Enter static Server IP [default: ${DETECTED_IP:-192.168.56.3}]: " INPUT_IP
-    export SERVER_IP="${INPUT_IP:-${DETECTED_IP:-192.168.56.3}}"
+    if command -v nmcli &>/dev/null; then
+        nmcli connection show || true
+        AUTO_NM_CONN=""
+        if [[ -n "$HO_DEV" ]]; then
+            AUTO_NM_CONN=$(nmcli -t -f NAME,DEVICE connection show | awk -F: -v d="$HO_DEV" '$2==d {print $1; exit}' || true)
+        fi
+        read -rp "   Enter nmcli connection name [default: ${AUTO_NM_CONN:-Wired connection 2}]: " NM_CONN
+        NM_CONN="${NM_CONN:-${AUTO_NM_CONN:-Wired connection 2}}"
+    fi
+    read -rp "   Enter static Server IP [default: ${DETECTED_IP}]: " INPUT_IP
+    export SERVER_IP="${INPUT_IP:-${DETECTED_IP}}"
 else
-    read -rp "   Confirm Server IP to bind in DNS/Certs/ACME [default: ${DETECTED_IP:-192.168.56.3}]: " INPUT_IP
-    export SERVER_IP="${INPUT_IP:-${DETECTED_IP:-192.168.56.3}}"
+    read -rp "   Confirm Server IP to bind in DNS/Certs/ACME [default: ${DETECTED_IP}]: " INPUT_IP
+    export SERVER_IP="${INPUT_IP:-${DETECTED_IP}}"
 fi
 
-read -rp "   Enter Client VM Host-Only IP (for ACME DNS records) [default: 192.168.56.4]: " INPUT_CLIENT_IP
-export CLIENT_IP="${INPUT_CLIENT_IP:-192.168.56.4}"
+IFS='.' read -r SO1 SO2 SO3 SO4 <<< "$SERVER_IP"
+if [[ "$SO4" == "105" ]]; then
+    SUGGEST_CLIENT_IP="${SO1}.${SO2}.${SO3}.106"
+elif [[ "$SO4" == "4" ]]; then
+    SUGGEST_CLIENT_IP="${SO1}.${SO2}.${SO3}.5"
+else
+    SUGGEST_CLIENT_IP="${SO1}.${SO2}.${SO3}.4"
+fi
+
+read -rp "   Enter Client VM Host-Only IP (for ACME DNS & PTR) [default: ${SUGGEST_CLIENT_IP}]: " INPUT_CLIENT_IP
+export CLIENT_IP="${INPUT_CLIENT_IP:-${SUGGEST_CLIENT_IP}}"
+
+echo ""
+read -rp "3. Hardened OpenSSH Port (migrates off port 22; PermitRootLogin=no) [default: 3000]: " INPUT_SSH_PORT
+export SSH_PORT="${INPUT_SSH_PORT:-3000}"
 
 echo ""
 while true; do
-    read -rsp "3. Enter passphrase for Sub-CA private keys (min 4 chars) [default: cybersec123]: " SUBCA_PASS
+    read -rsp "4. Enter passphrase for Sub-CA private keys (min 4 chars) [default: cybersec123]: " SUBCA_PASS
     echo ""
     SUBCA_PASS="${SUBCA_PASS:-cybersec123}"
     [[ ${#SUBCA_PASS} -ge 4 ]] && break
@@ -119,7 +164,7 @@ while true; do
 done
 
 while true; do
-    read -rsp "4. Enter password for step-ca ACME server [default: cybersec123]: " STEP_PASS
+    read -rsp "5. Enter password for step-ca ACME server [default: cybersec123]: " STEP_PASS
     echo ""
     STEP_PASS="${STEP_PASS:-cybersec123}"
     [[ ${#STEP_PASS} -ge 4 ]] && break
@@ -127,7 +172,7 @@ while true; do
 done
 
 echo ""
-echo "5. CA Web Portal Admin Login Credentials:"
+echo "6. CA Web Portal Admin Login Credentials:"
 read -rp "   Portal Admin Username [default: admin]: " PORTAL_ADMIN_USER
 PORTAL_ADMIN_USER="${PORTAL_ADMIN_USER:-admin}"
 while true; do
@@ -139,7 +184,7 @@ while true; do
 done
 
 echo ""
-echo "6. Server PGP Key Details (for Mutual Certification):"
+echo "7. Server PGP Key Details (for Mutual Certification):"
 read -rp "   PGP Real Name [default: Dhrubotara Diagnostics CA]: " PGP_NAME
 PGP_NAME="${PGP_NAME:-Dhrubotara Diagnostics CA}"
 read -rp "   PGP Email Address [default: admin@$DOMAIN]: " PGP_EMAIL
@@ -148,7 +193,7 @@ read -rsp "   PGP Key Passphrase (leave empty for passwordless demo key): " PGP_
 echo ""
 
 echo ""
-read -rp "7. Do you already have client-pgp.asc on this machine to sign now? (y/N) [default: N]: " HAS_CLIENT_PGP
+read -rp "8. Do you already have client-pgp.asc on this machine to sign now? (y/N) [default: N]: " HAS_CLIENT_PGP
 CLIENT_PGP_PATH=""
 if [[ "${HAS_CLIENT_PGP:-N}" =~ ^[Yy]$ ]]; then
     read -rp "   Enter full path to client-pgp.asc [default: $HOME/client-pgp.asc]: " CLIENT_PGP_PATH
@@ -156,7 +201,7 @@ if [[ "${HAS_CLIENT_PGP:-N}" =~ ^[Yy]$ ]]; then
 fi
 
 echo ""
-ok "Configuration locked: DOMAIN=$DOMAIN | SERVER_IP=$SERVER_IP | CLIENT_IP=$CLIENT_IP | USER=$USER"
+ok "Configuration locked: DOMAIN=$DOMAIN | SERVER_IP=$SERVER_IP | CLIENT_IP=$CLIENT_IP | SSH_PORT=$SSH_PORT | USER=$USER"
 
 # ==============================================================================
 # PHASE 1: Base Hostname, /etc/hosts & System Updates
@@ -172,10 +217,15 @@ ok "Phase 1 complete."
 # ==============================================================================
 # PHASE 2: Optional Static IP via NetworkManager
 # ==============================================================================
-if [[ "$CONFIG_STATIC" =~ ^[Yy]$ ]]; then
+if [[ "$CONFIG_STATIC" =~ ^[Yy]$ ]] && command -v nmcli &>/dev/null; then
     log "Phase 2: Configuring static IP $SERVER_IP/24 on '$NM_CONN'..."
+    if ! nmcli -t -f NAME connection show | grep -qx "$NM_CONN" && [[ -n "$HO_DEV" ]]; then
+        sudo nmcli connection add type ethernet ifname "$HO_DEV" con-name "$NM_CONN" >/dev/null 2>&1 || true
+    fi
     sudo nmcli connection modify "$NM_CONN" ipv4.addresses "$SERVER_IP/24"
     sudo nmcli connection modify "$NM_CONN" ipv4.method manual
+    sudo nmcli connection modify "$NM_CONN" ipv4.gateway ""
+    sudo nmcli connection modify "$NM_CONN" ipv4.never-default yes
     sudo nmcli connection modify "$NM_CONN" ipv4.dns "127.0.0.1"
     sudo nmcli connection modify "$NM_CONN" ipv4.ignore-auto-dns yes
     sudo nmcli connection up "$NM_CONN"
@@ -185,21 +235,49 @@ else
 fi
 
 # ==============================================================================
-# PHASE 3: Apache2, BIND9 DNS (with Forwarders & Client ACME Records) & OpenSSH
+# PHASE 3: Apache2, BIND9 DNS, and Hardened OpenSSH
 # ==============================================================================
-log "Phase 3: Installing and configuring Apache2, BIND9 DNS, and OpenSSH..."
-sudo apt install -y apache2 curl bind9 bind9-utils bind9-doc bind9-dnsutils openssh-server libnss3-tools python3
-sudo systemctl enable --now apache2 ssh
+log "Phase 3: Installing and configuring Apache2, BIND9 DNS, and Hardened OpenSSH (Port $SSH_PORT)..."
+sudo apt install -y apache2 curl bind9 bind9-utils bind9-doc bind9-dnsutils openssh-server libnss3-tools python3 sqlite3
+sudo systemctl enable --now apache2
 sudo systemctl enable --now named 2>/dev/null || sudo systemctl start named
 
-sudo tee /etc/bind/named.conf.options > /dev/null << 'EOF'
+# Harden OpenSSH (migrate off port 22 -> $SSH_PORT, PermitRootLogin no, AllowUsers $USER)
+sudo mkdir -p /etc/ssh/sshd_config.d
+sudo tee /etc/ssh/sshd_config.d/99-cse487-hardening.conf > /dev/null << EOF
+# CSE487 Hardened OpenSSH Configuration
+Port $SSH_PORT
+PermitRootLogin no
+AllowUsers $USER
+PasswordAuthentication yes
+PubkeyAuthentication yes
+MaxAuthTries 4
+EOF
+# Disable ssh.socket (Ubuntu 24.04+/26.04) so sshd binds Port $SSH_PORT directly
+sudo systemctl disable --now ssh.socket 2>/dev/null || true
+sudo sshd -t
+sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd
+sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd
+
+# Ensure www-data has /usr/sbin/nologin shell (defence-in-depth)
+sudo usermod -s /usr/sbin/nologin www-data 2>/dev/null || true
+
+# Detect upstream DNS from NAT interface if available, fallback to 8.8.8.8 / 1.1.1.1
+UPSTREAM_DNS=$(grep -E '^nameserver[[:space:]]+' /etc/resolv.conf 2>/dev/null | awk '{print $2}' | grep -vE '^(127\.|::1)' | head -n 2 || true)
+FWD_BLOCK="        8.8.8.8;\n        1.1.1.1;"
+if [[ -n "$UPSTREAM_DNS" ]]; then
+    FWD_BLOCK=""
+    for d in $UPSTREAM_DNS 8.8.8.8 1.1.1.1; do
+        FWD_BLOCK="${FWD_BLOCK}        ${d};\n"
+    done
+fi
+
+sudo tee /etc/bind/named.conf.options > /dev/null << EOF
 options {
     directory "/var/cache/bind";
 
     forwarders {
-        8.8.8.8;
-        1.1.1.1;
-    };
+$(echo -e "$FWD_BLOCK")    };
 
     dnssec-validation no;
     listen-on { any; };
@@ -212,6 +290,7 @@ EOF
 IFS='.' read -r OCT1 OCT2 OCT3 OCT4 <<< "$SERVER_IP"
 IFS='.' read -r COCT1 COCT2 COCT3 COCT4 <<< "$CLIENT_IP"
 REV_ZONE="${OCT3}.${OCT2}.${OCT1}"
+LAB_SUBNET="${OCT1}.${OCT2}.${OCT3}.0/24"
 
 sudo tee /etc/bind/named.conf.local > /dev/null << EOF
 zone "$DOMAIN" {
@@ -288,9 +367,11 @@ if command -v nmcli &>/dev/null; then
         sudo nmcli connection up "$CONN_NAME" 2>/dev/null || true
     done < <(nmcli -t -f NAME connection show --active)
 fi
+sudo chattr -i /etc/resolv.conf 2>/dev/null || true
+sudo rm -f /etc/resolv.conf
 echo -e "search $DOMAIN\nnameserver 127.0.0.1" | sudo tee /etc/resolv.conf > /dev/null
 
-ok "Apache2, BIND9 (named: $DOMAIN -> $SERVER_IP, client -> $CLIENT_IP), and local DNS resolver active."
+ok "Apache2, BIND9 (named: $DOMAIN -> $SERVER_IP, client -> $CLIENT_IP), and OpenSSH (Port $SSH_PORT) active."
 
 # ==============================================================================
 # PHASE 4: Two-Tier PKI (RootCA + DV, OV, EV Sub-CAs — Per-Tier OCSP Ports)
@@ -455,7 +536,7 @@ cat "$HOME/pki/wildcard-$DOMAIN.crt" \
     "$HOME/pki/rootca/certs/rootca.crt" \
     > "$HOME/pki/wildcard-$DOMAIN-chain.pem"
 
-# Live Revocable Demo site: https://revoke-demo.<domain> (revoking removes its HTTPS vhost)
+# Live Revocable Demo site: https://revoke-demo.<domain>
 cat << EOF > "$HOME/pki/revoke-demo.ext"
 basicConstraints = CA:FALSE
 subjectKeyIdentifier = hash
@@ -574,9 +655,9 @@ openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" \
 ok "Wildcard certificate (with Must-Staple) & revoked local-demo.test certificate generated."
 
 # ==============================================================================
-# PHASE 6: Apache2 Strict TLS 1.2/1.3, HSTS, mTLS, Dummy Portals & Helper Tools
+# PHASE 6: Apache2 Strict TLS 1.2/1.3, HSTS, mTLS, Modern UI Portals & Helpers
 # ==============================================================================
-log "Phase 6: Configuring Apache2 TLS 1.2/1.3, HSTS, OCSP Stapling, mTLS & Dummy Portals..."
+log "Phase 6: Configuring Apache2 TLS 1.2/1.3, HSTS, OCSP Stapling, mTLS & Modern Web Portals..."
 sudo cp "$HOME/pki/wildcard-$DOMAIN-chain.pem" "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
 sudo cp "$HOME/pki/wildcard-$DOMAIN.key" "/etc/ssl/private/wildcard-$DOMAIN.key"
 sudo chmod 644 "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
@@ -595,7 +676,6 @@ sudo chmod 644 "/etc/ssl/certs/local-demo.test-chain.pem"
 sudo chmod 600 "/etc/ssl/private/local-demo.test.key"
 sudo chown root:root "/etc/ssl/private/local-demo.test.key"
 
-# Combined CA chain for mTLS client verification & PDF verification
 cat "$HOME/pki/dvsubca/certs/dvsubca.crt" "$HOME/pki/ovsubca/certs/ovsubca.crt" "$HOME/pki/rootca/certs/rootca.crt" \
   | sudo tee /etc/ssl/certs/dhrubotara-ca-chain.pem > /dev/null
 sudo chmod 644 /etc/ssl/certs/dhrubotara-ca-chain.pem
@@ -610,7 +690,7 @@ sudo chown www-data:www-data /var/www/upload/received /var/log/dhrubotara-upload
 sudo chmod 755 /var/log/pki-audit
 sudo chmod 644 /var/log/pki-audit/*.log
 
-# Self-signed invalid fallback cert used when a domain's cert is revoked (removes trusted HTTPS lock)
+# Self-signed invalid fallback cert used when a domain's cert is revoked
 if [[ ! -f /etc/ssl/certs/revoked-snakeoil.pem ]]; then
     sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
       -keyout /etc/ssl/private/revoked-snakeoil.key \
@@ -637,75 +717,329 @@ Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains
 EOF
 sudo a2enconf ocsp-stapling tls-hardening
 
-# Dummy Website Pages for the Domain (Overwrites default Apache index.html + home.html, Patient, Doctor, Branch Upload, Revoke Demo)
+# Shared Modern UI CSS served across portals
+sudo tee /var/www/html/portal-theme.css > /dev/null << 'EOF'
+:root {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-2: #1a2335;
+  --border: #263248;
+  --text: #e5e7eb;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-dim: rgba(56, 189, 248, 0.14);
+  --green: #34d399;
+  --green-dim: rgba(52, 211, 153, 0.14);
+  --amber: #fbbf24;
+  --amber-dim: rgba(251, 191, 36, 0.14);
+  --red: #f87171;
+  --red-dim: rgba(248, 113, 113, 0.14);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre { font-family: var(--mono); }
+.topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1220px; margin: 0 auto; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.brand { font-size: 16px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; }
+.brand-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); font-weight: 600; }
+.nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.nav a { padding: 6px 11px; border-radius: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); border: 1px solid transparent; }
+.nav a:hover, .nav a.active { color: #fff; background: var(--surface-2); border-color: var(--border); text-decoration: none; }
+.nav a.active { color: var(--accent); background: var(--accent-dim); border-color: rgba(56,189,248,0.35); }
+.nav a.danger-link { color: var(--red); border-color: rgba(248,113,113,0.35); background: var(--red-dim); }
+.wrap { max-width: 1220px; margin: 0 auto; padding: 20px 18px 48px; }
+.hero { background: linear-gradient(135deg, #111827 0%, #0f172a 100%); border: 1px solid var(--border); border-radius: 10px; padding: 22px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+.hero h1 { margin: 0 0 6px; font-size: 22px; color: #fff; }
+.hero p { margin: 0; color: var(--muted); max-width: 780px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+.card h2 { margin: 0 0 10px; font-size: 16.5px; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card h3 { margin: 14px 0 8px; font-size: 14.5px; color: #f1f5f9; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.stat-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.stat-pill { background: var(--surface); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.stat-pill strong { color: var(--accent); }
+label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 10px 0 4px; }
+input[type=text], input[type=password], input[type=email], input[type=number], select, textarea {
+  width: 100%; padding: 8px 10px; background: var(--bg); color: #fff; border: 1px solid var(--border);
+  border-radius: 6px; font-family: var(--mono); font-size: 12.5px; outline: none;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+input[type=checkbox] { width: auto; margin-right: 6px; accent-color: var(--accent); }
+button, .btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 6px;
+  font-size: 12.5px; font-weight: 700; cursor: pointer; border: 1px solid transparent;
+  background: var(--accent); color: #081221; text-decoration: none; margin: 8px 6px 0 0;
+}
+button:hover, .btn:hover { background: #7dd3fc; text-decoration: none; }
+.btn-sm { padding: 5px 10px; font-size: 11.5px; margin: 2px 4px 2px 0; }
+.btn-green { background: var(--green); color: #052e16; }
+.btn-green:hover { background: #6ee7b7; }
+.btn-red { background: var(--red); color: #450a0a; }
+.btn-red:hover { background: #fca5a5; }
+.btn-amber { background: var(--amber); color: #451a03; }
+.btn-ghost { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+.btn-ghost:hover { border-color: var(--accent); color: #fff; background: var(--surface-2); }
+.alert { padding: 12px 14px; border-radius: 8px; margin-bottom: 14px; white-space: pre-wrap; font-size: 13px; border-left: 4px solid var(--accent); background: var(--accent-dim); color: #e0f2fe; }
+.alert.ok { border-left-color: var(--green); background: var(--green-dim); color: #d1fae5; }
+.alert.warn { border-left-color: var(--amber); background: var(--amber-dim); color: #fef3c7; }
+.alert.err { border-left-color: var(--red); background: var(--red-dim); color: #fee2e2; }
+.danger-box { background: var(--red-dim); border: 1px solid rgba(248,113,113,0.45); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+pre, textarea.out { background: #050811; color: #a5f3fc; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 12px; line-height: 1.45; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+th, td { border: 1px solid var(--border); padding: 9px 10px; text-align: left; vertical-align: top; }
+th { background: var(--surface-2); color: #f8fafc; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.badge-v { background: var(--green-dim); color: var(--green); border: 1px solid rgba(52,211,153,0.35); }
+.badge-r { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248,113,113,0.35); }
+.badge-info { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.tab-btn { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; margin: 0; }
+.tab-btn.active { background: var(--accent-dim); color: var(--accent); border-color: rgba(56,189,248,0.45); }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+.flow-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.flow-step { background: var(--surface-2); border: 1px solid var(--border); padding: 5px 10px; border-radius: 5px; font-size: 12px; font-weight: 600; color: #e2e8f0; }
+.foot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+EOF
+
+# Helper to install portal pages consistently (used by both fresh.sh and upgrade.sh)
+install_portal_static_pages() {
+local DOM="$1"
 cat << EOF | sudo tee /var/www/html/index.html /var/www/html/home.html > /dev/null
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>Dhrubotara Diagnostics — $DOMAIN</title>
-<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px;color:#1a202c}.card{max-width:960px;margin:auto;background:#fff;padding:28px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}.nav a{display:inline-block;margin:6px 8px 6px 0;padding:10px 14px;background:#2b6cb0;color:#fff;text-decoration:none;border-radius:4px;font-weight:bold}.nav a.red{background:#c53030}</style>
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dhrubotara Diagnostics — Security &amp; PKI Infrastructure ($DOM)</title>
+  <link rel="stylesheet" href="/portal-theme.css">
 </head>
-<body><div class="card">
-<h1>Dhrubotara Diagnostics Ltd. (<code>$DOMAIN</code>)</h1>
-<p><strong>Synthetic Lab Environment (1 Server + 1 Client VM)</strong> — Protected by Two-Tier OpenSSL PKI, TLS 1.2/1.3 + HSTS, Mutual TLS, CRL/OCSP, and Signed PDF Reports.</p>
-<div class="nav">
-  <a href="https://portal.$DOMAIN/">Patient Portal (Signed PDFs)</a>
-  <a href="https://doctor.$DOMAIN/">Doctor Portal (Verify PDF Reports)</a>
-  <a href="https://upload.$DOMAIN/">Branch Upload (mTLS Required)</a>
-  <a href="https://$DOMAIN/index.php">CA &amp; Admin Portal</a>
-  <a href="https://revoke-demo.$DOMAIN/">Revocable HTTPS Site Demo</a>
-  <a class="red" href="https://local-demo.test/">Pre-Revoked Demo (local-demo.test)</a>
-</div>
-<hr style="margin:20px 0;border:0;border-top:1px solid #e2e8f0;">
-<h3>Architecture Summary</h3>
-<ul>
-  <li><strong>Offline Root CA:</strong> <code>rootca.key</code> locked (<code>chmod 000</code>) after signing Issuing Sub-CAs (DV/OV/EV).</li>
-  <li><strong>Strict EKU Separation:</strong> Server TLS (<code>serverAuth</code>), Branch mTLS (<code>clientAuth</code>), Pathologist PDF Signing (<code>codeSigning, emailProtection</code>).</li>
-  <li><strong>Revocation Removes HTTPS:</strong> Revoking a site certificate via the CA Portal disables its Apache HTTPS VirtualHost and updates CRL/OCSP.</li>
-</ul>
-</div></body></html>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Dhrubotara Diagnostics PKI <span class="brand-pill">$DOM</span></div>
+      <nav class="nav">
+        <a href="/home.html" class="active">Lab Home</a>
+        <a href="/index.php">CA &amp; Admin Portal</a>
+        <a href="https://portal.$DOM/">Patient Portal</a>
+        <a href="https://doctor.$DOM/">Doctor Verifier</a>
+        <a href="https://upload.$DOM/">Branch mTLS</a>
+        <a href="https://revoke-demo.$DOM/">Revoke Demo</a>
+        <a href="https://local-demo.test/" class="danger-link">Pre-Revoked Site</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Dhrubotara Diagnostics Ltd. — Zero-Trust PKI Lab</h1>
+        <p>Isolated 2-VM Cybersecurity Infrastructure (CSE487 Track 2): Offline 4096-bit Root CA, DV/OV/EV Issuing Sub-CAs, TLS 1.2/1.3 + HSTS, Mutual TLS Branch Uploads, OpenSSL CMS Signed PDF Reports, Browser WebCrypto Keygen, and UFW/Suricata Active Defense.</p>
+      </div>
+      <span class="badge badge-v">TLS 1.3 &bull; HSTS &bull; OCSP Stapling</span>
+    </section>
+
+    <div class="stat-strip">
+      <span class="stat-pill"><strong>Root CA:</strong> Offline (chmod 000)</span>
+      <span class="stat-pill"><strong>Sub-CAs:</strong> DV (:8888) &bull; OV (:8889) &bull; EV (:8890)</span>
+      <span class="stat-pill"><strong>ACME:</strong> step-ca (:9000, 5-min certs)</span>
+      <span class="stat-pill"><strong>IDS/Firewall:</strong> Suricata + UFW Default-Deny</span>
+      <span class="stat-pill"><strong>SSH:</strong> Hardened Non-Standard Port</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h2>CA &amp; Admin Portal <span class="badge badge-info">Core</span></h2>
+        <p style="color:var(--muted);">Register/Login (Argon2id + 5-attempt lockout), generate keys locally via WebCrypto API, sign CSRs under DV/OV/EV, deploy websites, revoke certs, and inspect SHA-256 audit logs.</p>
+        <a class="btn" href="https://$DOM/index.php">Open CA Portal &rarr;</a>
+      </div>
+      <div class="card">
+        <h2>Patient Portal <span class="badge badge-v">Signed PDFs</span></h2>
+        <p style="color:var(--muted);">Download synthetic diagnostic lab reports signed by Dr. Synthetic Pathologist using OpenSSL CMS (<code>.p7s</code>), plus tampered and revoked-signer test cases.</p>
+        <a class="btn btn-green" href="https://portal.$DOM/">Open Patient Portal &rarr;</a>
+      </div>
+      <div class="card">
+        <h2>Doctor PDF Verifier <span class="badge badge-v">R8 Verify</span></h2>
+        <p style="color:var(--muted);">One-click verification for referring doctors and employers: validates detached CMS signatures against Dhrubotara's CA chain and live CRLs.</p>
+        <a class="btn btn-green" href="https://doctor.$DOM/">Open Doctor Verifier &rarr;</a>
+      </div>
+      <div class="card">
+        <h2>Branch Upload (mTLS) <span class="badge badge-info">R6 mTLS</span></h2>
+        <p style="color:var(--muted);">Strict client-certificate authenticated endpoint. Rejects missing, rogue-CA, revoked, expired, and wrong-EKU (<code>serverAuth</code>) certificates.</p>
+        <a class="btn" href="https://upload.$DOM/">Open mTLS Service &rarr;</a>
+      </div>
+      <div class="card">
+        <h2>Revoke-Demo Site <span class="badge badge-info">Live R7</span></h2>
+        <p style="color:var(--muted);">Live HTTPS site whose Apache VirtualHost is automatically torn down and replaced with a snakeoil block when revoked in the CA Portal.</p>
+        <a class="btn" href="https://revoke-demo.$DOM/">Visit Revoke-Demo &rarr;</a>
+      </div>
+      <div class="card">
+        <h2>Pre-Revoked Demo <span class="badge badge-r">Revoked</span></h2>
+        <p style="color:var(--muted);">Intentionally revoked in DVSubCA to demonstrate browser CRL/OCSP rejection (<code>SEC_ERROR_REVOKED_CERTIFICATE</code>).</p>
+        <a class="btn btn-red" href="https://local-demo.test/">Test Revoked Site &rarr;</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Public Trust Anchors, CRLs &amp; Documentation</h2>
+      <a class="btn btn-sm" href="/RootCA.pem">RootCA.pem</a>
+      <a class="btn btn-sm" href="/ACMERootCA.pem">ACMERootCA.pem</a>
+      <a class="btn btn-sm btn-ghost" href="/index.php?download=dvsubca">DVSubCA.crt</a>
+      <a class="btn btn-sm btn-ghost" href="/index.php?download=ovsubca">OVSubCA.crt</a>
+      <a class="btn btn-sm btn-ghost" href="/index.php?download=evsubca">EVSubCA.crt</a>
+      <a class="btn btn-sm btn-ghost" href="/crl/dvsubca.crl">dvsubca.crl</a>
+      <a class="btn btn-sm btn-ghost" href="/crl/ovsubca.crl">ovsubca.crl</a>
+      <a class="btn btn-sm btn-ghost" href="/crl/evsubca.crl">evsubca.crl</a>
+      <a class="btn btn-sm btn-ghost" href="/server-pgp.asc">server-pgp.asc</a>
+      <a class="btn btn-sm btn-green" href="/instructions.pdf">Installation Guide (.pdf)</a>
+    </div>
+
+    <footer class="foot">
+      <span>Dhrubotara Diagnostics Ltd. (Fictional Synthetic Lab — CSE487 Fall 2026)</span>
+      <span>Strictly Isolated Host-Only Lab Network</span>
+    </footer>
+  </main>
+</body>
+</html>
 EOF
 
 cat << EOF | sudo tee /var/www/portal/index.html > /dev/null
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>Patient Portal — portal.$DOMAIN</title>
-<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px}.card{max-width:920px;margin:auto;background:#fff;padding:24px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #cbd5e0;padding:8px;text-align:left}th{background:#edf2f7}a.btn{padding:5px 10px;background:#2f855a;color:#fff;text-decoration:none;border-radius:4px;font-size:13px}a.warn{background:#c53030}</style>
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Patient Portal — portal.$DOM</title>
+  <link rel="stylesheet" href="https://$DOM/portal-theme.css">
 </head>
-<body><div class="card">
-<h1>Dhrubotara Patient Portal (<code>portal.$DOMAIN</code>)</h1>
-<p>Synthetic patient diagnostic reports. All genuine reports are signed with OpenSSL CMS using an Issuing-CA Document Signing certificate.</p>
-<table>
-  <tr><th>Patient ID (Synthetic)</th><th>Test</th><th>Result</th><th>Signed PDF Report &amp; Signature</th></tr>
-  <tr><td>PAT-1001</td><td>Lipid Profile &amp; HbA1c</td><td>Normal (Synthetic)</td><td><a class="btn" href="/reports/report-1001.pdf">report-1001.pdf</a> <a class="btn" href="/reports/report-1001.pdf.p7s">.p7s Signature</a></td></tr>
-  <tr><td>PAT-1001 (Tampered Copy)</td><td>Lipid Profile (Edited)</td><td>Altered Copy (R8 Test)</td><td><a class="btn warn" href="/reports/report-1001-tampered.pdf">report-1001-tampered.pdf</a></td></tr>
-  <tr><td>PAT-1002 (Revoked Signer)</td><td>CBC Panel</td><td>Signed by Revoked Key</td><td><a class="btn warn" href="/reports/report-1002-revoked.pdf">report-1002-revoked.pdf</a> <a class="btn warn" href="/reports/report-1002-revoked.pdf.p7s">.p7s Signature</a></td></tr>
-</table>
-<p style="margin-top:16px;"><a href="https://doctor.$DOMAIN/">Open Doctor Portal to Verify These Reports &rarr;</a> | <a href="https://$DOMAIN/home.html">Back to Home</a></p>
-</div></body></html>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Patient Diagnostic Portal <span class="brand-pill">portal.$DOM</span></div>
+      <nav class="nav">
+        <a href="https://$DOM/home.html">Lab Home</a>
+        <a href="https://$DOM/index.php">CA Portal</a>
+        <a href="/" class="active">Patient Portal</a>
+        <a href="https://doctor.$DOM/">Doctor Verifier</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Patient Portal — Cryptographically Signed PDF Reports</h1>
+        <p>Every genuine report is signed with an Issuing-CA Document Signing certificate (<code>codeSigning, emailProtection</code>) using OpenSSL CMS (<code>.p7s</code>). Edited or revoked-key reports are immediately detected by the Doctor Verifier.</p>
+      </div>
+      <span class="badge badge-v">R8 Document Signing</span>
+    </section>
+    <div class="card">
+      <h2>Available Synthetic Lab Reports</h2>
+      <table>
+        <thead>
+          <tr><th>Patient ID (Synthetic)</th><th>Test Panel</th><th>Verification Case</th><th>Downloads</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>PAT-1001</code></td>
+            <td>Lipid Profile &amp; HbA1c (5.4% Normal)</td>
+            <td><span class="badge badge-v">Genuine Valid Signature</span></td>
+            <td>
+              <a class="btn btn-sm btn-green" href="/reports/report-1001.pdf">report-1001.pdf</a>
+              <a class="btn btn-sm btn-ghost" href="/reports/report-1001.pdf.p7s">.p7s Signature</a>
+            </td>
+          </tr>
+          <tr>
+            <td><code>PAT-1001 (Tampered)</code></td>
+            <td>HbA1c Altered to 9.8% (Forged Copy)</td>
+            <td><span class="badge badge-r">Integrity Failure Test</span></td>
+            <td>
+              <a class="btn btn-sm btn-red" href="/reports/report-1001-tampered.pdf">report-1001-tampered.pdf</a>
+              <span style="color:var(--muted);font-size:12px;">(Compare against original .p7s)</span>
+            </td>
+          </tr>
+          <tr>
+            <td><code>PAT-1002 (Revoked)</code></td>
+            <td>CBC Panel (Signed by Compromised Key)</td>
+            <td><span class="badge badge-r">Revoked Signer CRL Test</span></td>
+            <td>
+              <a class="btn btn-sm btn-amber" href="/reports/report-1002-revoked.pdf">report-1002-revoked.pdf</a>
+              <a class="btn btn-sm btn-ghost" href="/reports/report-1002-revoked.pdf.p7s">.p7s Signature</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px;">
+        <a class="btn" href="https://doctor.$DOM/">Verify These Reports in Doctor Portal &rarr;</a>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
 EOF
 
 cat << EOF | sudo tee /var/www/revoke-demo/index.html > /dev/null
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>Revocable HTTPS Site — revoke-demo.$DOMAIN</title></head>
-<body style="font-family:sans-serif;padding:40px;">
-<h1>revoke-demo.$DOMAIN — Live HTTPS Site</h1>
-<p>This site currently has an active HTTPS VirtualHost (<code>revoke-demo.$DOMAIN-ssl.conf</code>).</p>
-<p>When you revoke its certificate in the <a href="https://$DOMAIN/index.php">CA Portal</a>, the revoke system will revoke it in OpenSSL, regenerate the CRL, restart OCSP, and <strong>remove HTTPS</strong> by disabling this SSL VirtualHost.</p>
-</body></html>
-EOF
-
-cat << 'EOF' | sudo tee /var/www/local-demo/index.html > /dev/null
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8"><title>Local Revoked Demo</title></head>
-<body style="font-family:sans-serif;padding:40px;">
-<h1>local-demo.test — Revoked Certificate Demonstration</h1>
-<p>This site intentionally presents a certificate revoked in DVSubCA (<code>dvsubca.crl</code> / OCSP port 8888).</p>
-<p>A properly configured Firefox/LibreWolf client using <code>policies.json</code> and <code>user.js</code> CRL testing will block this page with <code>SEC_ERROR_REVOKED_CERTIFICATE</code>.</p>
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Revocable HTTPS Site — revoke-demo.$DOM</title>
+  <link rel="stylesheet" href="https://$DOM/portal-theme.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Revocable HTTPS Demonstration <span class="brand-pill">revoke-demo.$DOM</span></div>
+      <nav class="nav">
+        <a href="https://$DOM/home.html">Lab Home</a>
+        <a href="https://$DOM/index.php">CA Admin Portal</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="card">
+      <h2>Live HTTPS Site Active <span class="badge badge-v">Valid DV Certificate</span></h2>
+      <p>This site currently serves an active Apache HTTPS VirtualHost (<code>revoke-demo.$DOM-ssl.conf</code>).</p>
+      <p>When an administrator revokes this certificate inside the <a href="https://$DOM/index.php">CA Portal</a>, <code>revoke_and_disable_https.sh</code> revokes it in OpenSSL's database, regenerates <code>dvsubca.crl</code>, restarts the DV OCSP responder (<code>:8888</code>), and <strong>disables this HTTPS VirtualHost</strong>.</p>
+      <a class="btn" href="https://$DOM/index.php">Open CA Portal to Test Revocation &rarr;</a>
+    </div>
+  </main>
 </body>
 </html>
 EOF
+
+cat << EOF | sudo tee /var/www/local-demo/index.html > /dev/null
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Local Revoked Demo — local-demo.test</title>
+  <link rel="stylesheet" href="https://$DOM/portal-theme.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Pre-Revoked Certificate Demo <span class="brand-pill">local-demo.test</span></div>
+      <nav class="nav">
+        <a href="https://$DOM/home.html">Lab Home</a>
+        <a href="https://$DOM/index.php">CA Portal</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="card">
+      <h2>Revoked Certificate Test Page <span class="badge badge-r">Status: REVOKED</span></h2>
+      <p>This site intentionally presents a certificate revoked in <code>DVSubCA</code> (<code>dvsubca.crl</code> / OCSP port <code>8888</code>) with reason <code>keyCompromise</code>.</p>
+      <p>A properly configured Firefox or LibreWolf client using <code>policies.json</code> and <code>user.js</code> CRL testing blocks this page with <code>SEC_ERROR_REVOKED_CERTIFICATE</code>.</p>
+    </div>
+  </main>
+</body>
+</html>
+EOF
+}
+
+install_portal_static_pages "$DOMAIN"
 
 # Generate 3 synthetic PDF lab reports & sign with OpenSSL CMS (R8)
 sudo python3 - << 'PYEOF'
@@ -765,10 +1099,11 @@ sudo tee /var/www/doctor/index.php > /dev/null << EOF
 \$ca_chain = "/etc/ssl/certs/dhrubotara-ca-chain.pem";
 \$dv_crl   = "/var/www/html/crl/dvsubca.crl";
 \$ov_crl   = "/var/www/html/crl/ovsubca.crl";
+\$ev_crl   = "/var/www/html/crl/evsubca.crl";
 \$res_msg  = "";
 \$res_cls  = "info";
 
-function verify_pdf_report(\$pdf_path, \$p7s_path, \$ca_chain, \$dv_crl, \$ov_crl) {
+function verify_pdf_report(\$pdf_path, \$p7s_path, \$ca_chain, \$crls) {
     if (!file_exists(\$pdf_path) || !file_exists(\$p7s_path)) {
         return ["err", "Missing PDF or .p7s signature file."];
     }
@@ -784,111 +1119,185 @@ function verify_pdf_report(\$pdf_path, \$p7s_path, \$ca_chain, \$dv_crl, \$ov_cr
     }
     \$subj = trim((string)shell_exec("openssl x509 -in " . escapeshellarg(\$tmp_signer) . " -subject -noout 2>/dev/null"));
     \$ser  = strtoupper(str_replace("serial=", "", trim((string)shell_exec("openssl x509 -in " . escapeshellarg(\$tmp_signer) . " -serial -noout 2>/dev/null"))));
-    // Check CRL revocation against DV & OV CRLs
-    \$tmp_crl = tempnam(sys_get_temp_dir(), 'crl');
-    shell_exec("cat " . escapeshellarg(\$ca_chain) . " > " . escapeshellarg(\$tmp_crl));
-    \$dv_txt = (string)shell_exec("openssl crl -in " . escapeshellarg(\$dv_crl) . " -text -noout 2>/dev/null");
-    \$ov_txt = (string)shell_exec("openssl crl -in " . escapeshellarg(\$ov_crl) . " -text -noout 2>/dev/null");
-    @unlink(\$tmp_signer); @unlink(\$tmp_crl);
-    if (\$ser !== "" && (stripos(\$dv_txt, "Serial Number: \$ser") !== false || stripos(\$ov_txt, "Serial Number: \$ser") !== false)) {
-        return ["warn", "FLAGGED — Cryptographic signature matches file, BUT Signer Certificate (Serial \$ser) is REVOKED in CRL!\nSigner: \$subj"];
+    @unlink(\$tmp_signer);
+    foreach (\$crls as \$crl_path) {
+        if (!file_exists(\$crl_path)) continue;
+        \$crl_txt = (string)shell_exec("openssl crl -in " . escapeshellarg(\$crl_path) . " -text -noout 2>/dev/null");
+        if (\$ser !== "" && stripos(\$crl_txt, "Serial Number: \$ser") !== false) {
+            return ["warn", "FLAGGED — Cryptographic signature matches file, BUT Signer Certificate (Serial \$ser) is REVOKED in CRL!\nSigner: \$subj"];
+        }
     }
     return ["ok", "VERIFIED GENUINE — Authentic Dhrubotara Diagnostics PDF report.\nSigner: \$subj\nSerial: \$ser (Not Revoked)"];
 }
 
 if (isset(\$_POST['sample_case'])) {
     \$c = \$_POST['sample_case'];
+    \$crls = [\$dv_crl, \$ov_crl, \$ev_crl];
     if (\$c === 'genuine') {
-        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$crls);
     } elseif (\$c === 'tampered') {
-        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001-tampered.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1001-tampered.pdf", "/var/www/portal/reports/report-1001.pdf.p7s", \$ca_chain, \$crls);
     } elseif (\$c === 'revoked') {
-        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1002-revoked.pdf", "/var/www/portal/reports/report-1002-revoked.pdf.p7s", \$ca_chain, \$dv_crl, \$ov_crl);
+        [\$res_cls, \$res_msg] = verify_pdf_report("/var/www/portal/reports/report-1002-revoked.pdf", "/var/www/portal/reports/report-1002-revoked.pdf.p7s", \$ca_chain, \$crls);
     }
 } elseif (isset(\$_FILES['pdf_file'], \$_FILES['p7s_file']) && is_uploaded_file(\$_FILES['pdf_file']['tmp_name']) && is_uploaded_file(\$_FILES['p7s_file']['tmp_name'])) {
-    [\$res_cls, \$res_msg] = verify_pdf_report(\$_FILES['pdf_file']['tmp_name'], \$_FILES['p7s_file']['tmp_name'], \$ca_chain, \$dv_crl, \$ov_crl);
+    [\$res_cls, \$res_msg] = verify_pdf_report(\$_FILES['pdf_file']['tmp_name'], \$_FILES['p7s_file']['tmp_name'], \$ca_chain, [\$dv_crl, \$ov_crl, \$ev_crl]);
 }
 ?>
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Doctor Portal — PDF Verifier</title>
-<style>body{font-family:Arial,sans-serif;background:#f4f6f9;margin:30px}.card{max-width:860px;margin:auto;background:#fff;padding:24px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}.ok{background:#c6f6d5;border-left:5px solid #2f855a;padding:12px;white-space:pre-wrap}.err{background:#fed7d7;border-left:5px solid #c53030;padding:12px;white-space:pre-wrap}.warn{background:#fefcbf;border-left:5px solid #d69e2e;padding:12px;white-space:pre-wrap}button{padding:9px 14px;background:#2b6cb0;color:#fff;border:0;border-radius:4px;cursor:pointer;margin:6px 6px 6px 0}</style>
-</head><body><div class="card">
-<h1>Referring Doctor Portal — PDF Report Verifier (<code>doctor.$DOMAIN</code>)</h1>
-<p>Verify any forwarded patient PDF report using its detached OpenSSL CMS signature (<code>.p7s</code>) against Dhrubotara Issuing CA + CRLs.</p>
-<?php if (\$res_msg !== ""): ?><div class="<?= htmlspecialchars(\$res_cls) ?>"><?= htmlspecialchars(\$res_msg) ?></div><?php endif; ?>
-<h3>1. One-Click Lab Report Verification Demos (R8)</h3>
-<form method="post">
-  <button type="submit" name="sample_case" value="genuine">Verify Genuine Report (report-1001.pdf)</button>
-  <button type="submit" name="sample_case" value="tampered" style="background:#c53030;">Verify Edited/Tampered Copy</button>
-  <button type="submit" name="sample_case" value="revoked" style="background:#b7791f;">Verify Revoked Signer Report</button>
-</form>
-<h3>2. Upload &amp; Verify Custom PDF + .p7s Signature</h3>
-<form method="post" enctype="multipart/form-data">
-  <p>PDF File: <input type="file" name="pdf_file" required></p>
-  <p>Signature (.p7s): <input type="file" name="p7s_file" required></p>
-  <button type="submit">Verify Uploaded Report</button>
-</form>
-<p><a href="https://portal.$DOMAIN/">Patient Portal</a> | <a href="https://$DOMAIN/home.html">Home</a></p>
-</div></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doctor Portal — PDF Verifier (doctor.$DOMAIN)</title>
+  <link rel="stylesheet" href="https://$DOMAIN/portal-theme.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Referring Doctor Verifier <span class="brand-pill">doctor.$DOMAIN</span></div>
+      <nav class="nav">
+        <a href="https://$DOMAIN/home.html">Lab Home</a>
+        <a href="https://portal.$DOMAIN/">Patient Portal</a>
+        <a href="/" class="active">Doctor Verifier</a>
+        <a href="https://$DOMAIN/index.php">CA Portal</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Referring Doctor Portal — PDF Report Verifier</h1>
+        <p>Verify any forwarded patient PDF report using its detached OpenSSL CMS signature (<code>.p7s</code>) against Dhrubotara's Issuing CA chain and live CRLs.</p>
+      </div>
+      <span class="badge badge-v">CMS + CRL Verification</span>
+    </section>
+    <?php if (\$res_msg !== ""): ?>
+      <div class="alert <?= htmlspecialchars(\$res_cls) ?>"><?= htmlspecialchars(\$res_msg) ?></div>
+    <?php endif; ?>
+    <div class="grid-2">
+      <div class="card">
+        <h2>1. One-Click Lab Report Verification Demos (R8)</h2>
+        <p style="color:var(--muted);">Test all three security outcomes directly without downloading files manually:</p>
+        <form method="post">
+          <button type="submit" class="btn-green" name="sample_case" value="genuine">Verify Genuine Report (report-1001.pdf)</button>
+          <button type="submit" class="btn-red" name="sample_case" value="tampered">Verify Edited/Tampered Copy</button>
+          <button type="submit" class="btn-amber" name="sample_case" value="revoked">Verify Revoked Signer Report</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>2. Upload &amp; Verify Custom PDF + .p7s Signature</h2>
+        <form method="post" enctype="multipart/form-data">
+          <label>PDF Report File (.pdf)</label>
+          <input type="file" name="pdf_file" required style="color:var(--text);">
+          <label>Detached CMS Signature (.p7s)</label>
+          <input type="file" name="p7s_file" required style="color:var(--text);">
+          <button type="submit">Verify Uploaded Report</button>
+        </form>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
 EOF
 
 # Branch Upload Service (mTLS Protected — R6)
-sudo tee /var/www/upload/index.php > /dev/null << 'EOF'
+sudo tee /var/www/upload/index.php > /dev/null << EOF
 <?php
-$log_file = "/var/log/dhrubotara-upload.log";
-$verify   = $_SERVER['SSL_CLIENT_VERIFY'] ?? 'NONE';
-$dn       = $_SERVER['SSL_CLIENT_S_DN'] ?? 'UNKNOWN';
-$eku      = $_SERVER['SSL_CLIENT_CERT_RFC4523_CEA'] ?? '';
-$cert_pem = $_SERVER['SSL_CLIENT_CERT'] ?? '';
-$ip       = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+\$log_file = "/var/log/dhrubotara-upload.log";
+\$verify   = \$_SERVER['SSL_CLIENT_VERIFY'] ?? 'NONE';
+\$dn       = \$_SERVER['SSL_CLIENT_S_DN'] ?? 'UNKNOWN';
+\$cert_pem = \$_SERVER['SSL_CLIENT_CERT'] ?? '';
+\$ip       = \$_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
 
-// Enforce clientAuth EKU and reject serverAuth-only certs (wrong-type cert protection)
-$eku_ok = false;
-if ($cert_pem !== '') {
-    $tmp = tempnam(sys_get_temp_dir(), 'mcert');
-    file_put_contents($tmp, $cert_pem);
-    $txt = (string)shell_exec("openssl x509 -in " . escapeshellarg($tmp) . " -text -noout 2>/dev/null");
-    @unlink($tmp);
-    if (strpos($txt, 'TLS Web Client Authentication') !== false) {
-        $eku_ok = true;
+\$eku_ok = false;
+if (\$cert_pem !== '') {
+    \$tmp = tempnam(sys_get_temp_dir(), 'mcert');
+    file_put_contents(\$tmp, \$cert_pem);
+    \$txt = (string)shell_exec("openssl x509 -in " . escapeshellarg(\$tmp) . " -text -noout 2>/dev/null");
+    @unlink(\$tmp);
+    if (strpos(\$txt, 'TLS Web Client Authentication') !== false) {
+        \$eku_ok = true;
     }
 }
 
-if ($verify !== 'SUCCESS' || !$eku_ok) {
-    $reason = ($verify !== 'SUCCESS') ? "SSL_CLIENT_VERIFY=$verify" : "Wrong certificate type (missing TLS Web Client Authentication EKU)";
-    @file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [REFUSED] ip=$ip dn=\"$dn\" reason=\"$reason\"\n", FILE_APPEND);
+if (\$verify !== 'SUCCESS' || !\$eku_ok) {
+    \$reason = (\$verify !== 'SUCCESS') ? "SSL_CLIENT_VERIFY=\$verify" : "Wrong certificate type (missing TLS Web Client Authentication EKU)";
+    @file_put_contents(\$log_file, gmdate('Y-m-d H:i:s') . " UTC [REFUSED] ip=\$ip dn=\"\$dn\" reason=\"\$reason\"\n", FILE_APPEND);
     http_response_code(403);
-    echo "403 Forbidden — Branch mTLS upload refused ($reason). Nothing stored.\n";
+    echo "403 Forbidden — Branch mTLS upload refused (\$reason). Nothing stored.\n";
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $sample_id = preg_replace('/[^a-zA-Z0-9._-]/', '_', $_POST['sample_id'] ?? ('sample_' . time()));
-    $payload   = $_POST['payload'] ?? 'synthetic-sample-registration';
-    @file_put_contents("/var/www/upload/received/{$sample_id}.txt", "DN: $dn\n$payload\n");
-    @file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [ACCEPTED] ip=$ip dn=\"$dn\" sample=$sample_id\n", FILE_APPEND);
-    echo "UPLOAD ACCEPTED (mTLS verified): $sample_id stored.\n";
-    exit;
+\$upload_msg = "";
+if (\$_SERVER['REQUEST_METHOD'] === 'POST') {
+    \$sample_id = preg_replace('/[^a-zA-Z0-9._-]/', '_', \$_POST['sample_id'] ?? ('sample_' . time()));
+    \$payload   = \$_POST['payload'] ?? 'synthetic-sample-registration';
+    @file_put_contents("/var/www/upload/received/{\$sample_id}.txt", "DN: \$dn\n\$payload\n");
+    @file_put_contents(\$log_file, gmdate('Y-m-d H:i:s') . " UTC [ACCEPTED] ip=\$ip dn=\"\$dn\" sample=\$sample_id\n", FILE_APPEND);
+    if (strpos(\$_SERVER['HTTP_USER_AGENT'] ?? '', 'curl') !== false) {
+        echo "UPLOAD ACCEPTED (mTLS verified): \$sample_id stored.\n";
+        exit;
+    }
+    \$upload_msg = "UPLOAD ACCEPTED (mTLS verified): \$sample_id stored.";
 }
-@file_put_contents($log_file, gmdate('Y-m-d H:i:s') . " UTC [MTLS-OK] ip=$ip dn=\"$dn\"\n", FILE_APPEND);
+@file_put_contents(\$log_file, gmdate('Y-m-d H:i:s') . " UTC [MTLS-OK] ip=\$ip dn=\"\$dn\"\n", FILE_APPEND);
 ?>
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Branch Upload Service (mTLS)</title></head>
-<body style="font-family:Arial,sans-serif;margin:30px;">
-<h1>Dhrubotara Branch Upload Service (mTLS Verified)</h1>
-<p><strong>Authenticated Client DN:</strong> <code><?= htmlspecialchars($dn) ?></code></p>
-<form method="post">
-  <p>Sample ID: <input type="text" name="sample_id" value="SMP-2026-001"></p>
-  <p>Synthetic Payload: <input type="text" name="payload" value="CBC sample batch"></p>
-  <button type="submit">Upload Sample Registration</button>
-</form>
-</body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Branch Upload Service (mTLS) — upload.$DOMAIN</title>
+  <link rel="stylesheet" href="https://$DOMAIN/portal-theme.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Branch Upload Service <span class="brand-pill">mTLS Required</span></div>
+      <nav class="nav">
+        <a href="https://$DOMAIN/home.html">Lab Home</a>
+        <a href="https://$DOMAIN/index.php">CA Portal</a>
+        <a href="/" class="active">Branch Upload</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Dhrubotara Branch Upload Service (mTLS Verified)</h1>
+        <p><strong>Authenticated Client DN:</strong> <code><?= htmlspecialchars(\$dn) ?></code></p>
+      </div>
+      <span class="badge badge-v">clientAuth EKU Verified</span>
+    </section>
+    <?php if (\$upload_msg !== ""): ?>
+      <div class="alert ok"><?= htmlspecialchars(\$upload_msg) ?></div>
+    <?php endif; ?>
+    <div class="card">
+      <h2>Submit Synthetic Sample Registration</h2>
+      <form method="post">
+        <label>Sample Batch ID</label>
+        <input type="text" name="sample_id" value="SMP-2026-001" required>
+        <label>Synthetic Payload</label>
+        <input type="text" name="payload" value="CBC sample batch (synthetic)" required>
+        <button type="submit" class="btn-green">Upload Sample Registration</button>
+      </form>
+    </div>
+  </main>
+</body>
+</html>
 EOF
 
-# Global OCSP Stapling & HTTP->HTTPS Redirect (R5)
+# Global OCSP Stapling & HTTP->HTTPS Redirect (R5) — CRL/Trust downloads exempted over plain HTTP
 sudo tee /etc/apache2/sites-available/000-default.conf > /dev/null << EOF
 <VirtualHost *:80>
     ServerName $DOMAIN
     ServerAlias *.$DOMAIN local-demo.test www.local-demo.test
     DocumentRoot /var/www/html
+
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
 
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/RootCA\.pem$
@@ -909,6 +1318,11 @@ sudo tee "/etc/apache2/sites-available/$DOMAIN-ssl.conf" > /dev/null << EOF
     SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
     SSLUseStapling on
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
 </VirtualHost>
 EOF
 
@@ -920,6 +1334,10 @@ sudo tee "/etc/apache2/sites-available/portal.$DOMAIN-ssl.conf" > /dev/null << E
     SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
     SSLUseStapling on
+    <Directory /var/www/portal>
+        Options -Indexes +FollowSymLinks
+        Require all granted
+    </Directory>
 </VirtualHost>
 EOF
 
@@ -931,6 +1349,10 @@ sudo tee "/etc/apache2/sites-available/doctor.$DOMAIN-ssl.conf" > /dev/null << E
     SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
     SSLUseStapling on
+    <Directory /var/www/doctor>
+        Options -Indexes +FollowSymLinks
+        Require all granted
+    </Directory>
 </VirtualHost>
 EOF
 
@@ -945,9 +1367,13 @@ sudo tee "/etc/apache2/sites-available/upload.$DOMAIN-ssl.conf" > /dev/null << E
     SSLVerifyDepth 2
     SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem
     SSLCARevocationCheck chain
-    SSLCARevocationFile /var/www/html/crl/dvsubca.crl
+    SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem
     SSLOptions +ExportCertData +StdEnvVars
     SSLUseStapling on
+    <Directory /var/www/upload>
+        Options -Indexes +FollowSymLinks
+        Require all granted
+    </Directory>
 </VirtualHost>
 EOF
 
@@ -976,7 +1402,7 @@ EOF
 
 sudo a2ensite "$DOMAIN-ssl.conf" "portal.$DOMAIN-ssl.conf" "doctor.$DOMAIN-ssl.conf" "upload.$DOMAIN-ssl.conf" "revoke-demo.$DOMAIN-ssl.conf" local-demo.test-ssl.conf
 
-# Bonus (Extension X4): Append-only SHA-256 Issuance Audit Log + Policy Alerts
+# Append-only SHA-256 Issuance Audit Log + Policy Alerts (Extension X4)
 sudo tee /usr/local/bin/pki_audit_log.sh > /dev/null << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -999,7 +1425,17 @@ fi
 EOF
 sudo chmod 755 /usr/local/bin/pki_audit_log.sh
 
-# Revoke System Helper: revokes cert, updates CRL, restarts OCSP, AND removes HTTPS vhost!
+# Helper to combine all Sub-CA PEM CRLs for Apache mTLS SSLCARevocationFile
+sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
+  > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
+chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
+EOF
+sudo chmod 755 /usr/local/bin/rebuild_combined_crl.sh
+
+# Revoke System Helper: revokes cert, updates CRL, restarts matching tier OCSP, removes HTTPS vhost!
 sudo tee /usr/local/bin/revoke_and_disable_https.sh > /dev/null << EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -1019,8 +1455,8 @@ fi
 openssl ca -config "\$CNF" -revoke "\$CERT_FILE" -crl_reason "\$REASON"
 openssl ca -config "\$CNF" -gencrl -out "\$CRL_OUT"
 cp "\$CRL_OUT" "$HOME/pki/\${TIER_L}subca/crl/\${TIER_L}subca.crl"
+/usr/local/bin/rebuild_combined_crl.sh
 
-# Extract CN and SANs to check if any Apache HTTPS VirtualHost uses this cert -> REMOVE HTTPS
 CN=\$(openssl x509 -in "\$CERT_FILE" -subject -noout | sed -n 's/.*CN *= *//p' | cut -d',' -f1 | tr -d ' ')
 REMOVED_VHOSTS=""
 for SITE in /etc/apache2/sites-enabled/*-ssl.conf; do
@@ -1046,7 +1482,11 @@ BEOF
     fi
 done
 systemctl reload apache2 2>/dev/null || true
-systemctl restart cse487-ocsp.service 2>/dev/null || true
+case "\$TIER_L" in
+    dv) systemctl restart cse487-ocsp.service 2>/dev/null || true ;;
+    ov) systemctl restart cse487-ocsp-ov.service 2>/dev/null || true ;;
+    ev) systemctl restart cse487-ocsp-ev.service 2>/dev/null || true ;;
+esac
 /usr/local/bin/pki_audit_log.sh "REVOKED" "serial=\$SERIAL tier=\$TIER cn=\$CN reason=\$REASON https_removed=[\$REMOVED_VHOSTS]"
 echo "Revoked \$SERIAL (\$TIER), updated CRL, restarted OCSP. Removed HTTPS sites: \${REMOVED_VHOSTS:-none}"
 EOF
@@ -1076,9 +1516,9 @@ done
 EOF
 sudo chmod 755 /usr/local/bin/check_cert_expiry.sh
 
+# Root-only automated site deployment helper
 sudo tee /usr/local/sbin/pki_deploy_site.sh > /dev/null << EOF
 #!/usr/bin/env bash
-# Root-only deployment helper called by the CA portal after admin approval.
 set -euo pipefail
 DOMAIN="\${1:?domain required}"
 TIER="\${2:?tier required}"
@@ -1086,8 +1526,8 @@ SERIAL="\${3:?serial required}"
 KEY_TMP="\${4:?temporary private-key file required}"
 PKI_HOME="$HOME/pki"
 SERVER_IP="$SERVER_IP"
+MAIN_DOMAIN="$DOMAIN"
 
-# Accept ordinary DNS names only (no wildcard, URL, path, or IP address).
 [[ "\$DOMAIN" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$ ]] || { echo "Invalid DNS domain: \$DOMAIN" >&2; exit 2; }
 [[ "\$TIER" =~ ^(DV|OV|EV)$ ]] || { echo "Invalid certificate tier." >&2; exit 2; }
 [[ "\$SERIAL" =~ ^[0-9A-Fa-f]+$ ]] || { echo "Invalid certificate serial." >&2; exit 2; }
@@ -1101,7 +1541,6 @@ SUBCA="\$PKI_HOME/\${TIER_L}subca/certs/\${TIER_L}subca.crt"
 ROOT="\$PKI_HOME/rootca/certs/rootca.crt"
 [[ -s "\$CERT" && -s "\$SUBCA" && -s "\$ROOT" ]] || { echo "Issued certificate chain files not found." >&2; exit 3; }
 
-# Confirm the issued certificate is valid for this hostname and matches the supplied key.
 openssl x509 -in "\$CERT" -checkhost "\$DOMAIN" -noout >/dev/null 2>&1 || { echo "Certificate SAN/CN does not cover \$DOMAIN." >&2; exit 4; }
 CERT_PUB=\$(openssl x509 -in "\$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
 KEY_PUB=\$(openssl pkey -in "\$KEY_TMP" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
@@ -1120,22 +1559,39 @@ install -o root -g root -m 600 "\$KEY_TMP" "\$KEY_DEST"
 
 cat > "\$SITE_ROOT/index.php" << PHP
 <?php
-\$host = htmlspecialchars(\$_SERVER['HTTP_HOST'] ?? '$DOMAIN', ENT_QUOTES, 'UTF-8');
+\\\$host = htmlspecialchars(\\\$_SERVER['HTTP_HOST'] ?? '\$DOMAIN', ENT_QUOTES, 'UTF-8');
 ?>
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title><?php echo \$host; ?></title>
-<style>body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;padding:48px;color:#1f2937}.card{max-width:760px;margin:auto;background:white;padding:32px;border-radius:12px;box-shadow:0 8px 30px #0001}h1{color:#1d4ed8}code{background:#eef2ff;padding:3px 7px;border-radius:5px}</style></head>
-<body><main class="card"><h1>Welcome to <?php echo \$host; ?></h1>
-<p>This website was automatically deployed by the ACME CA Admin Portal.</p>
-<p>Domain: <code><?php echo \$host; ?></code></p>
-<p>HTTPS certificate: issued and installed successfully.</p></main></body></html>
+<title><?php echo \\\$host; ?> — Secured by Dhrubotara PKI</title>
+<link rel="stylesheet" href="https://\$MAIN_DOMAIN/portal-theme.css">
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <div class="brand">Issued Domain Portal <span class="brand-pill"><?php echo \\\$host; ?></span></div>
+    <nav class="nav"><a href="https://\$MAIN_DOMAIN/home.html">Lab Home</a><a href="https://\$MAIN_DOMAIN/index.php">CA Portal</a></nav>
+  </div></header>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Welcome to <?php echo \\\$host; ?></h1>
+        <p>Automatically provisioned by the ACME CA Admin Portal with BIND9 authoritative DNS and Apache2 HTTPS (TLS 1.2/1.3 + HSTS).</p>
+      </div>
+      <span class="badge badge-v">Verified Certificate Chain</span>
+    </section>
+    <div class="card">
+      <h2>Deployment Details</h2>
+      <p><strong>Hostname:</strong> <code><?php echo \\\$host; ?></code></p>
+      <p><strong>Issuing Tier:</strong> <code>\$TIER Sub-CA</code> &bull; <strong>Serial:</strong> <code>\$SERIAL</code></p>
+      <p><strong>Server IP:</strong> <code>\$SERVER_IP</code></p>
+    </div>
+  </main>
+</body></html>
 PHP
 chown -R root:www-data "\$SITE_ROOT"
 chmod 755 "\$SITE_ROOT"
 chmod 644 "\$SITE_ROOT/index.php"
 
-# Create a dedicated authoritative lab DNS zone for this issued hostname.
 if ! grep -Fq "zone \"\$DOMAIN\"" /etc/bind/named.conf.local; then
     cat >> /etc/bind/named.conf.local << ZONE
 
@@ -1147,7 +1603,7 @@ ZONE
 fi
 ZONE_SERIAL=\$(date -u +%s)
 cat > "\$ZONE_FILE" << ZONE
-\$TTL 300
+\\\$TTL 300
 @ IN SOA ns1.\$DOMAIN. admin.\$DOMAIN. (\$ZONE_SERIAL 3600 900 604800 300)
 @ IN NS ns1.\$DOMAIN.
 ns1 IN A \$SERVER_IP
@@ -1189,11 +1645,11 @@ EOF
 sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
 
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
 EOF
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 
-sudo apt install -y php libapache2-mod-php php-sqlite3
+sudo apt install -y php libapache2-mod-php php-sqlite3 php-mbstring
 
 # Generate a real, valid PDF file for /var/www/html/instructions.pdf
 sudo python3 - "$DOMAIN" "$SERVER_IP" << 'PYEOF'
@@ -1207,7 +1663,7 @@ lines = [
     "======================================================================",
     f"Primary Domain: {domain}   |   Server IP: {server_ip}",
     "",
-    "1. RECOMMENDED: Generate Private Key & CSR Locally on Your Own Device",
+    "1. RECOMMENDED: Generate Private Key & CSR Locally (or via Browser WebCrypto)",
     "   Never generate production private keys on a remote web server.",
     "   Run on your trusted device:",
     f"     openssl req -new -newkey rsa:2048 -nodes -keyout site.key -out site.csr \\",
@@ -1281,7 +1737,6 @@ with open("/var/www/html/instructions.pdf", "wb") as f:
 PYEOF
 
 sudo chmod 644 /var/www/html/instructions.pdf
-# Allow www-data to traverse $HOME and $HOME/pki without opening private rootca.key (which stays chmod 000)
 chmod o+x "$HOME"
 chmod o+x "$HOME/pki"
 sudo chown -R www-data:www-data /var/lib/ca-portal
@@ -1296,13 +1751,20 @@ for TIER in dv ov ev; do
 done
 sudo chown -R "$USER":www-data /var/www/html/crl
 sudo chmod -R 775 /var/www/html/crl
+sudo /usr/local/bin/rebuild_combined_crl.sh
 sudo /usr/local/bin/check_cert_expiry.sh || true
 
 ADMIN_U_B64=$(printf '%s' "$PORTAL_ADMIN_USER" | base64 -w0)
 ADMIN_P_B64=$(printf '%s' "$PORTAL_ADMIN_PASS" | base64 -w0)
 
+write_portal_index_php() {
 sudo tee /var/www/html/index.php > /dev/null << EOF
 <?php
+session_set_cookie_params([
+    'httponly' => true,
+    'samesite' => 'Lax',
+    'secure'   => (!empty(\$_SERVER['HTTPS']) && \$_SERVER['HTTPS'] !== 'off'),
+]);
 session_start();
 
 \$base_pki     = "$HOME/pki";
@@ -1346,6 +1808,23 @@ EOF
 
 sudo tee -a /var/www/html/index.php > /dev/null << 'EOF'
 
+function pki_hash_password(string $pw): string {
+    $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    return password_hash($pw, $algo);
+}
+
+function csrf_token(): string {
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function verify_csrf(): bool {
+    $tok = $_POST['csrf_token'] ?? '';
+    return is_string($tok) && hash_equals($_SESSION['csrf_token'] ?? '', $tok);
+}
+
 // Public CA / CRL downloads
 if (isset($_GET['download'])) {
     $dl = $_GET['download'];
@@ -1367,11 +1846,32 @@ if (isset($_GET['download'])) {
 
 $db = new PDO('sqlite:/var/lib/ca-portal/portal.db');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->exec('PRAGMA journal_mode=WAL');
+$db->exec('PRAGMA foreign_keys=ON');
 $db->exec("CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'user'
+    role TEXT NOT NULL DEFAULT 'user',
+    email TEXT DEFAULT '',
+    failed_attempts INTEGER DEFAULT 0,
+    locked_until TEXT DEFAULT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+)");
+// Safe column migration for upgraded databases
+$cols = array_column($db->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC), 'name');
+if (!in_array('email', $cols, true))           $db->exec("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''");
+if (!in_array('failed_attempts', $cols, true)) $db->exec("ALTER TABLE users ADD COLUMN failed_attempts INTEGER DEFAULT 0");
+if (!in_array('locked_until', $cols, true))    $db->exec("ALTER TABLE users ADD COLUMN locked_until TEXT DEFAULT NULL");
+
+$db->exec("CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
 )");
 $db->exec("CREATE TABLE IF NOT EXISTS user_certs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1389,29 +1889,42 @@ $db->exec("CREATE TABLE IF NOT EXISTS hosted_domains (
     created_at TEXT NOT NULL,
     PRIMARY KEY(tier, serial)
 )");
+$db->exec("CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_serial TEXT,
+    result TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+)");
 
 $stmt = $db->prepare("SELECT COUNT(*) FROM users WHERE username = ?");
 $stmt->execute([$seed_admin_u]);
 if ((int)$stmt->fetchColumn() === 0) {
-    $ins = $db->prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')");
-    $ins->execute([$seed_admin_u, password_hash($seed_admin_p, PASSWORD_DEFAULT)]);
+    $ins = $db->prepare("INSERT INTO users (username, password_hash, role, email) VALUES (?, ?, 'admin', ?)");
+    $ins->execute([$seed_admin_u, pki_hash_password($seed_admin_p), $pgp_email]);
 }
 
-$auth_msg      = "";
-$msg           = "";
-$chain_out     = "";
-$gen_key       = "";
-$gen_pub       = "";
-$gen_csr       = "";
-$gen_self      = "";
-$util_out      = "";
-$util_label    = "";
-$decoded_info  = "";
-$issued_cn     = "cert";
-$issued_tier   = "";
+$auth_msg        = "";
+$auth_cls        = "info";
+$reset_demo_link = "";
+$msg             = "";
+$msg_cls         = "info";
+$chain_out       = "";
+$leaf_out        = "";
+$subca_out       = "";
+$gen_key         = "";
+$gen_pub         = "";
+$gen_csr         = "";
+$gen_self        = "";
+$util_out        = "";
+$util_label      = "";
+$decoded_info    = "";
+$issued_cn       = "cert";
+$issued_tier     = "";
 $deployed_domain = "";
-$pgp_out       = "";
-$pgp_sigs      = "";
+$pgp_out         = "";
+$pgp_sigs        = "";
 
 if (isset($_GET['logout'])) {
     session_destroy();
@@ -1419,36 +1932,149 @@ if (isset($_GET['logout'])) {
     exit;
 }
 
+// Authenticated certificate download (ownership enforced server-side)
+if (!empty($_SESSION['user_id']) && isset($_GET['dl_cert'], $_GET['tier'], $_GET['part'])) {
+    $dl_ser  = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $_GET['dl_cert']));
+    $dl_tier = strtoupper($_GET['tier']);
+    $dl_part = $_GET['part'];
+    if (isset($tiers[$dl_tier])) {
+        $chk = $db->prepare("SELECT user_id FROM user_certs WHERE serial = ? AND tier = ?");
+        $chk->execute([$dl_ser, $dl_tier]);
+        $owner_id = $chk->fetchColumn();
+        if (($_SESSION['role'] ?? '') !== 'admin' && (int)$owner_id !== (int)$_SESSION['user_id']) {
+            http_response_code(403);
+            exit("403 Forbidden: you do not own certificate serial $dl_ser.");
+        }
+        $leaf_path = "{$tiers[$dl_tier]['newcerts']}/{$dl_ser}.pem";
+        if (!file_exists($leaf_path)) {
+            http_response_code(404);
+            exit("Certificate not found.");
+        }
+        $leaf_txt = file_get_contents($leaf_path);
+        header('Content-Type: application/x-pem-file');
+        if ($dl_part === 'leaf') {
+            header("Content-Disposition: attachment; filename=\"{$dl_tier}_{$dl_ser}_leaf.crt\"");
+            echo $leaf_txt;
+        } elseif ($dl_part === 'subca') {
+            header("Content-Disposition: attachment; filename=\"{$dl_tier}subca.crt\"");
+            echo $tiers[$dl_tier]['subca'];
+        } elseif ($dl_part === 'root') {
+            header("Content-Disposition: attachment; filename=\"rootca.crt\"");
+            echo $rootca_crt;
+        } else {
+            header("Content-Disposition: attachment; filename=\"{$dl_tier}_{$dl_ser}_bundle.pem\"");
+            echo trim($leaf_txt) . "\n" . trim($tiers[$dl_tier]['subca']) . "\n" . trim($rootca_crt) . "\n";
+        }
+        exit;
+    }
+}
+
+// Applicant registration (Argon2id)
 if (isset($_POST['register'])) {
-    $u = trim($_POST['reg_user'] ?? '');
-    $p = $_POST['reg_pass'] ?? '';
-    if (strlen($u) < 3 || strlen($p) < 4) {
-        $auth_msg = "Username must be at least 3 chars and password at least 4 chars.";
+    if (!verify_csrf()) {
+        $auth_msg = "Invalid CSRF token. Please refresh and try again."; $auth_cls = "err";
     } else {
-        try {
-            $ins = $db->prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'user')");
-            $ins->execute([$u, password_hash($p, PASSWORD_DEFAULT)]);
-            $auth_msg = "Account '$u' created! Please log in.";
-        } catch (Exception $e) {
-            $auth_msg = "Username '$u' is already taken.";
+        $u = trim($_POST['reg_user'] ?? '');
+        $e = trim($_POST['reg_email'] ?? '');
+        $p = $_POST['reg_pass'] ?? '';
+        if (strlen($u) < 3 || strlen($p) < 6) {
+            $auth_msg = "Username must be at least 3 characters and password at least 6 characters."; $auth_cls = "err";
+        } else {
+            try {
+                $ins = $db->prepare("INSERT INTO users (username, password_hash, role, email) VALUES (?, ?, 'user', ?)");
+                $ins->execute([$u, pki_hash_password($p), $e]);
+                $auth_msg = "Account '$u' created with Argon2id password hash! You may now log in."; $auth_cls = "ok";
+            } catch (Exception $ex) {
+                $auth_msg = "Username '$u' is already taken."; $auth_cls = "err";
+            }
         }
     }
 }
 
+// Login with 5-attempt rate limiting & 5-minute persistent lockout
 if (isset($_POST['login'])) {
-    $u = trim($_POST['log_user'] ?? '');
-    $p = $_POST['log_pass'] ?? '';
-    $stmt = $db->prepare("SELECT id, username, password_hash, role FROM users WHERE username = ?");
-    $stmt->execute([$u]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($row && password_verify($p, $row['password_hash'])) {
-        $_SESSION['user_id']  = (int)$row['id'];
-        $_SESSION['username'] = $row['username'];
-        $_SESSION['role']     = $row['role'];
-        header("Location: index.php");
-        exit;
+    if (!verify_csrf()) {
+        $auth_msg = "Invalid CSRF token. Please refresh and try again."; $auth_cls = "err";
     } else {
-        $auth_msg = "Invalid username or password.";
+        $u = trim($_POST['log_user'] ?? '');
+        $p = $_POST['log_pass'] ?? '';
+        $stmt = $db->prepare("SELECT * FROM users WHERE username = ?");
+        $stmt->execute([$u]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            if (!empty($row['locked_until']) && strtotime($row['locked_until']) > time()) {
+                $rem = ceil((strtotime($row['locked_until']) - time()) / 60);
+                $auth_msg = "Account temporarily locked due to repeated failed attempts. Try again in {$rem} minute(s).";
+                $auth_cls = "err";
+            } elseif (password_verify($p, $row['password_hash'])) {
+                $db->prepare("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?")->execute([$row['id']]);
+                session_regenerate_id(true);
+                $_SESSION['user_id']  = (int)$row['id'];
+                $_SESSION['username'] = $row['username'];
+                $_SESSION['role']     = $row['role'];
+                header("Location: index.php");
+                exit;
+            } else {
+                $attempts = (int)$row['failed_attempts'] + 1;
+                $lock = ($attempts >= 5) ? gmdate('Y-m-d H:i:s', time() + 300) : null;
+                $db->prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")->execute([$attempts, $lock, $row['id']]);
+                $auth_msg = ($attempts >= 5)
+                    ? "Account temporarily locked due to repeated failed attempts. Try again later."
+                    : "Invalid username or password (attempt {$attempts}/5).";
+                $auth_cls = "err";
+            }
+        } else {
+            $auth_msg = "Invalid username or password."; $auth_cls = "err";
+        }
+    }
+}
+
+// Tokenized Password Reset Request (SHA-256 token hash, 15-min expiry, single-use)
+if (isset($_POST['request_reset'])) {
+    if (!verify_csrf()) {
+        $auth_msg = "Invalid CSRF token."; $auth_cls = "err";
+    } else {
+        $ru = trim($_POST['reset_user'] ?? '');
+        $stmt = $db->prepare("SELECT id, username FROM users WHERE username = ?");
+        $stmt->execute([$ru]);
+        $urow = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($urow) {
+            $raw_tok = bin2hex(random_bytes(32));
+            $tok_hash = hash('sha256', $raw_tok);
+            $exp = gmdate('Y-m-d H:i:s', time() + 900);
+            $db->prepare("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+               ->execute([$urow['id'], $tok_hash, $exp]);
+            $reset_demo_link = "?reset_token=" . urlencode($raw_tok);
+            $auth_msg = "Single-use password reset token generated (valid for 15 minutes; SHA-256 hash stored in SQLite).";
+            $auth_cls = "ok";
+        } else {
+            $auth_msg = "If that account exists, a reset token has been generated."; $auth_cls = "info";
+        }
+    }
+}
+
+if (isset($_POST['confirm_reset'])) {
+    if (!verify_csrf()) {
+        $auth_msg = "Invalid CSRF token."; $auth_cls = "err";
+    } else {
+        $raw_tok = trim($_POST['reset_token_val'] ?? '');
+        $new_pw  = $_POST['new_password'] ?? '';
+        if (strlen($new_pw) < 6) {
+            $auth_msg = "New password must be at least 6 characters."; $auth_cls = "err";
+        } else {
+            $tok_hash = hash('sha256', $raw_tok);
+            $stmt = $db->prepare("SELECT * FROM password_resets WHERE token_hash = ? AND used = 0 ORDER BY id DESC LIMIT 1");
+            $stmt->execute([$tok_hash]);
+            $rrow = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($rrow && strtotime($rrow['expires_at'] . ' UTC') > time()) {
+                $db->prepare("UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?")
+                   ->execute([pki_hash_password($new_pw), $rrow['user_id']]);
+                $db->prepare("UPDATE password_resets SET used = 1 WHERE id = ?")->execute([$rrow['id']]);
+                $auth_msg = "Password updated successfully (reset token consumed). You may now log in."; $auth_cls = "ok";
+            } else {
+                $auth_msg = "Invalid, expired, or already-used password reset token."; $auth_cls = "err";
+            }
+        }
     }
 }
 
@@ -1457,12 +2083,8 @@ $uid       = $_SESSION['user_id'] ?? 0;
 $uname     = $_SESSION['username'] ?? '';
 $urole     = $_SESSION['role'] ?? 'user';
 
-if ($logged_in && isset($_POST['accept_keygen_risk'])) {
-    $_SESSION['risk_accepted'] = true;
-}
-if ($logged_in && isset($_POST['reset_keygen_risk'])) {
-    unset($_SESSION['risk_accepted']);
-}
+if ($logged_in && isset($_POST['accept_keygen_risk']) && verify_csrf()) $_SESSION['risk_accepted'] = true;
+if ($logged_in && isset($_POST['reset_keygen_risk']) && verify_csrf()) unset($_SESSION['risk_accepted']);
 $risk_accepted = !empty($_SESSION['risk_accepted']);
 
 function sanitize_dn_val($val, $fallback = '') {
@@ -1489,8 +2111,8 @@ function build_san_line($san_raw, $fallback_cn = '') {
     return !empty($san_list) ? implode(', ', array_unique($san_list)) : '';
 }
 
-// 1A. Workbench: Generate Key Pair (+ optional CSR / Self-Signed Cert) — never stored on server
-if ($logged_in && $risk_accepted && isset($_POST['gen_workbench'])) {
+// 1A. Risk-Gated Server Workbench (Display-only)
+if ($logged_in && $risk_accepted && isset($_POST['gen_workbench']) && verify_csrf()) {
     $safe_cn    = sanitize_dn_val($_POST['cn'] ?? '', "*.$lab_domain");
     $safe_org   = sanitize_dn_val($_POST['org'] ?? '', 'ACME Subscriber');
     $safe_email = sanitize_dn_val($_POST['email'] ?? '', '');
@@ -1549,11 +2171,11 @@ if ($logged_in && $risk_accepted && isset($_POST['gen_workbench'])) {
     }
 
     @unlink($tmp_k); @unlink($tmp_pub); @unlink($tmp_c); @unlink($tmp_s); @unlink($tmp_ext);
-    $msg = "Generated $alg material for CN: $safe_cn (display-only; nothing stored on server).";
+    $msg = "Generated $alg material for CN: $safe_cn (display-only; nothing stored on server)."; $msg_cls = "ok";
 }
 
-// 1B. Cryptool-style Utilities (Derive PubKey, Decode Base64 PubKey, CSR/Self-Signed from Private Key)
-if ($logged_in && isset($_POST['run_key_util'])) {
+// 1B. Cryptool-style Utilities
+if ($logged_in && isset($_POST['run_key_util']) && verify_csrf()) {
     $action   = $_POST['util_action'] ?? 'decode_pub';
     $in_pem   = trim($_POST['util_pem'] ?? '');
     $in_pass  = $_POST['util_pass'] ?? '';
@@ -1567,7 +2189,7 @@ if ($logged_in && isset($_POST['run_key_util'])) {
     $tmp_ext = tempnam(sys_get_temp_dir(), 'uext');
 
     if ($in_pem === '') {
-        $msg = "Error: Please paste a PEM or Base64 key first.";
+        $msg = "Error: Please paste a PEM or Base64 key first."; $msg_cls = "err";
     } elseif ($action === 'decode_pub') {
         $pub_pem = $in_pem;
         if (strpos($pub_pem, 'BEGIN ') === false) {
@@ -1576,7 +2198,7 @@ if ($logged_in && isset($_POST['run_key_util'])) {
         }
         file_put_contents($tmp_in, $pub_pem . "\n");
         $decoded_info = shell_exec("openssl pkey -pubin -in " . escapeshellarg($tmp_in) . " -text -noout 2>&1");
-        $msg = "Decoded Public Key parameters (RSA modulus n / exponent e or ECC curve shown below).";
+        $msg = "Decoded Public Key parameters."; $msg_cls = "ok";
     } else {
         file_put_contents($tmp_in, $in_pem . "\n");
         $pass_arg = $in_pass !== '' ? " -passin " . escapeshellarg("pass:$in_pass") : " -passin pass:";
@@ -1585,7 +2207,7 @@ if ($logged_in && isset($_POST['run_key_util'])) {
             file_put_contents($tmp_out, $util_out);
             $decoded_info = shell_exec("openssl pkey -pubin -in " . escapeshellarg($tmp_out) . " -text -noout 2>&1");
             $util_label = "Derived Public Key (PEM)";
-            $msg = "Derived Public Key from pasted Private Key (not stored on server).";
+            $msg = "Derived Public Key from pasted Private Key."; $msg_cls = "ok";
         } elseif ($action === 'csr_from_key') {
             $san_str = build_san_line($san_raw, $safe_cn);
             $cmd = "openssl req -new -key " . escapeshellarg($tmp_in) . $pass_arg
@@ -1598,9 +2220,9 @@ if ($logged_in && isset($_POST['run_key_util'])) {
                 $util_out = $gen_csr;
                 $util_label = "Generated CSR (auto-filled into Step 2)";
                 $decoded_info = shell_exec("openssl req -in " . escapeshellarg($tmp_out) . " -text -noout 2>&1");
-                $msg = "Generated CSR from existing Private Key.";
+                $msg = "Generated CSR from existing Private Key."; $msg_cls = "ok";
             } else {
-                $msg = "CSR generation failed:\n$cmd_out";
+                $msg = "CSR generation failed:\n$cmd_out"; $msg_cls = "err";
             }
         } elseif ($action === 'self_from_key') {
             $san_str = build_san_line($san_raw, $safe_cn);
@@ -1616,17 +2238,17 @@ if ($logged_in && isset($_POST['run_key_util'])) {
                 $util_out = file_get_contents($tmp_out);
                 $util_label = "Generated Self-Signed Certificate";
                 $decoded_info = shell_exec("openssl x509 -in " . escapeshellarg($tmp_out) . " -text -noout 2>&1");
-                $msg = "Generated Self-Signed Certificate from existing Private Key.";
+                $msg = "Generated Self-Signed Certificate from existing Private Key."; $msg_cls = "ok";
             } else {
-                $msg = "Self-signed certificate generation failed:\n$cmd_out";
+                $msg = "Self-signed certificate generation failed:\n$cmd_out"; $msg_cls = "err";
             }
         }
     }
     @unlink($tmp_in); @unlink($tmp_out); @unlink($tmp_ext);
 }
 
-// 2. Sign Submitted CSR using selected Sub-CA (DV, OV, or EV) with EKU & AI-Impersonation Guard
-if ($logged_in && isset($_POST['submit_csr'])) {
+// 2. Sign Submitted CSR using selected Sub-CA (DV, OV, or EV)
+if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
     $tier = strtoupper($_POST['tier'] ?? 'DV');
     if (!isset($tiers[$tier])) $tier = 'DV';
     $tcfg = $tiers[$tier];
@@ -1640,116 +2262,135 @@ if ($logged_in && isset($_POST['submit_csr'])) {
     $dual_pin    = trim($_POST['dual_pin'] ?? '');
 
     if (empty($csr_pem)) {
-        $msg = "Error: Please paste a valid PEM CSR.";
+        $msg = "Error: Please paste a valid PEM CSR."; $msg_cls = "err";
     } elseif ($urgent_req && $dual_pin !== '2026') {
         shell_exec("sudo /usr/local/bin/pki_audit_log.sh AI_THREAT_BLOCKED " . escapeshellarg("user=$uname urgent_override_without_dual_approval"));
-        $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency certificate issuance requires 2nd IT Officer Dual-Approval PIN. Attempt logged to append-only audit log!";
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'AI_THREAT_BLOCKED', '-', 'Urgent request blocked without dual-approval PIN')")->execute([$uname]);
+        $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency certificate issuance requires 2nd IT Officer Dual-Approval PIN. Attempt logged!";
+        $msg_cls = "err";
     } elseif ($days_req > 365 && $dual_pin !== '2026') {
         shell_exec("sudo /usr/local/bin/pki_audit_log.sh POLICY_ALERT " . escapeshellarg("user=$uname days_requested=$days_req exceeds_365d_policy"));
-        $msg = "POLICY ALERT (Bonus X4): Requested validity ($days_req days) exceeds 365-day certificate policy without Dual-Approval PIN. Blocked and logged!";
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'POLICY_ALERT', '-', ?)")->execute([$uname, "Requested {$days_req}d > 365d without PIN"]);
+        $msg = "POLICY ALERT (Extension X4): Requested validity ($days_req days) exceeds 365-day policy without Dual-Approval PIN. Blocked and logged!";
+        $msg_cls = "err";
     } else {
-        $tmp_csr = tempnam(sys_get_temp_dir(), 'csr');
-        $tmp_crt = tempnam(sys_get_temp_dir(), 'crt');
-        $tmp_ext = tempnam(sys_get_temp_dir(), 'ext');
-        file_put_contents($tmp_csr, $csr_pem . "\n");
-
-        $csr_subj = shell_exec("openssl req -in " . escapeshellarg($tmp_csr) . " -subject -noout 2>/dev/null");
-        $csr_cn = "";
-        if (preg_match('/CN\s*=\s*([^\n,\/]+)/', (string)$csr_subj, $cm)) {
-            $csr_cn = trim($cm[1]);
-            $issued_cn = preg_replace('/[^a-zA-Z0-9._-]/', '_', $csr_cn);
+        // Verify CSR cryptographically via proc_open (no shell interpolation)
+        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = proc_open(['openssl', 'req', '-noout', '-verify'], $desc, $pipes);
+        $csr_ok = false;
+        if (is_resource($proc)) {
+            fwrite($pipes[0], $csr_pem);
+            fclose($pipes[0]);
+            stream_get_contents($pipes[1]); fclose($pipes[1]);
+            $csr_err = stream_get_contents($pipes[2]); fclose($pipes[2]);
+            $csr_ok = (proc_close($proc) === 0);
         }
-
-        if ($cert_type === 'client_cert') {
-            $ku_line  = "keyUsage = critical, digitalSignature\n";
-            $eku_line = "extendedKeyUsage = clientAuth\n";
-        } elseif ($cert_type === 'doc_sign_cert') {
-            $ku_line  = "keyUsage = critical, digitalSignature, nonRepudiation\n";
-            $eku_line = "extendedKeyUsage = codeSigning, emailProtection\n";
+        if (!$csr_ok) {
+            $msg = "CSR cryptographic verification failed: " . trim($csr_err ?? 'Invalid PEM CSR.');
+            $msg_cls = "err";
         } else {
-            $ku_line  = "keyUsage = critical, digitalSignature, keyEncipherment\n";
-            $eku_line = "extendedKeyUsage = serverAuth\n";
-        }
+            $tmp_csr = tempnam(sys_get_temp_dir(), 'csr');
+            $tmp_crt = tempnam(sys_get_temp_dir(), 'crt');
+            $tmp_ext = tempnam(sys_get_temp_dir(), 'ext');
+            file_put_contents($tmp_csr, $csr_pem . "\n");
 
-        $san_str = build_san_line($san_input, $csr_cn);
-        $ext_content = "basicConstraints = CA:FALSE\n"
-                     . $ku_line . $eku_line
-                     . "subjectKeyIdentifier = hash\n"
-                     . "authorityKeyIdentifier = keyid,issuer\n"
-                     . "crlDistributionPoints = URI:{$tcfg['crl_url']}\n"
-                     . "authorityInfoAccess = OCSP;URI:{$tcfg['ocsp_url']}\n";
-        if ($must_staple) {
-            $ext_content .= "tlsfeature = status_request\n";
-        }
-        if ($san_str !== '' && $cert_type === 'server_cert') {
-            $ext_content .= "subjectAltName = $san_str\n";
-        }
-        file_put_contents($tmp_ext, $ext_content);
-
-        $cmd = "openssl ca -batch -days $days_req -config " . escapeshellarg($tcfg['cnf'])
-             . " -in " . escapeshellarg($tmp_csr)
-             . " -out " . escapeshellarg($tmp_crt)
-             . " -extfile " . escapeshellarg($tmp_ext) . " 2>&1";
-        $out = shell_exec($cmd);
-
-        if (file_exists($tmp_crt) && filesize($tmp_crt) > 0) {
-            $leaf_crt = file_get_contents($tmp_crt);
-            $chain_out = trim($leaf_crt) . "\n" . trim($tcfg['subca']) . "\n" . trim($rootca_crt) . "\n";
-            $issued_tier = $tier;
-            $decoded_info = shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -text -noout 2>&1");
-
-            $serial_raw = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -serial -noout 2>/dev/null"));
-            $serial_hex = strtoupper(str_replace("serial=", "", $serial_raw));
-            $subj_raw   = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
-
-            if (!empty($serial_hex)) {
-                $ins = $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)");
-                $ins->execute([$serial_hex, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
-                shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type days=$days_req user=$uname cn=$csr_cn"));
-                shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
+            $csr_subj = shell_exec("openssl req -in " . escapeshellarg($tmp_csr) . " -subject -noout 2>/dev/null");
+            $csr_cn = "";
+            if (preg_match('/CN\s*=\s*([^\n,\/]+)/', (string)$csr_subj, $cm)) {
+                $csr_cn = trim($cm[1]);
+                $issued_cn = preg_replace('/[^a-zA-Z0-9._-]/', '_', $csr_cn);
             }
-            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
 
-            // Optional automatic website deployment: admin only, serverAuth profile only.
-            $deploy_key = trim($_POST['deploy_key'] ?? '');
-            if ($deploy_key !== '') {
-                if ($urole !== 'admin') {
-                    $msg .= "\nWebsite deployment skipped: only an administrator can deploy hosted domains.";
-                } elseif ($cert_type !== 'server_cert') {
-                    $msg .= "\nWebsite deployment skipped: only server TLS certificates can host websites.";
-                } elseif (!preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $csr_cn) || strpos($csr_cn, '*') !== false) {
-                    $msg .= "\nWebsite deployment skipped: CSR Common Name must be a normal DNS hostname such as domain.test (not a wildcard or IP).";
-                } elseif (strpos($deploy_key, 'PRIVATE KEY-----') === false) {
-                    $msg .= "\nWebsite deployment skipped: the uploaded value is not a PEM private key.";
-                } else {
-                    $key_tmp = tempnam(sys_get_temp_dir(), 'pki-deploy-key-');
-                    file_put_contents($key_tmp, $deploy_key . "\n");
-                    chmod($key_tmp, 0600);
-                    $deploy_out = shell_exec("sudo /usr/local/sbin/pki_deploy_site.sh "
-                        . escapeshellarg(strtolower($csr_cn)) . " "
-                        . escapeshellarg($tier) . " "
-                        . escapeshellarg($serial_hex) . " "
-                        . escapeshellarg($key_tmp) . " 2>&1");
-                    if (is_file($key_tmp)) @unlink($key_tmp);
-                    if (strpos((string)$deploy_out, 'DEPLOYED https://') !== false) {
-                        $deployed_domain = strtolower($csr_cn);
-                        $host_ins = $db->prepare("INSERT OR REPLACE INTO hosted_domains (tier, serial, domain, created_at) VALUES (?, ?, ?, ?)");
-                        $host_ins->execute([$tier, $serial_hex, $deployed_domain, gmdate('Y-m-d H:i:s') . ' UTC']);
-                        $msg .= "\nWebsite deployed: https://$deployed_domain/index.php";
+            if ($cert_type === 'client_cert') {
+                $ku_line  = "keyUsage = critical, digitalSignature\n";
+                $eku_line = "extendedKeyUsage = clientAuth\n";
+            } elseif ($cert_type === 'doc_sign_cert') {
+                $ku_line  = "keyUsage = critical, digitalSignature, nonRepudiation\n";
+                $eku_line = "extendedKeyUsage = codeSigning, emailProtection\n";
+            } else {
+                $ku_line  = "keyUsage = critical, digitalSignature, keyEncipherment\n";
+                $eku_line = "extendedKeyUsage = serverAuth\n";
+            }
+
+            $san_str = build_san_line($san_input, $csr_cn);
+            $ext_content = "basicConstraints = CA:FALSE\n"
+                         . $ku_line . $eku_line
+                         . "subjectKeyIdentifier = hash\n"
+                         . "authorityKeyIdentifier = keyid,issuer\n"
+                         . "crlDistributionPoints = URI:{$tcfg['crl_url']}\n"
+                         . "authorityInfoAccess = OCSP;URI:{$tcfg['ocsp_url']}\n";
+            if ($must_staple) $ext_content .= "tlsfeature = status_request\n";
+            if ($san_str !== '' && $cert_type === 'server_cert') $ext_content .= "subjectAltName = $san_str\n";
+            file_put_contents($tmp_ext, $ext_content);
+
+            $cmd = "openssl ca -batch -days $days_req -config " . escapeshellarg($tcfg['cnf'])
+                 . " -in " . escapeshellarg($tmp_csr)
+                 . " -out " . escapeshellarg($tmp_crt)
+                 . " -extfile " . escapeshellarg($tmp_ext) . " 2>&1";
+            $out = shell_exec($cmd);
+
+            if (file_exists($tmp_crt) && filesize($tmp_crt) > 0) {
+                $leaf_out    = file_get_contents($tmp_crt);
+                $subca_out   = $tcfg['subca'];
+                $chain_out   = trim($leaf_out) . "\n" . trim($subca_out) . "\n" . trim($rootca_crt) . "\n";
+                $issued_tier = $tier;
+                $decoded_info = shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -text -noout 2>&1");
+
+                $serial_raw = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -serial -noout 2>/dev/null"));
+                $serial_hex = strtoupper(str_replace("serial=", "", $serial_raw));
+                $subj_raw   = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
+
+                if (!empty($serial_hex)) {
+                    $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)")
+                       ->execute([$serial_hex, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
+                    $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'ISSUED', ?, ?)")
+                       ->execute([$uname, "$tier:$serial_hex", "Issued $cert_type for CN=$csr_cn ({$days_req}d)"]);
+                    shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type days=$days_req user=$uname cn=$csr_cn"));
+                    shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
+                }
+                $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA."; $msg_cls = "ok";
+
+                // Optional automatic website deployment: admin only, serverAuth profile only.
+                $deploy_key = trim($_POST['deploy_key'] ?? '');
+                if ($deploy_key !== '') {
+                    if ($urole !== 'admin') {
+                        $msg .= "\nWebsite deployment skipped: only an administrator can deploy hosted domains.";
+                    } elseif ($cert_type !== 'server_cert') {
+                        $msg .= "\nWebsite deployment skipped: only server TLS certificates can host websites.";
+                    } elseif (!preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $csr_cn) || strpos($csr_cn, '*') !== false) {
+                        $msg .= "\nWebsite deployment skipped: CSR Common Name must be a normal DNS hostname such as domain.test (not wildcard/IP).";
+                    } elseif (strpos($deploy_key, 'PRIVATE KEY-----') === false) {
+                        $msg .= "\nWebsite deployment skipped: uploaded value is not a PEM private key.";
                     } else {
-                        $msg .= "\nCertificate issued, but website deployment failed:\n" . trim((string)$deploy_out);
+                        $key_tmp = tempnam(sys_get_temp_dir(), 'pki-deploy-key-');
+                        file_put_contents($key_tmp, $deploy_key . "\n");
+                        chmod($key_tmp, 0600);
+                        $deploy_out = shell_exec("sudo /usr/local/sbin/pki_deploy_site.sh "
+                            . escapeshellarg(strtolower($csr_cn)) . " "
+                            . escapeshellarg($tier) . " "
+                            . escapeshellarg($serial_hex) . " "
+                            . escapeshellarg($key_tmp) . " 2>&1");
+                        if (is_file($key_tmp)) @unlink($key_tmp);
+                        if (strpos((string)$deploy_out, 'DEPLOYED https://') !== false) {
+                            $deployed_domain = strtolower($csr_cn);
+                            $db->prepare("INSERT OR REPLACE INTO hosted_domains (tier, serial, domain, created_at) VALUES (?, ?, ?, ?)")
+                               ->execute([$tier, $serial_hex, $deployed_domain, gmdate('Y-m-d H:i:s') . ' UTC']);
+                            $msg .= "\nWebsite deployed: https://$deployed_domain/index.php";
+                        } else {
+                            $msg .= "\nCertificate issued, but website deployment failed:\n" . trim((string)$deploy_out);
+                        }
                     }
                 }
+            } else {
+                $msg = "Signing failed:\n" . (string)$out; $msg_cls = "err";
             }
-        } else {
-            $msg = "Signing failed:\n" . htmlspecialchars((string)$out);
+            @unlink($tmp_csr); @unlink($tmp_crt); @unlink($tmp_ext);
         }
-        @unlink($tmp_csr); @unlink($tmp_crt); @unlink($tmp_ext);
     }
 }
 
-// 3A. One-Click Revoke (Revokes in OpenSSL + Updates CRL + Restarts OCSP + Removes HTTPS VirtualHost)
-if ($logged_in && isset($_POST['revoke_serial'])) {
+// 3A. One-Click Revoke
+if ($logged_in && isset($_POST['revoke_serial']) && verify_csrf()) {
     $serial = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $_POST['revoke_serial']));
     $tier   = strtoupper($_POST['cert_tier'] ?? 'DV');
     if (!isset($tiers[$tier])) $tier = 'DV';
@@ -1761,17 +2402,20 @@ if ($logged_in && isset($_POST['revoke_serial'])) {
     $owner_id = $chk->fetchColumn();
 
     if ($urole !== 'admin' && (int)$owner_id !== (int)$uid) {
-        $msg = "Access Denied: You can only revoke certificates issued by your account.";
+        http_response_code(403);
+        $msg = "403 Forbidden: You can only revoke certificates issued by your account."; $msg_cls = "err";
     } elseif (!empty($serial) && file_exists($cert_file)) {
         $rev_out = shell_exec("sudo /usr/local/bin/revoke_and_disable_https.sh " . escapeshellarg($serial) . " " . escapeshellarg($tier) . " keyCompromise 2>&1");
-        $msg = "Revocation executed by '$uname':\n$rev_out";
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'REVOKED', ?, ?)")
+           ->execute([$uname, "$tier:$serial", trim((string)$rev_out)]);
+        $msg = "Revocation executed by '$uname':\n$rev_out"; $msg_cls = "ok";
     } else {
-        $msg = "Error: Certificate file for serial $serial under $tier Sub-CA not found.";
+        $msg = "Error: Certificate file for serial $serial under $tier Sub-CA not found."; $msg_cls = "err";
     }
 }
 
 // 3B. One-Click Renew
-if ($logged_in && isset($_POST['renew_serial'])) {
+if ($logged_in && isset($_POST['renew_serial']) && verify_csrf()) {
     $old_serial = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $_POST['renew_serial']));
     $tier       = strtoupper($_POST['cert_tier'] ?? 'DV');
     if (!isset($tiers[$tier])) $tier = 'DV';
@@ -1783,14 +2427,12 @@ if ($logged_in && isset($_POST['renew_serial'])) {
     $owner_id = $chk->fetchColumn();
 
     if ($urole !== 'admin' && (int)$owner_id !== (int)$uid) {
-        $msg = "Access Denied: You can only renew certificates issued by your account.";
+        http_response_code(403);
+        $msg = "403 Forbidden: You can only renew certificates issued by your account."; $msg_cls = "err";
     } elseif (!empty($old_serial) && file_exists($old_cert_file)) {
         $x509_txt = (string)shell_exec("openssl x509 -in " . escapeshellarg($old_cert_file) . " -text -noout 2>/dev/null");
-
         $cn = $lab_domain;
-        if (preg_match('/Subject:.*CN\s*=\s*([^\n,\/]+)/', $x509_txt, $m)) {
-            $cn = trim($m[1]);
-        }
+        if (preg_match('/Subject:.*CN\s*=\s*([^\n,\/]+)/', $x509_txt, $m)) $cn = trim($m[1]);
         $issued_cn = preg_replace('/[^a-zA-Z0-9._-]/', '_', $cn);
 
         $san_line = "";
@@ -1826,8 +2468,9 @@ if ($logged_in && isset($_POST['renew_serial'])) {
         if (file_exists($tmp_crt) && filesize($tmp_crt) > 0) {
             $gen_key   = file_get_contents($tmp_k);
             $gen_csr   = file_get_contents($tmp_csr);
-            $leaf_crt  = file_get_contents($tmp_crt);
-            $chain_out = trim($leaf_crt) . "\n" . trim($tcfg['subca']) . "\n" . trim($rootca_crt) . "\n";
+            $leaf_out  = file_get_contents($tmp_crt);
+            $subca_out = $tcfg['subca'];
+            $chain_out = trim($leaf_out) . "\n" . trim($subca_out) . "\n" . trim($rootca_crt) . "\n";
             $issued_tier = $tier;
             $decoded_info = shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -text -noout 2>&1");
 
@@ -1836,60 +2479,56 @@ if ($logged_in && isset($_POST['renew_serial'])) {
             $subj_raw    = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
 
             if (!empty($new_serial)) {
-                $ins = $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)");
-                $ins->execute([$new_serial, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
+                $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)")
+                   ->execute([$new_serial, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
             }
-
             shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -revoke " . escapeshellarg($old_cert_file) . " 2>&1");
             shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -gencrl -out " . escapeshellarg($tcfg['crl_out']) . " 2>&1");
-
-            $msg = "Renewed $tier certificate $old_serial -> New Serial: $new_serial (old certificate revoked & CRL updated).";
+            shell_exec("sudo /usr/local/bin/rebuild_combined_crl.sh 2>/dev/null");
+            shell_exec("sudo /usr/local/bin/pki_audit_log.sh RENEWED " . escapeshellarg("old=$old_serial new=$new_serial tier=$tier user=$uname"));
+            $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'RENEWED', ?, ?)")
+               ->execute([$uname, "$tier:$old_serial->$new_serial", "Renewed CN=$safe_cn"]);
+            $msg = "Renewed $tier certificate $old_serial -> New Serial: $new_serial (old certificate revoked & CRL updated)."; $msg_cls = "ok";
         } else {
-            $msg = "Renewal failed:\n" . htmlspecialchars((string)$out);
+            $msg = "Renewal failed:\n" . (string)$out; $msg_cls = "err";
         }
-
         @unlink($tmp_k); @unlink($tmp_csr); @unlink($tmp_crt); @unlink($tmp_ext);
     } else {
-        $msg = "Error: Original certificate file for serial $old_serial not found.";
+        $msg = "Error: Original certificate file for serial $old_serial not found."; $msg_cls = "err";
     }
 }
 
-// 4. PGP Mutual Certification via Portal Keyring
-if ($logged_in && isset($_POST['sign_client_pgp'])) {
+// 4. PGP Mutual Certification
+if ($logged_in && isset($_POST['sign_client_pgp']) && verify_csrf()) {
     $client_asc  = trim($_POST['client_pgp_asc'] ?? '');
     $pgp_pass_in = $_POST['pgp_pass_in'] ?? '';
     if ($client_asc === '' || strpos($client_asc, 'BEGIN PGP PUBLIC KEY BLOCK') === false) {
-        $msg = "Error: Please paste a valid ASCII-armored PGP public key block.";
+        $msg = "Error: Please paste a valid ASCII-armored PGP public key block."; $msg_cls = "err";
     } else {
         $tmp_asc = tempnam(sys_get_temp_dir(), 'pgp');
         file_put_contents($tmp_asc, $client_asc . "\n");
         $g_env = "GNUPGHOME=" . escapeshellarg($portal_gnupg) . " gpg --batch --yes";
         $fpr_line = (string)shell_exec("$g_env --with-colons --import-options show-only --import " . escapeshellarg($tmp_asc) . " 2>/dev/null");
         $fpr = "";
-        if (preg_match('/^fpr:::::::::([0-9A-F]+):/m', $fpr_line, $fm)) {
-            $fpr = $fm[1];
-        }
+        if (preg_match('/^fpr:::::::::([0-9A-F]+):/m', $fpr_line, $fm)) $fpr = $fm[1];
         $imp_out = shell_exec("$g_env --import " . escapeshellarg($tmp_asc) . " 2>&1");
         if ($fpr !== '') {
             $sign_out = shell_exec("$g_env --pinentry-mode loopback --passphrase " . escapeshellarg($pgp_pass_in) . " --quick-sign-key " . escapeshellarg($fpr) . " 2>&1");
             $pgp_out  = (string)shell_exec("$g_env --export -a " . escapeshellarg($fpr) . " 2>/dev/null");
-            $pgp_sigs = (string)shell_exec("$g_env --list-sigs " . escapeshellarg($fpr) . " 2>&1");
-            $msg = "PGP key ($fpr) imported and signed by Server PGP key ($pgp_email).\n$imp_out $sign_out";
+            $pgp_sigs = (string)shell_exec("$g_env --list-sigs " . escapeshellarg($fpr) . " 2>/dev/null");
+            $msg = "PGP key ($fpr) imported and signed by Server PGP key ($pgp_email).\n$imp_out $sign_out"; $msg_cls = "ok";
         } else {
-            $msg = "Could not extract PGP key fingerprint:\n$imp_out";
+            $msg = "Could not extract PGP key fingerprint:\n$imp_out"; $msg_cls = "err";
         }
         @unlink($tmp_asc);
     }
 }
 
 $server_pgp_pub = @file_get_contents("/var/www/html/server-pgp.asc") ?: "";
-
 $owners = [];
-$q = $db->query("SELECT uc.tier, uc.serial, u.username FROM user_certs uc JOIN users u ON uc.user_id = u.id");
-foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+foreach ($db->query("SELECT uc.tier, uc.serial, u.username FROM user_certs uc JOIN users u ON uc.user_id = u.id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $owners[$r['tier'] . ':' . strtoupper($r['serial'])] = $r['username'];
 }
-
 $hosted = [];
 foreach ($db->query("SELECT tier, serial, domain FROM hosted_domains")->fetchAll(PDO::FETCH_ASSOC) as $h) {
     $hosted[$h['tier'] . ':' . strtoupper($h['serial'])] = $h['domain'];
@@ -1910,10 +2549,11 @@ if ($logged_in) {
                             'expiry'  => $parts[1],
                             'revoked' => $parts[2],
                             'serial'  => $ser,
-                            'subject' => $parts[5],
                             'owner'   => $owner_user,
                             'tier'    => $tname,
-                            'domain'  => $hosted["$tname:$ser"] ?? ''
+                            'subject' => $parts[5],
+                            'domain'  => $hosted["$tname:$ser"] ?? '',
+                            'can_dl'  => ($owner_user !== 'system/cli' || $urole === 'admin')
                         ];
                     }
                 }
@@ -1921,427 +2561,622 @@ if ($logged_in) {
         }
     }
 }
+$audit_rows = $logged_in ? $db->query("SELECT * FROM audit_log ORDER BY id DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC) : [];
+$csrf = csrf_token();
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>ACME CA Bangladesh — Subscriber &amp; Admin Portal</title>
-    <style>
-        body { font-family: Arial, sans-serif; background: #f4f6f9; color: #222; margin: 20px; }
-        .container { max-width: 1180px; margin: auto; }
-        .card { background: #fff; padding: 20px; margin-bottom: 20px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
-        .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-        h1, h2, h3 { margin-top: 0; color: #1a365d; }
-        label { display: block; font-weight: bold; margin: 10px 0 4px; }
-        input[type=text], input[type=password], input[type=number], select, textarea { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-family: monospace; }
-        input[type=checkbox] { width: auto; margin-right: 6px; }
-        button, .btn { background: #2b6cb0; color: #fff; border: none; padding: 8px 13px; border-radius: 4px; cursor: pointer; text-decoration: none; display: inline-block; margin-top: 10px; font-size: 13px; }
-        button:hover, .btn:hover { background: #2c5282; }
-        .btn-renew { background: #2f855a; padding: 6px 11px; margin: 4px 4px 0 0; }
-        .btn-renew:hover { background: #276749; }
-        .btn-danger { background: #c53030; padding: 6px 11px; margin: 4px 4px 0 0; }
-        .btn-danger:hover { background: #9b2c2c; }
-        .btn-secondary { background: #4a5568; margin-top: 0; }
-        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-        pre, textarea.out { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 4px; overflow-x: auto; font-size: 12px; }
-        .alert { background: #ebf8ff; border-left: 4px solid #3182ce; padding: 12px; margin-bottom: 20px; white-space: pre-wrap; }
-        .danger-box { background: #fff5f5; border: 2px solid #c53030; border-radius: 6px; padding: 14px; margin-bottom: 14px; }
-        .warn { background: #fffbeb; border-left: 4px solid #d69e2e; padding: 10px; margin-bottom: 12px; font-size: 13px; }
-        .guide-box { background: #f0fff4; border-left: 4px solid #2f855a; padding: 16px; margin-bottom: 20px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
-        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-        th { background: #edf2f7; }
-        .badge-v { color: #22543d; background: #c6f6d5; padding: 2px 6px; border-radius: 3px; font-weight: bold; }
-        .badge-r { color: #742a2a; background: #fed7d7; padding: 2px 6px; border-radius: 3px; font-weight: bold; }
-        .flow-step { display: inline-block; background: #edf2f7; border: 1px solid #cbd5e0; padding: 6px 10px; border-radius: 4px; margin: 4px 2px; font-size: 12px; font-weight: bold; }
-    </style>
-    <script>
-    function dlText(elementId, filename) {
-        const text = document.getElementById(elementId).value;
-        const blob = new Blob([text], { type: 'application/x-pem-file' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        a.click();
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ACME CA Bangladesh — Subscriber &amp; Admin Portal</title>
+  <link rel="stylesheet" href="/portal-theme.css">
+  <script>
+  function dlText(elementId, filename) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const blob = new Blob([el.value], { type: 'application/x-pem-file' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function switchTab(group, paneId, btn) {
+    document.querySelectorAll('[data-tab-group="' + group + '"]').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('[data-btn-group="' + group + '"]').forEach(el => el.classList.remove('active'));
+    document.getElementById(paneId).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  // Pure Browser-Side WebCrypto API Keypair & PKCS#10 CSR Builder (Key NEVER leaves browser)
+  const wcState = { privPem: '', cn: 'site' };
+  function derLen(n) {
+    if (n < 0x80) return new Uint8Array([n]);
+    const bytes = [];
+    let v = n;
+    while (v > 0) { bytes.unshift(v & 0xff); v >>= 8; }
+    return new Uint8Array([0x80 | bytes.length, ...bytes]);
+  }
+  function concatU8(...arrs) {
+    const total = arrs.reduce((a, b) => a + b.length, 0);
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const a of arrs) { out.set(a, off); off += a.length; }
+    return out;
+  }
+  function tlv(tag, val) {
+    const v = val instanceof Uint8Array ? val : new TextEncoder().encode(val);
+    return concatU8(new Uint8Array([tag]), derLen(v.length), v);
+  }
+  function derInt(u8) {
+    let i = 0;
+    while (i < u8.length - 1 && u8[i] === 0) i++;
+    let s = u8.slice(i);
+    if (s[0] & 0x80) s = concatU8(new Uint8Array([0]), s);
+    return tlv(0x02, s);
+  }
+  function rdn(oidBytes, str, tag = 0x0c) {
+    return tlv(0x31, tlv(0x30, concatU8(tlv(0x06, new Uint8Array(oidBytes)), tlv(tag, str))));
+  }
+  function pemWrap(label, derU8) {
+    let bin = '';
+    for (let i = 0; i < derU8.length; i++) bin += String.fromCharCode(derU8[i]);
+    const b64 = btoa(bin).match(/.{1,64}/g).join('\n');
+    return `-----BEGIN ${label}-----\n${b64}\n-----END ${label}-----\n`;
+  }
+  async function generateBrowserKeyAndCSR() {
+    const statusEl = document.getElementById('wc_status');
+    const dlBtn = document.getElementById('wc_dl_key_btn');
+    try {
+      if (!window.crypto || !window.crypto.subtle) {
+        throw new Error('Web Crypto API requires an HTTPS secure context.');
+      }
+      statusEl.textContent = 'Generating keypair locally in browser memory...';
+      statusEl.className = 'alert info';
+      statusEl.style.display = 'block';
+
+      const algChoice = document.getElementById('wc_alg').value;
+      const cn = (document.getElementById('wc_cn').value || '').trim() || 'site.dhrubotara.test';
+      const org = (document.getElementById('wc_org').value || '').trim() || 'Dhrubotara Diagnostics Ltd';
+      const st  = (document.getElementById('wc_st').value || '').trim() || 'Dhaka';
+      const c   = (document.getElementById('wc_c').value || '').trim().toUpperCase() || 'BD';
+      const sansRaw = (document.getElementById('wc_san').value || '').trim();
+
+      let keyPair, sigAlgDer, signParams;
+      if (algChoice === 'EC_P256') {
+        keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+        signParams = { name: 'ECDSA', hash: 'SHA-256' };
+        sigAlgDer = tlv(0x30, tlv(0x06, new Uint8Array([0x2a,0x86,0x48,0xce,0x3d,0x04,0x03,0x02])));
+      } else {
+        const modLen = algChoice === 'RSA_4096' ? 4096 : 2048;
+        keyPair = await crypto.subtle.generateKey({
+          name: 'RSASSA-PKCS1-v1_5', modulusLength: modLen,
+          publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'
+        }, true, ['sign', 'verify']);
+        signParams = { name: 'RSASSA-PKCS1-v1_5' };
+        sigAlgDer = tlv(0x30, concatU8(tlv(0x06, new Uint8Array([0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x0b])), new Uint8Array([0x05,0x00])));
+      }
+
+      const spki = new Uint8Array(await crypto.subtle.exportKey('spki', keyPair.publicKey));
+      const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
+      wcState.privPem = pemWrap('PRIVATE KEY', pkcs8);
+      wcState.cn = cn.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      const subj = tlv(0x30, concatU8(
+        rdn([0x55,0x04,0x06], c, 0x13),
+        rdn([0x55,0x04,0x08], st),
+        rdn([0x55,0x04,0x0a], org),
+        rdn([0x55,0x04,0x03], cn)
+      ));
+
+      const sanTokens = (sansRaw || cn).split(',').map(s => s.trim()).filter(Boolean);
+      const sanItems = [];
+      for (const tok of sanTokens) {
+        const clean = tok.replace(/^DNS:|^IP:/i, '').trim();
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) {
+          sanItems.push(tlv(0x87, new Uint8Array(clean.split('.').map(Number))));
+        } else {
+          sanItems.push(tlv(0x82, clean));
+        }
+      }
+      const sanExt = tlv(0x30, concatU8(tlv(0x06, new Uint8Array([0x55,0x1d,0x11])), tlv(0x04, tlv(0x30, concatU8(...sanItems)))));
+      const extReq = tlv(0x30, concatU8(tlv(0x06, new Uint8Array([0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x09,0x0e])), tlv(0x31, tlv(0x30, sanExt))));
+      const attrs = tlv(0xa0, extReq);
+
+      const cri = tlv(0x30, concatU8(derInt(new Uint8Array([0])), subj, spki, attrs));
+      const rawSig = new Uint8Array(await crypto.subtle.sign(signParams, keyPair.privateKey, cri));
+      let derSig = rawSig;
+      if (algChoice === 'EC_P256') {
+        const half = rawSig.length / 2;
+        derSig = tlv(0x30, concatU8(derInt(rawSig.slice(0, half)), derInt(rawSig.slice(half))));
+      }
+      const csrDer = tlv(0x30, concatU8(cri, sigAlgDer, tlv(0x03, concatU8(new Uint8Array([0]), derSig))));
+      const csrPem = pemWrap('CERTIFICATE REQUEST', csrDer);
+
+      document.getElementById('wc_priv_preview').value = wcState.privPem;
+      document.getElementById('wc_csr_preview').value = csrPem;
+      const step2Csr = document.getElementById('submit_csr_pem');
+      if (step2Csr) step2Csr.value = csrPem;
+      const step2San = document.getElementById('submit_csr_san');
+      if (step2San && !step2San.value.trim()) step2San.value = sanTokens.join(', ');
+
+      dlBtn.style.display = 'inline-flex';
+      statusEl.textContent = 'Success! Keypair & PKCS#10 CSR built 100% locally in your browser (zero server transmission). CSR auto-filled in Step 2!';
+      statusEl.className = 'alert ok';
+    } catch (e) {
+      statusEl.textContent = 'WebCrypto error: ' + e.message;
+      statusEl.className = 'alert err';
+      statusEl.style.display = 'block';
     }
-    </script>
+  }
+  function downloadBrowserPrivKey() {
+    if (!wcState.privPem) return;
+    const blob = new Blob([wcState.privPem], { type: 'application/x-pem-file' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = wcState.cn + '.key';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  </script>
 </head>
 <body>
-<div class="container">
-    <div class="card">
-        <div class="topbar">
-            <div>
-                <h1 style="margin-bottom:4px;">ACME CA Bangladesh — Multi-Domain PKI Portal</h1>
-                <small>Public Trust Anchors (RootCA + DV / OV / EV Sub-CAs), CRLs, PGP &amp; Installation Docs</small>
-            </div>
-            <?php if ($logged_in): ?>
-                <div>
-                    Logged in as <strong><?= htmlspecialchars($uname) ?></strong> (<?= htmlspecialchars($urole) ?>)
-                    &nbsp;<a class="btn btn-secondary" href="?logout=1">Logout</a>
-                </div>
-            <?php endif; ?>
-        </div>
-        <div>
-            <a class="btn" href="/home.html">Lab Home</a>
-            <a class="btn" href="https://portal.<?= htmlspecialchars($lab_domain) ?>/">Patient Portal</a>
-            <a class="btn" href="https://doctor.<?= htmlspecialchars($lab_domain) ?>/">Doctor PDF Verifier</a>
-            <a class="btn" href="https://upload.<?= htmlspecialchars($lab_domain) ?>/">Branch Upload (mTLS)</a>
-            <a class="btn" href="https://revoke-demo.<?= htmlspecialchars($lab_domain) ?>/">Revoke-Demo Site</a>
-            <a class="btn btn-danger" href="https://local-demo.test/">local-demo.test (Revoked)</a>
-        </div>
-        <div>
-            <a class="btn" href="?download=rootca">Root CA (.crt)</a>
-            <a class="btn" href="?download=dvsubca">DV Sub-CA (.crt)</a>
-            <a class="btn" href="?download=ovsubca">OV Sub-CA (.crt)</a>
-            <a class="btn" href="?download=evsubca">EV Sub-CA (.crt)</a>
-            <a class="btn" href="/crl/dvsubca.crl">DV CRL (.crl)</a>
-            <a class="btn" href="/crl/ovsubca.crl">OV CRL (.crl)</a>
-            <a class="btn" href="/crl/evsubca.crl">EV CRL (.crl)</a>
-            <a class="btn" href="/server-pgp.asc">Server PGP (.asc)</a>
-            <a class="btn" href="/instructions.pdf">Instructions (.pdf)</a>
-        </div>
-    </div>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">ACME CA Bangladesh <span class="brand-pill">Multi-Domain PKI Portal</span></div>
+    <nav class="nav">
+      <a href="/home.html">Lab Home</a>
+      <a href="/index.php" class="active">CA Portal</a>
+      <a href="https://portal.<?= htmlspecialchars($lab_domain) ?>/">Patient Portal</a>
+      <a href="https://doctor.<?= htmlspecialchars($lab_domain) ?>/">Doctor Verifier</a>
+      <a href="https://upload.<?= htmlspecialchars($lab_domain) ?>/">Branch mTLS</a>
+      <a href="https://revoke-demo.<?= htmlspecialchars($lab_domain) ?>/">Revoke Demo</a>
+      <a href="https://local-demo.test/" class="danger-link">Pre-Revoked</a>
+      <?php if ($logged_in): ?>
+        <span style="color:var(--green);font-size:12px;font-weight:700;padding:0 6px;"><?= htmlspecialchars($uname) ?> (<?= htmlspecialchars($urole) ?>)</span>
+        <a href="?logout=1">Logout</a>
+      <?php endif; ?>
+    </nav>
+  </div>
+</header>
 
-    <?php if (!empty($auth_msg)): ?>
-        <div class="alert"><?= htmlspecialchars($auth_msg) ?></div>
+<main class="wrap">
+  <div class="card" style="padding:14px 18px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <strong style="color:#fff;">Public Trust Anchors, CRLs &amp; PGP</strong>
+        <span style="color:var(--muted);font-size:12px;margin-left:8px;">Offline Root CA &bull; DV/OV/EV Sub-CAs</span>
+      </div>
+      <div>
+        <a class="btn btn-sm" href="?download=rootca">Root CA (.crt)</a>
+        <a class="btn btn-sm btn-ghost" href="?download=dvsubca">DV Sub-CA</a>
+        <a class="btn btn-sm btn-ghost" href="?download=ovsubca">OV Sub-CA</a>
+        <a class="btn btn-sm btn-ghost" href="?download=evsubca">EV Sub-CA</a>
+        <a class="btn btn-sm btn-ghost" href="/crl/dvsubca.crl">DV CRL</a>
+        <a class="btn btn-sm btn-ghost" href="/crl/ovsubca.crl">OV CRL</a>
+        <a class="btn btn-sm btn-ghost" href="/crl/evsubca.crl">EV CRL</a>
+        <a class="btn btn-sm btn-ghost" href="/server-pgp.asc">Server PGP</a>
+        <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
+      </div>
+    </div>
+  </div>
+
+  <?php if (!empty($auth_msg)): ?>
+    <div class="alert <?= htmlspecialchars($auth_cls) ?>"><?= htmlspecialchars($auth_msg) ?>
+    <?php if ($reset_demo_link !== ''): ?>
+      <div style="margin-top:8px;"><strong>Lab Reset Link (no SMTP in isolated VM):</strong> <a href="<?= htmlspecialchars($reset_demo_link) ?>">Click here to reset password</a></div>
+    <?php endif; ?></div>
+  <?php endif; ?>
+
+  <?php if (!$logged_in): ?>
+    <?php if (isset($_GET['reset_token'])): ?>
+      <div class="card" style="max-width:520px;margin:20px auto;">
+        <h2>Set New Password (Tokenized Reset)</h2>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+          <input type="hidden" name="reset_token_val" value="<?= htmlspecialchars($_GET['reset_token']) ?>">
+          <label>New Password (min 6 characters)</label>
+          <input type="password" name="new_password" required>
+          <button type="submit" name="confirm_reset" class="btn-green">Update Password</button>
+          <a class="btn btn-ghost" href="index.php">Back to Login</a>
+        </form>
+      </div>
+    <?php else: ?>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Subscriber / Admin Login <span class="badge badge-info">5-Attempt Lockout</span></h2>
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <label>Username</label>
+            <input type="text" name="log_user" placeholder="Enter username" required>
+            <label>Password</label>
+            <input type="password" name="log_pass" placeholder="Enter password" required>
+            <button type="submit" name="login">Sign In</button>
+          </form>
+          <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;">
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <label>Forgot Password? Request Single-Use Reset Token</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="text" name="reset_user" placeholder="Enter username" required>
+              <button type="submit" name="request_reset" class="btn-ghost" style="margin:0;white-space:nowrap;">Get Reset Token</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Register Applicant Account <span class="badge badge-v">Argon2id Hashed</span></h2>
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <label>Choose Username (min 3 chars)</label>
+            <input type="text" name="reg_user" placeholder="e.g., alice" required>
+            <label>Email (optional)</label>
+            <input type="email" name="reg_email" placeholder="alice@<?= htmlspecialchars($lab_domain) ?>">
+            <label>Choose Password (min 6 chars)</label>
+            <input type="password" name="reg_pass" placeholder="Minimum 6 characters" required>
+            <button type="submit" name="register" class="btn-green">Create Account</button>
+          </form>
+        </div>
+      </div>
+    <?php endif; ?>
+  <?php else: ?>
+    <?php if (!empty($msg)): ?>
+      <div class="alert <?= htmlspecialchars($msg_cls) ?>"><?= htmlspecialchars($msg) ?></div>
     <?php endif; ?>
 
-    <?php if (!$logged_in): ?>
-        <div class="grid">
-            <div class="card">
-                <h2>Subscriber Login</h2>
-                <form method="post">
-                    <label>Username</label>
-                    <input type="text" name="log_user" placeholder="Enter username" required>
-                    <label>Password</label>
-                    <input type="password" name="log_pass" placeholder="Enter password" required>
-                    <button type="submit" name="login">Sign In</button>
-                </form>
-            </div>
-            <div class="card">
-                <h2>Register New Subscriber Account</h2>
-                <form method="post">
-                    <label>Choose Username</label>
-                    <input type="text" name="reg_user" placeholder="e.g., alice" required>
-                    <label>Choose Password</label>
-                    <input type="password" name="reg_pass" placeholder="Min 4 characters" required>
-                    <button type="submit" name="register">Create Account</button>
-                </form>
-            </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>1. Key Pair &amp; CSR Builder</h2>
+        <div class="tabs">
+          <button type="button" class="tab-btn active" data-btn-group="kg" onclick="switchTab('kg','pane-webcrypto',this)">Browser WebCrypto (Recommended)</button>
+          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-cli',this)">Local OpenSSL CLI</button>
+          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-server',this)">Server Workbench</button>
+          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-utils',this)">Crypto Utilities</button>
         </div>
-    <?php else: ?>
-        <?php if (!empty($msg)): ?>
-            <div class="alert"><?= htmlspecialchars($msg) ?></div>
-        <?php endif; ?>
 
-        <div class="grid">
-            <div class="card">
-                <h2>1. Key Pair, CSR &amp; Crypto Workbench</h2>
-                <?php if (!$risk_accepted): ?>
-                    <div class="danger-box">
-                        <h3 style="color:#9b2c2c;margin-bottom:6px;">Security Warning: Remote Key Generation Risk</h3>
-                        <p style="margin:0 0 8px;">Generating a private key on a remote website is <strong>poor security practice</strong>. Your private key should never leave a secure, trusted local device, and should always be encrypted with <strong>AES-256</strong>.</p>
-                        <p style="margin:0 0 6px;"><strong>Recommended local command (run on your own computer):</strong></p>
-                        <pre style="margin:6px 0;">openssl req -new -newkey rsa:2048 -nodes -keyout site.key -out site.csr \
-  -subj "/C=BD/ST=Dhaka/O=MyOrg/CN=www.<?= htmlspecialchars($lab_domain) ?>" \
+        <div id="pane-webcrypto" class="tab-pane active" data-tab-group="kg">
+          <div class="alert ok" style="margin-bottom:10px;">
+            <strong>Zero-Server Exposure (Web Crypto API):</strong> Keys are generated inside <code>window.crypto.subtle</code> on your device. Private keys never cross the network — only the CSR is filled into Step 2.
+          </div>
+          <div id="wc_status" style="display:none;"></div>
+          <label>Key Algorithm</label>
+          <select id="wc_alg">
+            <option value="RSA_2048">RSA 2048-bit (RSASSA-PKCS1-v1_5 + SHA-256)</option>
+            <option value="RSA_4096">RSA 4096-bit (High-Assurance)</option>
+            <option value="EC_P256">ECC P-256 (ECDSA + SHA-256)</option>
+          </select>
+          <label>Common Name (CN)</label>
+          <input type="text" id="wc_cn" value="app.<?= htmlspecialchars($lab_domain) ?>">
+          <label>Subject Alternative Names (comma-separated)</label>
+          <input type="text" id="wc_san" value="app.<?= htmlspecialchars($lab_domain) ?>, www.app.<?= htmlspecialchars($lab_domain) ?>">
+          <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;">
+            <div><label>Organization (O)</label><input type="text" id="wc_org" value="Dhrubotara Diagnostics Ltd"></div>
+            <div><label>State (ST)</label><input type="text" id="wc_st" value="Dhaka"></div>
+            <div><label>Country (C)</label><input type="text" id="wc_c" value="BD" maxlength="2"></div>
+          </div>
+          <button type="button" onclick="generateBrowserKeyAndCSR()">Generate Keypair &amp; Build CSR Locally</button>
+          <button type="button" id="wc_dl_key_btn" class="btn-green" style="display:none;" onclick="downloadBrowserPrivKey()">Download Local Private Key (.key)</button>
+          <label>Local Private Key (Browser Memory Only)</label>
+          <textarea id="wc_priv_preview" class="out" rows="4" readonly placeholder="Generated locally in browser; never sent to server..."></textarea>
+          <label>Generated CSR (Auto-filled into Step 2)</label>
+          <textarea id="wc_csr_preview" class="out" rows="4" readonly placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea>
+        </div>
+
+        <div id="pane-cli" class="tab-pane" data-tab-group="kg">
+          <p style="color:var(--muted);">Generate your private key and CSR locally in your terminal, then paste only the CSR into Step 2:</p>
+          <pre>openssl req -new -newkey rsa:2048 -nodes -keyout site.key -out site.csr \
+  -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/CN=www.<?= htmlspecialchars($lab_domain) ?>" \
   -addext "subjectAltName = DNS:<?= htmlspecialchars($lab_domain) ?>, DNS:*.<?= htmlspecialchars($lab_domain) ?>"
 openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
-                        <form method="post" style="margin-top:8px;">
-                            <button type="submit" name="accept_keygen_risk" class="btn-danger">I understand the risks, and still want to proceed anyway</button>
-                        </form>
-                    </div>
-                <?php else: ?>
-                    <div class="warn">
-                        <strong>Notice:</strong> Display-only mode — keys are never saved on the server. Encrypt your private key with AES-256 and download locally.
-                        <form method="post" style="display:inline;margin-left:8px;">
-                            <button type="submit" name="reset_keygen_risk" class="btn-secondary" style="padding:2px 8px;font-size:11px;">Hide Warning Gate</button>
-                        </form>
-                    </div>
-                    <form method="post">
-                        <label>Output Mode</label>
-                        <select name="out_mode">
-                            <option value="key_csr">Key Pair + CSR</option>
-                            <option value="key_only">Key Pair Only (Private + Derived Public)</option>
-                            <option value="key_self">Key Pair + Self-Signed Certificate</option>
-                        </select>
-                        <label>Key Algorithm</label>
-                        <select name="alg">
-                            <option value="RSA2048">RSA (2048-bit)</option>
-                            <option value="RSA4096">RSA (4096-bit)</option>
-                            <option value="ECC">ECC (prime256v1 / P-256)</option>
-                        </select>
-                        <label>Domain Common Name (CN)</label>
-                        <input type="text" name="cn" value="*.<?= htmlspecialchars($lab_domain) ?>" required>
-                        <label>Organization (O) &amp; Email (optional)</label>
-                        <input type="text" name="org" value="ACME Subscriber" style="margin-bottom:6px;">
-                        <input type="text" name="email" placeholder="admin@<?= htmlspecialchars($lab_domain) ?>">
-                        <label>SANs (optional, comma-separated) &amp; Validity Days (self-signed)</label>
-                        <input type="text" name="san_gen" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
-                        <input type="number" name="days" value="365" min="1" max="3650">
-                        <label>Private Key AES-256 Passphrase (Recommended)</label>
-                        <input type="password" name="key_pass" placeholder="Leave blank for unencrypted key">
-                        <button type="submit" name="gen_workbench">Generate (Display Only)</button>
-                    </form>
-                <?php endif; ?>
-
-                <?php if (!empty($gen_key)): ?>
-                    <label>Generated Private Key</label>
-                    <textarea id="priv_key_box" class="out" rows="6" readonly><?= htmlspecialchars($gen_key) ?></textarea>
-                    <button type="button" class="btn-renew" onclick="dlText('priv_key_box', '<?= htmlspecialchars($issued_cn) ?>.key')">Download Private Key (.key)</button>
-                <?php endif; ?>
-                <?php if (!empty($gen_pub)): ?>
-                    <label>Derived Public Key</label>
-                    <textarea id="pub_key_box" class="out" rows="4" readonly><?= htmlspecialchars($gen_pub) ?></textarea>
-                <?php endif; ?>
-                <?php if (!empty($gen_csr)): ?>
-                    <label>Generated CSR (auto-filled in Step 2)</label>
-                    <textarea id="csr_box" class="out" rows="5" readonly><?= htmlspecialchars($gen_csr) ?></textarea>
-                    <button type="button" onclick="dlText('csr_box', '<?= htmlspecialchars($issued_cn) ?>.csr')">Download CSR (.csr)</button>
-                <?php endif; ?>
-                <?php if (!empty($gen_self)): ?>
-                    <label>Generated Self-Signed Certificate</label>
-                    <textarea id="self_crt_box" class="out" rows="6" readonly><?= htmlspecialchars($gen_self) ?></textarea>
-                    <button type="button" class="btn-renew" onclick="dlText('self_crt_box', '<?= htmlspecialchars($issued_cn) ?>-selfsigned.crt')">Download Self-Signed (.crt)</button>
-                <?php endif; ?>
-
-                <hr style="margin:18px 0;border:0;border-top:1px solid #e2e8f0;">
-                <h3>Crypto Utilities (Existing Key / Public Key Decoder)</h3>
-                <form method="post">
-                    <label>Operation</label>
-                    <select name="util_action">
-                        <option value="decode_pub">Decode Base64 / PEM Public Key (RSA e, n / ECC)</option>
-                        <option value="derive_pub">Derive Public Key from Private Key</option>
-                        <option value="csr_from_key">Generate CSR from Private Key</option>
-                        <option value="self_from_key">Generate Self-Signed Cert from Private Key</option>
-                    </select>
-                    <label>Paste PEM Key or Raw Base64 Public Key</label>
-                    <textarea name="util_pem" rows="4" placeholder="Paste -----BEGIN PUBLIC KEY----- (or raw Base64) or -----BEGIN PRIVATE KEY-----"></textarea>
-                    <label>Private Key Passphrase (if encrypted)</label>
-                    <input type="password" name="util_pass" placeholder="Leave blank if unencrypted or public key">
-                    <label>CN / Organization / SANs / Days (for CSR or Self-Signed Cert)</label>
-                    <input type="text" name="util_cn" value="app.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
-                    <input type="text" name="util_org" value="ACME Subscriber" style="margin-bottom:6px;">
-                    <input type="text" name="util_san" placeholder="Optional SANs (e.g. app.<?= htmlspecialchars($lab_domain) ?>)" style="margin-bottom:6px;">
-                    <input type="number" name="util_days" value="365" min="1" max="3650">
-                    <button type="submit" name="run_key_util">Run Utility</button>
-                </form>
-                <?php if (!empty($util_out)): ?>
-                    <label><?= htmlspecialchars($util_label) ?></label>
-                    <textarea class="out" rows="6" readonly><?= htmlspecialchars($util_out) ?></textarea>
-                <?php endif; ?>
-            </div>
-
-            <div class="card">
-                <h2>2. Submit CSR for Signing (DV / OV / EV)</h2>
-                <form method="post">
-                    <label>Validation Tier</label>
-                    <select name="tier">
-                        <option value="DV">Domain Validated (DV Sub-CA — OCSP :8888)</option>
-                        <option value="OV">Organization Validated (OV Sub-CA — OCSP :8889)</option>
-                        <option value="EV">Extended Validation (EV Sub-CA — OCSP :8890)</option>
-                    </select>
-                    <label>Certificate Type / Key Usage Profile (R4 Strict EKU)</label>
-                    <select name="cert_type">
-                        <option value="server_cert">Server TLS Certificate (serverAuth only)</option>
-                        <option value="client_cert">Branch Client mTLS Certificate (clientAuth only)</option>
-                        <option value="doc_sign_cert">Pathologist Document Signing (codeSigning, emailProtection)</option>
-                    </select>
-                    <label>Validity Days (Policy Max: 365)</label>
-                    <input type="number" name="days_req" value="365" min="1" max="3650">
-                    <label>Subject Alternative Names (comma-separated domains/IPs, serverAuth only)</label>
-                    <input type="text" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>, IP:<?= htmlspecialchars($server_ip) ?>">
-                    <label style="font-weight:normal;margin-top:8px;">
-                        <input type="checkbox" name="must_staple" value="1"> Include <strong>OCSP Must-Staple</strong> extension (<code>tlsfeature = status_request</code>)
-                    </label>
-                    <div class="warn" style="margin-top:8px;">
-                        <strong>AI-Impersonation / Social-Engineering Guard (R13):</strong> Urgent/emergency or &gt;365d requests require 2nd IT Officer Dual-Approval PIN (<code>2026</code>).
-                        <label style="font-weight:normal;margin-top:4px;"><input type="checkbox" name="urgent_override" value="1"> Urgent / Emergency Request</label>
-                        <input type="password" name="dual_pin" placeholder="2nd Officer Dual-Approval PIN (if urgent or &gt;365d)">
-                    </div>
-                    <label>PEM Certificate Signing Request (CSR)</label>
-                    <div class="warn">For automatic hosting, set the CSR Common Name to the exact website hostname (for example, <code>domain.test</code>) and make sure the issued certificate covers that same hostname in its SAN.</div>
-                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
-                    <?php if ($urole === 'admin'): ?>
-                        <label>Optional: Matching PEM Private Key (for automatic website deployment)</label>
-                        <div class="warn">Only paste the key if you want this server to host the website. The matching private key will be stored on this server with root-only permissions. Use an unencrypted PEM key for unattended Apache startup. Do not paste a key you do not control.</div>
-                        <textarea name="deploy_key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----&#10;Paste the private key that generated the CSR"></textarea>
-                    <?php endif; ?>
-                    <button type="submit" name="submit_csr">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Website (if key provided)' : '' ?></button>
-                </form>
-
-                <?php if (!empty($chain_out)): ?>
-                    <label>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA)</label>
-                    <textarea id="chain_box" class="out" rows="9" readonly><?= htmlspecialchars($chain_out) ?></textarea>
-                    <button type="button" class="btn-renew" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Download Full Chain (.pem)</button>
-                <?php endif; ?>
-            </div>
         </div>
+
+        <div id="pane-server" class="tab-pane" data-tab-group="kg">
+          <?php if (!$risk_accepted): ?>
+            <div class="danger-box">
+              <h3 style="color:var(--red);margin-top:0;">Security Warning: Remote Key Generation Risk</h3>
+              <p>Generating a private key on a remote server is poor security practice. Use the <strong>Browser WebCrypto</strong> or <strong>Local OpenSSL CLI</strong> tab instead unless testing display-only generation.</p>
+              <form method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                <button type="submit" name="accept_keygen_risk" class="btn-red">I understand the risk, unlock Server Workbench</button>
+              </form>
+            </div>
+          <?php else: ?>
+            <div class="alert warn">
+              Display-only mode — keys are not stored on disk.
+              <form method="post" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                <button type="submit" name="reset_keygen_risk" class="btn-sm btn-ghost">Re-Lock Gate</button>
+              </form>
+            </div>
+            <form method="post">
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+              <label>Output Mode</label>
+              <select name="out_mode">
+                <option value="key_csr">Key Pair + CSR</option>
+                <option value="key_only">Key Pair Only</option>
+                <option value="key_self">Key Pair + Self-Signed Certificate</option>
+              </select>
+              <label>Key Algorithm</label>
+              <select name="alg">
+                <option value="RSA2048">RSA (2048-bit)</option>
+                <option value="RSA4096">RSA (4096-bit)</option>
+                <option value="ECC">ECC (prime256v1 / P-256)</option>
+              </select>
+              <label>Common Name (CN)</label>
+              <input type="text" name="cn" value="*.<?= htmlspecialchars($lab_domain) ?>" required>
+              <label>Organization (O) &amp; Email</label>
+              <input type="text" name="org" value="ACME Subscriber" style="margin-bottom:6px;">
+              <input type="text" name="email" placeholder="admin@<?= htmlspecialchars($lab_domain) ?>">
+              <label>SANs &amp; Self-Signed Days</label>
+              <input type="text" name="san_gen" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
+              <input type="number" name="days" value="365" min="1" max="3650">
+              <label>AES-256 Passphrase (Recommended)</label>
+              <input type="password" name="key_pass" placeholder="Leave blank for unencrypted key">
+              <button type="submit" name="gen_workbench">Generate (Display Only)</button>
+            </form>
+          <?php endif; ?>
+        </div>
+
+        <div id="pane-utils" class="tab-pane" data-tab-group="kg">
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <label>Operation</label>
+            <select name="util_action">
+              <option value="decode_pub">Decode Base64 / PEM Public Key</option>
+              <option value="derive_pub">Derive Public Key from Private Key</option>
+              <option value="csr_from_key">Generate CSR from Private Key</option>
+              <option value="self_from_key">Generate Self-Signed Cert from Private Key</option>
+            </select>
+            <label>Paste PEM Key or Raw Base64 Public Key</label>
+            <textarea name="util_pem" rows="4" placeholder="-----BEGIN PUBLIC KEY----- or -----BEGIN PRIVATE KEY-----"></textarea>
+            <label>Private Key Passphrase (if encrypted)</label>
+            <input type="password" name="util_pass" placeholder="Optional">
+            <label>CN / Organization / SANs / Days</label>
+            <input type="text" name="util_cn" value="app.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
+            <input type="text" name="util_org" value="ACME Subscriber" style="margin-bottom:6px;">
+            <input type="text" name="util_san" placeholder="Optional SANs" style="margin-bottom:6px;">
+            <input type="number" name="util_days" value="365" min="1" max="3650">
+            <button type="submit" name="run_key_util">Run Utility</button>
+          </form>
+          <?php if (!empty($util_out)): ?>
+            <label><?= htmlspecialchars($util_label) ?></label>
+            <textarea class="out" rows="5" readonly><?= htmlspecialchars($util_out) ?></textarea>
+          <?php endif; ?>
+        </div>
+
+        <?php if (!empty($gen_key)): ?>
+          <label>Generated Private Key</label>
+          <textarea id="priv_key_box" class="out" rows="5" readonly><?= htmlspecialchars($gen_key) ?></textarea>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('priv_key_box', '<?= htmlspecialchars($issued_cn) ?>.key')">Download Private Key (.key)</button>
+        <?php endif; ?>
+        <?php if (!empty($gen_pub)): ?>
+          <label>Derived Public Key</label>
+          <textarea class="out" rows="4" readonly><?= htmlspecialchars($gen_pub) ?></textarea>
+        <?php endif; ?>
+        <?php if (!empty($gen_csr)): ?>
+          <label>Generated CSR (auto-filled in Step 2)</label>
+          <textarea id="csr_box" class="out" rows="4" readonly><?= htmlspecialchars($gen_csr) ?></textarea>
+          <button type="button" class="btn-sm" onclick="dlText('csr_box', '<?= htmlspecialchars($issued_cn) ?>.csr')">Download CSR (.csr)</button>
+        <?php endif; ?>
+        <?php if (!empty($gen_self)): ?>
+          <label>Generated Self-Signed Certificate</label>
+          <textarea id="self_crt_box" class="out" rows="5" readonly><?= htmlspecialchars($gen_self) ?></textarea>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('self_crt_box', '<?= htmlspecialchars($issued_cn) ?>-selfsigned.crt')">Download Self-Signed (.crt)</button>
+        <?php endif; ?>
+      </div>
+
+      <div class="card">
+        <h2>2. Submit CSR for Signing (DV / OV / EV)</h2>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+          <label>Validation Tier (Sub-CA)</label>
+          <select name="tier">
+            <option value="DV">Domain Validated (DV Sub-CA — OCSP :8888)</option>
+            <option value="OV">Organization Validated (OV Sub-CA — OCSP :8889)</option>
+            <option value="EV">Extended Validation (EV Sub-CA — OCSP :8890)</option>
+          </select>
+          <label>Certificate Type / EKU Profile (R4 Strict Separation)</label>
+          <select name="cert_type">
+            <option value="server_cert">Server TLS Certificate (serverAuth only)</option>
+            <option value="client_cert">Branch Client mTLS Certificate (clientAuth only)</option>
+            <option value="doc_sign_cert">Pathologist Document Signing (codeSigning, emailProtection)</option>
+          </select>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
+            <div>
+              <label>Validity Days (Max: 365)</label>
+              <input type="number" name="days_req" value="365" min="1" max="3650">
+            </div>
+            <div>
+              <label>Subject Alternative Names (serverAuth)</label>
+              <input type="text" id="submit_csr_san" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>">
+            </div>
+          </div>
+          <label style="font-weight:normal;margin-top:8px;">
+            <input type="checkbox" name="must_staple" value="1"> Include <strong>OCSP Must-Staple</strong> (<code>tlsfeature = status_request</code>)
+          </label>
+          <div class="alert warn" style="margin-top:10px;">
+            <strong>AI-Impersonation / Social-Engineering Guard (R13):</strong> Urgent/emergency or &gt;365-day requests require 2nd IT Officer Dual-Approval PIN (<code>2026</code>).
+            <label style="font-weight:normal;margin-top:4px;"><input type="checkbox" name="urgent_override" value="1"> Urgent / Emergency Request Override</label>
+            <input type="password" name="dual_pin" placeholder="2nd Officer Dual-Approval PIN (if urgent or &gt;365d)">
+          </div>
+          <label>PEM Certificate Signing Request (CSR)</label>
+          <textarea id="submit_csr_pem" name="csr_pem" rows="6" placeholder="Paste PEM CSR or click 'Generate Keypair & Build CSR Locally' on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
+          <?php if ($urole === 'admin'): ?>
+            <label>Optional: Matching Unencrypted PEM Private Key (Auto-Deploy Site + BIND9)</label>
+            <textarea name="deploy_key" rows="4" placeholder="-----BEGIN PRIVATE KEY----- (leave empty unless auto-hosting this domain on Apache2)"></textarea>
+          <?php endif; ?>
+          <button type="submit" name="submit_csr" class="btn-green">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Site (if key provided)' : '' ?></button>
+        </form>
 
         <?php if (!empty($chain_out)): ?>
-            <div class="card guide-box">
-                <h2>Post-Issuance Server Installation &amp; Verification Guide</h2>
-                <?php if (!empty($deployed_domain)): ?>
-                    <p>Website deployed successfully: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener">https://<?= htmlspecialchars($deployed_domain) ?>/index.php</a></p>
-                    <p>DNS and the Apache HTTPS VirtualHost were configured automatically. The matching private key is stored with root-only permissions.</p>
-                <?php else: ?>
-                <div>
-                    <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
-                    <span class="flow-step">2. Copy to /etc/ssl/</span> &rarr;
-                    <span class="flow-step">3. chmod 600 &amp; 644</span> &rarr;
-                    <span class="flow-step">4. Configure Apache TLS 1.2/1.3</span> &rarr;
-                    <span class="flow-step">5. Verify CLI &amp; Wireshark</span>
-                </div>
-                <p style="margin-top:10px;"><strong>Security Reminder:</strong> Keep your private key encrypted with AES-256 when storing backups, and never share private keys over untrusted channels.</p>
-                <pre><strong># Step A — Install files &amp; permissions on Apache2 Webserver:</strong>
-sudo cp <?= htmlspecialchars($issued_cn) ?>-chain.pem /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem
-sudo chmod 644 /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem
-sudo cp <?= htmlspecialchars($issued_cn) ?>.key /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
-sudo chmod 600 /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
-sudo chown root:root /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
-
-<strong># Step B — Update /etc/apache2/sites-available/<?= htmlspecialchars($issued_cn) ?>-ssl.conf (TLS 1.2/1.3 + OCSP Stapling):</strong>
-&lt;VirtualHost *:443&gt;
-    ServerName <?= htmlspecialchars($lab_domain) ?>
-
-    ServerAlias *.<?= htmlspecialchars($lab_domain) ?>
-
-    SSLEngine on
-    SSLCertificateFile /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem
-    SSLCertificateKeyFile /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
-    SSLProtocol -all +TLSv1.2 +TLSv1.3
-    SSLUseStapling on
-&lt;/VirtualHost&gt;
-sudo a2enmod ssl &amp;&amp; sudo a2ensite <?= htmlspecialchars($issued_cn) ?>-ssl.conf &amp;&amp; sudo apache2ctl configtest &amp;&amp; sudo systemctl restart apache2
-
-<strong># Step C — Verify TLS 1.2, TLS 1.3 &amp; OCSP Stapling from CLI:</strong>
-openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_2 &lt; /dev/null
-openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_3 -status &lt; /dev/null
-
-<strong># Step D — Verify in Wireshark:</strong>
-Filter: ip.addr == <?= htmlspecialchars($server_ip) ?> &amp;&amp; tls  (inspect Client Hello, Server Hello, Certificate, and Encrypted Data)</pre>
-                <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
-                <?php endif; ?>
-            </div>
+          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+          <label>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA)</label>
+          <textarea id="chain_box" class="out" rows="6" readonly><?= htmlspecialchars($chain_out) ?></textarea>
+          <textarea id="leaf_box" style="display:none;" readonly><?= htmlspecialchars($leaf_out) ?></textarea>
+          <textarea id="subca_box" style="display:none;" readonly><?= htmlspecialchars($subca_out) ?></textarea>
+          <textarea id="root_box" style="display:none;" readonly><?= htmlspecialchars($rootca_crt) ?></textarea>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Full Chain (.pem)</button>
+          <button type="button" class="btn-sm" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
         <?php endif; ?>
+      </div>
+    </div>
 
-        <?php if (!empty($decoded_info)): ?>
-            <div class="card">
-                <h2>OpenSSL Decoded Parameters (Key / CSR / Certificate)</h2>
-                <pre><?= htmlspecialchars($decoded_info) ?></pre>
-            </div>
+    <?php if (!empty($chain_out)): ?>
+      <div class="card">
+        <h2>Post-Issuance Installation &amp; Verification</h2>
+        <?php if (!empty($deployed_domain)): ?>
+          <div class="alert ok">
+            Website automatically deployed with BIND9 DNS &amp; Apache HTTPS:
+            <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><strong>https://<?= htmlspecialchars($deployed_domain) ?>/index.php</strong></a>
+          </div>
+        <?php else: ?>
+          <div class="flow-strip">
+            <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
+            <span class="flow-step">2. Copy to /etc/ssl/</span> &rarr;
+            <span class="flow-step">3. chmod 600 &amp; 644</span> &rarr;
+            <span class="flow-step">4. Configure Apache TLS 1.2/1.3</span> &rarr;
+            <span class="flow-step">5. Verify CLI &amp; Wireshark</span>
+          </div>
+          <pre>sudo cp <?= htmlspecialchars($issued_cn) ?>-chain.pem /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem && sudo chmod 644 /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem
+sudo cp <?= htmlspecialchars($issued_cn) ?>.key /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key && sudo chmod 600 /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
+openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_3 -status &lt; /dev/null</pre>
         <?php endif; ?>
-
-        <div class="card">
-            <h2>3. <?= $urole === 'admin' ? 'All Issued Certificates (Admin View)' : 'My Issued Certificates (' . htmlspecialchars($uname) . ')' ?></h2>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Status</th>
-                        <th>Serial</th>
-                        <th>Owner</th>
-                        <th>Tier</th>
-                        <th>Expiration (UTC)</th>
-                        <th>Subject DN</th>
-                        <th>Website</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($records)): ?>
-                        <tr><td colspan="8">No certificates issued under your account yet.</td></tr>
-                    <?php else: ?>
-                        <?php foreach (array_reverse($records) as $r): ?>
-                            <tr>
-                                <td><?= $r['status'] === 'V' ? '<span class="badge-v">Valid</span>' : '<span class="badge-r">Revoked</span>' ?></td>
-                                <td><code><?= htmlspecialchars($r['serial']) ?></code></td>
-                                <td><?= htmlspecialchars($r['owner']) ?></td>
-                                <td><?= htmlspecialchars($r['tier']) ?></td>
-                                <td><?= htmlspecialchars($r['expiry']) ?></td>
-                                <td><?= htmlspecialchars($r['subject']) ?></td>
-                                <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:#c53030;">Disabled (revoked)</span><?php else: ?><span style="color:#718096;">Not deployed</span><?php endif; ?></td>
-                                <td style="white-space:nowrap;">
-                                    <?php if ($r['status'] === 'V'): ?>
-                                        <form method="post" style="display:inline;margin:0;">
-                                            <input type="hidden" name="renew_serial" value="<?= htmlspecialchars($r['serial']) ?>">
-                                            <input type="hidden" name="cert_tier" value="<?= htmlspecialchars($r['tier']) ?>">
-                                            <button type="submit" class="btn-renew" onclick="return confirm('Renew <?= htmlspecialchars($r['tier']) ?> certificate <?= htmlspecialchars($r['serial']) ?>?');">Renew</button>
-                                        </form>
-                                        <form method="post" style="display:inline;margin:0;">
-                                            <input type="hidden" name="revoke_serial" value="<?= htmlspecialchars($r['serial']) ?>">
-                                            <input type="hidden" name="cert_tier" value="<?= htmlspecialchars($r['tier']) ?>">
-                                            <button type="submit" class="btn-danger" onclick="return confirm('Revoke <?= htmlspecialchars($r['tier']) ?> certificate <?= htmlspecialchars($r['serial']) ?>?');">Revoke</button>
-                                        </form>
-                                    <?php else: ?>
-                                        Revoked at <?= htmlspecialchars($r['revoked']) ?>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-        </div>
-
-        <div class="card">
-            <h2>4. PGP Web-of-Trust Mutual Certification</h2>
-            <div class="grid">
-                <div>
-                    <label>Server PGP Public Key (<?= htmlspecialchars($pgp_email) ?>)</label>
-                    <textarea id="server_pgp_box" class="out" rows="8" readonly><?= htmlspecialchars($server_pgp_pub) ?></textarea>
-                    <button type="button" onclick="dlText('server_pgp_box', 'server-pgp.asc')">Download Server PGP Key (.asc)</button>
-                </div>
-                <div>
-                    <form method="post">
-                        <label>Paste Client PGP Public Key (.asc) to Mutually Sign</label>
-                        <textarea name="client_pgp_asc" rows="7" placeholder="Paste -----BEGIN PGP PUBLIC KEY BLOCK----- from Client VM..."></textarea>
-                        <label>Server PGP Passphrase (leave blank if passwordless demo key)</label>
-                        <input type="password" name="pgp_pass_in" placeholder="Optional passphrase">
-                        <button type="submit" name="sign_client_pgp">Import &amp; Sign Client PGP Key</button>
-                    </form>
-                </div>
-            </div>
-            <?php if (!empty($pgp_out)): ?>
-                <label>Server-Signed Client PGP Public Key (Exported)</label>
-                <textarea id="signed_pgp_box" class="out" rows="7" readonly><?= htmlspecialchars($pgp_out) ?></textarea>
-                <button type="button" class="btn-renew" onclick="dlText('signed_pgp_box', 'client-pgp-signed.asc')">Download Signed PGP Key (.asc)</button>
-                <label>PGP Signatures (`gpg --list-sigs`)</label>
-                <pre><?= htmlspecialchars($pgp_sigs) ?></pre>
-            <?php endif; ?>
-        </div>
-        <div class="card">
-            <h2>5. Certificate Expiry Warnings (R7) &amp; Append-Only Issuance Audit Log</h2>
-            <div class="grid">
-                <div>
-                    <label>Expiry Warnings (&le; 14 Days Remaining)</label>
-                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/expiry_warnings.log') ?: 'No certificates expiring within 14 days.') ?></pre>
-                    <label>Out-of-Policy &amp; AI-Impersonation Alerts</label>
-                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/alerts.log') ?: 'No policy alerts recorded yet.') ?></pre>
-                </div>
-                <div>
-                    <label>Append-Only SHA-256 Chained Issuance Audit Log (<code>chattr +a</code>)</label>
-                    <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/issuance.log') ?: 'Audit log initialized.') ?></pre>
-                </div>
-            </div>
-        </div>
+      </div>
     <?php endif; ?>
-</div>
+
+    <?php if (!empty($decoded_info)): ?>
+      <div class="card">
+        <h2>OpenSSL Decoded Inspection Output</h2>
+        <pre><?= htmlspecialchars($decoded_info) ?></pre>
+      </div>
+    <?php endif; ?>
+
+    <div class="card">
+      <h2>3. <?= $urole === 'admin' ? 'All Issued Certificates (Admin Registry)' : 'My Issued Certificates (' . htmlspecialchars($uname) . ')' ?></h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr><th>Status</th><th>Serial</th><th>Owner</th><th>Tier</th><th>Expiry (UTC)</th><th>Subject DN</th><th>Website</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            <?php if (empty($records)): ?>
+              <tr><td colspan="8" style="color:var(--muted);">No certificates issued under your account yet.</td></tr>
+            <?php else: ?>
+              <?php foreach (array_reverse($records) as $r): ?>
+                <tr>
+                  <td><?= $r['status'] === 'V' ? '<span class="badge badge-v">Valid</span>' : '<span class="badge badge-r">Revoked</span>' ?></td>
+                  <td><code><?= htmlspecialchars($r['serial']) ?></code></td>
+                  <td><?= htmlspecialchars($r['owner']) ?></td>
+                  <td><?= htmlspecialchars($r['tier']) ?></td>
+                  <td><?= htmlspecialchars($r['expiry']) ?></td>
+                  <td style="font-size:12px;"><code><?= htmlspecialchars($r['subject']) ?></code></td>
+                  <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled (revoked)</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
+                  <td style="white-space:nowrap;">
+                    <?php if ($r['can_dl']): ?>
+                      <a class="btn btn-sm btn-ghost" href="?dl_cert=<?= urlencode($r['serial']) ?>&tier=<?= urlencode($r['tier']) ?>&part=leaf">Leaf</a>
+                      <a class="btn btn-sm btn-ghost" href="?dl_cert=<?= urlencode($r['serial']) ?>&tier=<?= urlencode($r['tier']) ?>&part=bundle">Bundle</a>
+                    <?php endif; ?>
+                    <?php if ($r['status'] === 'V'): ?>
+                      <form method="post" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                        <input type="hidden" name="renew_serial" value="<?= htmlspecialchars($r['serial']) ?>">
+                        <input type="hidden" name="cert_tier" value="<?= htmlspecialchars($r['tier']) ?>">
+                        <button type="submit" class="btn-green btn-sm" onclick="return confirm('Renew <?= htmlspecialchars($r['tier']) ?> certificate <?= htmlspecialchars($r['serial']) ?>?');">Renew</button>
+                      </form>
+                      <form method="post" style="display:inline;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                        <input type="hidden" name="revoke_serial" value="<?= htmlspecialchars($r['serial']) ?>">
+                        <input type="hidden" name="cert_tier" value="<?= htmlspecialchars($r['tier']) ?>">
+                        <button type="submit" class="btn-red btn-sm" onclick="return confirm('Revoke <?= htmlspecialchars($r['tier']) ?> certificate <?= htmlspecialchars($r['serial']) ?>?');">Revoke</button>
+                      </form>
+                    <?php else: ?>
+                      <span style="color:var(--muted);font-size:11.5px;">Revoked <?= htmlspecialchars($r['revoked']) ?></span>
+                    <?php endif; ?>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4. PGP Web-of-Trust Mutual Certification</h2>
+      <div class="grid-2">
+        <div>
+          <label>Server PGP Public Key (<?= htmlspecialchars($pgp_email) ?>)</label>
+          <textarea id="server_pgp_box" class="out" rows="7" readonly><?= htmlspecialchars($server_pgp_pub) ?></textarea>
+          <button type="button" class="btn-sm" onclick="dlText('server_pgp_box', 'server-pgp.asc')">Download Server PGP Key (.asc)</button>
+        </div>
+        <div>
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+            <label>Paste Client PGP Public Key (.asc) to Mutually Sign</label>
+            <textarea name="client_pgp_asc" rows="6" placeholder="Paste -----BEGIN PGP PUBLIC KEY BLOCK----- from Client VM..."></textarea>
+            <label>Server PGP Passphrase (blank if passwordless demo key)</label>
+            <input type="password" name="pgp_pass_in" placeholder="Optional passphrase">
+            <button type="submit" name="sign_client_pgp">Import &amp; Sign Client PGP Key</button>
+          </form>
+        </div>
+      </div>
+      <?php if (!empty($pgp_out)): ?>
+        <label>Server-Signed Client PGP Public Key</label>
+        <textarea id="signed_pgp_box" class="out" rows="6" readonly><?= htmlspecialchars($pgp_out) ?></textarea>
+        <button type="button" class="btn-green btn-sm" onclick="dlText('signed_pgp_box', 'client-pgp-signed.asc')">Download Signed PGP Key (.asc)</button>
+        <pre><?= htmlspecialchars($pgp_sigs) ?></pre>
+      <?php endif; ?>
+    </div>
+
+    <div class="card">
+      <h2>5. Security Telemetry: Expiry Warnings, Policy Alerts &amp; Audit Logs</h2>
+      <div class="grid-2">
+        <div>
+          <label>Certificate Expiry Warnings (&le; 14 Days Remaining)</label>
+          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/expiry_warnings.log') ?: 'No certificates expiring within 14 days.') ?></pre>
+          <label>Out-of-Policy &amp; AI-Impersonation Alerts</label>
+          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/alerts.log') ?: 'No policy alerts recorded yet.') ?></pre>
+        </div>
+        <div>
+          <label>Append-Only SHA-256 Chained Issuance Audit Log (<code>chattr +a</code>)</label>
+          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/issuance.log') ?: 'Audit log initialized.') ?></pre>
+          <?php if (!empty($audit_rows)): ?>
+            <label>Recent Portal Audit Trail (SQLite)</label>
+            <table>
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+              <tbody>
+                <?php foreach ($audit_rows as $ar): ?>
+                  <tr><td><?= htmlspecialchars($ar['created_at']) ?></td><td><?= htmlspecialchars($ar['actor']) ?></td><td><code><?= htmlspecialchars($ar['action']) ?></code></td><td><code><?= htmlspecialchars($ar['target_serial']) ?></code></td></tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
+</main>
 </body>
 </html>
 EOF
+}
 
+write_portal_index_php
 php -l /var/www/html/index.php
 sudo apache2ctl configtest
-ok "Apache2 HTTPS, OCSP Stapling, local-demo.test revoked site & Full CA Portal deployed."
+ok "Apache2 HTTPS, OCSP Stapling, local-demo.test & Modernized CA Portal deployed."
 
 # ==============================================================================
-# PHASE 7: UFW Firewall & Suricata IDS
+# PHASE 7: UFW Firewall (Default-Deny + Hardened SSH) & Suricata Custom Rules
 # ==============================================================================
-log "Phase 7: Configuring UFW Firewall and Suricata IDS..."
+log "Phase 7: Configuring UFW Firewall (Port $SSH_PORT) and Suricata IDS with custom rules..."
 sudo apt install -y ufw suricata
+sudo ufw --force reset
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
-sudo ufw allow 22/tcp
+sudo ufw allow "$SSH_PORT/tcp"
+sudo ufw limit "$SSH_PORT/tcp"
 sudo ufw allow 53
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
@@ -2349,13 +3184,44 @@ sudo ufw allow 8888/tcp
 sudo ufw allow 8889/tcp
 sudo ufw allow 8890/tcp
 sudo ufw allow 9000/tcp
-sudo ufw limit 22/tcp
+# Restrict ICMP ping to the isolated Host-Only lab subnet (Demo PDF Section 8)
+sudo ufw allow from "$LAB_SUBNET" to any proto icmp
 sudo ufw logging medium
 sudo ufw --force enable
 
 sudo suricata-update || true
+sudo mkdir -p /etc/suricata/rules
+sudo tee /etc/suricata/rules/local.rules > /dev/null << EOF
+# Rule 1: SYN Flood to HTTPS port 443 (sid:1000001)
+alert tcp any any -> \$HOME_NET 443 (msg:"POSSIBLE SYN FLOOD to HTTPS"; flags:S; threshold: type both, track by_src, count 20, seconds 5; sid:1000001; rev:1;)
+
+# Rule 2: SSH Brute-Force / Scan on hardened port $SSH_PORT (sid:1000002)
+alert tcp any any -> \$HOME_NET $SSH_PORT (msg:"POSSIBLE SSH BRUTE FORCE / SCAN ON PORT $SSH_PORT"; threshold: type threshold, track by_src, count 5, seconds 60; sid:1000002; rev:1;)
+
+# Rule 3: ICMP Flood (sid:1000003)
+alert icmp any any -> \$HOME_NET any (msg:"POSSIBLE ICMP FLOOD"; threshold: type both, track by_src, count 30, seconds 10; sid:1000003; rev:1;)
+EOF
+
+# Bind Suricata to Host-Only interface, set HOME_NET, and include local.rules
+sudo python3 - "$SERVER_IP" "${HO_DEV:-eth1}" << 'PYEOF'
+import sys, re
+from pathlib import Path
+
+server_ip, ho_dev = sys.argv[1], sys.argv[2]
+p = Path("/etc/suricata/suricata.yaml")
+if p.exists():
+    txt = p.read_text()
+    txt = re.sub(r'(^\s*HOME_NET:\s*).*$', rf'\1"[{server_ip}/32]"', txt, count=1, flags=re.M)
+    if "local.rules" not in txt:
+        txt = re.sub(r'(rule-files:\s*\n)', rf'\1  - /etc/suricata/rules/local.rules\n', txt, count=1)
+    # Point first af-packet interface to Host-Only NIC if present
+    txt = re.sub(r'(af-packet:\s*\n\s*-\s*interface:\s*)\S+', rf'\1{ho_dev}', txt, count=1)
+    p.write_text(txt)
+PYEOF
+sudo suricata -T -c /etc/suricata/suricata.yaml || warn "Suricata config test returned a warning; inspect /etc/suricata/suricata.yaml."
 sudo systemctl enable --now suricata || true
-ok "UFW Firewall and Suricata IDS active."
+sudo systemctl restart suricata || true
+ok "UFW Firewall (SSH on $SSH_PORT, port 22 blocked) and Suricata IDS custom rules active."
 
 # ==============================================================================
 # CORE EXTENSION: step-ca ACME Server & 5-Minute Short-Lived Certificates
@@ -2438,6 +3304,7 @@ for TIER in dv ov ev; do
     openssl ca -config "$HOME/pki/${TIER}subca/openssl.cnf" -gencrl -out "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl"
     sudo cp "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl" "/var/www/html/crl/${TIER}subca.crl"
 done
+sudo /usr/local/bin/rebuild_combined_crl.sh
 
 openssl genrsa -out "$HOME/rsa.key" 2048
 openssl ecparam -name prime256v1 -genkey -noout -out "$HOME/ecc.key"
@@ -2477,7 +3344,6 @@ gpg --export -a "$PGP_EMAIL" > "$HOME/server-pgp.asc"
 sudo cp "$HOME/server-pgp.asc" /var/www/html/server-pgp.asc
 sudo chmod 644 /var/www/html/server-pgp.asc
 
-# Seed portal GPG keyring (/var/lib/ca-portal/gnupg) so web UI can sign Client PGP keys
 if [[ -z "$PGP_PASS" ]]; then
     TMP_SEC_PGP=$(mktemp)
     gpg --batch --yes --export-secret-keys -a "$PGP_EMAIL" > "$TMP_SEC_PGP" 2>/dev/null || true
@@ -2505,9 +3371,9 @@ fi
 ok "Core PKI (CRLs, RSA/ECC keys, PGP export & portal keyring) complete."
 
 # ==============================================================================
-# 1 BONUS (RED TEAM vs BLUE TEAM AUTO-DEFENSE) & PERSISTENT SYSTEMD SERVICES
+# BONUS (RED TEAM vs BLUE TEAM AUTO-DEFENSE) & PERSISTENT SYSTEMD SERVICES
 # ==============================================================================
-log "1 Bonus (Red/Blue Auto-Defense) & Persistence: Creating deduplicated auto_defense.sh & persistent services..."
+log "Bonus (Red/Blue Auto-Defense) & Persistence: Creating auto_defense.sh & systemd services..."
 cat << 'EOF' > "$HOME/auto_defense.sh"
 #!/bin/bash
 LOG_FILE="/var/log/apache2/access.log"
@@ -2655,54 +3521,32 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now step-ca.service cse487-ocsp.service cse487-ocsp-ov.service cse487-ocsp-ev.service cse487-defense.service dhrubotara-expiry.timer
 sudo /usr/local/bin/check_cert_expiry.sh || true
-sudo /usr/local/bin/pki_audit_log.sh "SETUP_COMPLETE" "domain=$DOMAIN server_ip=$SERVER_IP offline_rootca=locked"
+sudo /usr/local/bin/pki_audit_log.sh "SETUP_COMPLETE" "domain=$DOMAIN server_ip=$SERVER_IP ssh_port=$SSH_PORT offline_rootca=locked"
 sleep 2
-# Restart Apache2 after OCSP responders are active so OCSP stapling works immediately
 sudo systemctl restart apache2
-ok "All services (apache2, named, ssh, ufw, suricata, step-ca, ocsp 8888-8890, defense, expiry-timer) are enabled & running!"
+ok "All services (apache2, named, ssh:$SSH_PORT, ufw, suricata, step-ca, ocsp 8888-8890, defense, expiry-timer) running!"
 
-# ==============================================================================
-# FINAL VERIFICATION & LOGIN INSTRUCTIONS
-# ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   ALL CORE REQUIREMENTS + 1 BONUS (RED/BLUE AUTO-DEFENSE) DEPLOYED!   ${NC}"
+echo -e "${GREEN}   ALL CORE REQUIREMENTS + BONUS CONTROLS DEPLOYED (v9)!          ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
-echo ""
-echo -e "${YELLOW}>>> OPEN THE DHRUBOTARA PORTALS IN YOUR BROWSER NOW <<<${NC}"
 echo -e "  Lab Landing Page:  ${CYAN}https://$DOMAIN/home.html${NC}"
 echo -e "  CA Admin Portal:   ${CYAN}https://$DOMAIN/index.php${NC}"
 echo -e "  Patient Portal:    ${CYAN}https://portal.$DOMAIN/${NC}"
 echo -e "  Doctor Verifier:   ${CYAN}https://doctor.$DOMAIN/${NC}"
-echo -e "  Branch Upload mTLS:${CYAN}https://upload.$DOMAIN/${NC} (requires clientAuth cert)"
-echo -e "  Revoke-Demo Site:  ${CYAN}https://revoke-demo.$DOMAIN/${NC} (revoking removes HTTPS)"
+echo -e "  Branch Upload mTLS:${CYAN}https://upload.$DOMAIN/${NC}"
+echo -e "  Revoke-Demo Site:  ${CYAN}https://revoke-demo.$DOMAIN/${NC}"
 echo -e "  Pre-Revoked Demo:  ${CYAN}https://local-demo.test${NC}"
-echo -e "  Admin Username:    ${GREEN}$PORTAL_ADMIN_USER${NC}"
-echo -e "  Admin Password:    ${GREEN}$PORTAL_ADMIN_PASS${NC}"
+echo -e "  Admin Credentials: ${GREEN}$PORTAL_ADMIN_USER / $PORTAL_ADMIN_PASS${NC}"
+echo -e "  Hardened SSH Port: ${GREEN}$SSH_PORT${NC} (Port 22 disabled; PermitRootLogin no)"
 echo ""
-echo "  DNS Resolution Check:"
-echo "  - $DOMAIN:          $(dig +short "$DOMAIN" @127.0.0.1 | head -n 1 || true)"
-echo "  - client.$DOMAIN:   $(dig +short "client.$DOMAIN" @127.0.0.1 | head -n 1 || true)"
-echo "  - local-demo.test:  $(dig +short local-demo.test @127.0.0.1 | head -n 1 || true)"
+ss -tulpn | grep -E ":(53|80|443|$SSH_PORT|8888|8889|8890|9000)\b" || true
 echo ""
-echo "  Active Listeners:"
-ss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\b' || true
-echo ""
-echo "  Other Endpoints:"
-echo "  - Root CA Download: http://$SERVER_IP/RootCA.pem"
-echo "  - ACME Directory:   https://$SERVER_IP:9000/acme/acme/directory"
-echo "  - ACME Root CA:     http://$SERVER_IP/ACMERootCA.pem"
-echo "  - CRL Endpoints:    http://$SERVER_IP/crl/{dv,ov,ev}subca.crl"
-echo "  - OCSP Responders:  http://$SERVER_IP:{8888,8889,8890}"
-echo "  - Server PGP Key:   http://$SERVER_IP/server-pgp.asc"
-echo "  - Install PDF:      https://$DOMAIN/instructions.pdf"
-echo ""
-
 __FRESH_SCRIPT__
 
 cat > "$TMP_DIR/upgrade.sh" <<'__UPGRADE_SCRIPT__'
 #!/usr/bin/env bash
-# Upgrade an already-installed Dhrubotara PKI server without rebuilding its CA.
+# Non-destructive Server UI & Security Control Upgrader (preserves CA keys, certs & database)
 set -euo pipefail
 
 if [[ "$EUID" -eq 0 ]]; then
@@ -2710,247 +3554,111 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1
 fi
 if [[ ! -f /var/www/html/index.php || ! -d "$HOME/pki" ]]; then
-  echo "Could not find /var/www/html/index.php or $HOME/pki. Run this on the existing PKI server." >&2
+  echo "Could not find /var/www/html/index.php or $HOME/pki. Run Fresh installation instead." >&2
   exit 1
 fi
 sudo -v
+
+# Extract existing config from /var/www/html/index.php
+DOMAIN=$(sed -n 's/^\$lab_domain *= *"\([^"]*\)".*/\1/p' /var/www/html/index.php | head -n1)
+SERVER_IP=$(sed -n 's/^\$server_ip *= *"\([^"]*\)".*/\1/p' /var/www/html/index.php | head -n1)
+PGP_EMAIL=$(sed -n 's/^\$pgp_email *= *"\([^"]*\)".*/\1/p' /var/www/html/index.php | head -n1)
+DOMAIN="${DOMAIN:-dhrubotara.test}"
 HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
-SERVER_IP="${HOSTONLY_IP:-$(hostname -I | awk '{print $1}')}"
-[[ -n "$SERVER_IP" ]] || { echo "Could not detect the server IP." >&2; exit 1; }
+SERVER_IP="${SERVER_IP:-${HOSTONLY_IP:-$(hostname -I | awk '{print $1}')}}"
+PGP_EMAIL="${PGP_EMAIL:-admin@$DOMAIN}"
 
 BACKUP="/var/www/html/index.php.backup-$(date +%Y%m%d-%H%M%S)"
 sudo cp -a /var/www/html/index.php "$BACKUP"
 echo "Backed up portal to $BACKUP"
 
-sudo python3 - /var/www/html/index.php <<'PY'
+# Extract existing header lines (lines 1-49) up to $tiers array end, keeping existing admin seed
+ADMIN_U_B64=$(sed -n 's/.*base64_decode("\([^"]*\)").*/\1/p' /var/www/html/index.php | sed -n '1p')
+ADMIN_P_B64=$(sed -n 's/.*base64_decode("\([^"]*\)").*/\1/p' /var/www/html/index.php | sed -n '2p')
+ADMIN_U_B64="${ADMIN_U_B64:-$(printf 'admin' | base64 -w0)}"
+ADMIN_P_B64="${ADMIN_P_B64:-$(printf 'admin123' | base64 -w0)}"
+
+# Pull the latest static UI, helper scripts, and portal PHP code from fresh.sh definitions
+# Write portal-theme.css, static portals, doctor/index.php, upload/index.php, and new index.php
+sudo apt install -y php-mbstring sqlite3 2>/dev/null || true
+sudo usermod -s /usr/sbin/nologin www-data 2>/dev/null || true
+
+# Reuse the functions embedded in fresh.sh by sourcing only up to helper installation?
+# Cleaner: extract exact CSS + PHP blocks directly via python from fresh.sh in TMP_DIR.
+FRESH_PATH="$(dirname "$0")/fresh.sh"
+sudo python3 - "$FRESH_PATH" "$HOME" "$DOMAIN" "$SERVER_IP" "$PGP_EMAIL" "$ADMIN_U_B64" "$ADMIN_P_B64" << 'PYEOF'
+import sys, re
 from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-s = p.read_text()
-def once(old, new, label):
-    global s
-    if old not in s:
-        raise SystemExit(f"Could not patch portal: expected {label} was not found. Backup is available.")
-    s = s.replace(old, new, 1)
 
-once('''$db->exec("CREATE TABLE IF NOT EXISTS user_certs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    serial TEXT NOT NULL,
-    user_id INTEGER NOT NULL,
-    tier TEXT NOT NULL,
-    cn TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE(tier, serial)
-)");
-''', '''$db->exec("CREATE TABLE IF NOT EXISTS user_certs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    serial TEXT NOT NULL,
-    user_id INTEGER NOT NULL,
-    tier TEXT NOT NULL,
-    cn TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE(tier, serial)
-)");
-$db->exec("CREATE TABLE IF NOT EXISTS hosted_domains (
-    tier TEXT NOT NULL,
-    serial TEXT NOT NULL,
-    domain TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(tier, serial)
-)");
-''', 'certificate database schema')
-once('$issued_tier   = "";\n', '$issued_tier   = "";\n$deployed_domain = "";\n', 'issued-domain state')
-once('''            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
-''', '''            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
+fresh = Path(sys.argv[1]).read_text()
+home, domain, server_ip, pgp_email, u_b64, p_b64 = sys.argv[2:8]
 
-            // Optional automatic website deployment: admin only, serverAuth profile only.
-            $deploy_key = trim($_POST['deploy_key'] ?? '');
-            if ($deploy_key !== '') {
-                if ($urole !== 'admin') {
-                    $msg .= "\\nWebsite deployment skipped: only an administrator can deploy hosted domains.";
-                } elseif ($cert_type !== 'server_cert') {
-                    $msg .= "\\nWebsite deployment skipped: only server TLS certificates can host websites.";
-                } elseif (!preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$/', $csr_cn) || strpos($csr_cn, '*') !== false) {
-                    $msg .= "\\nWebsite deployment skipped: CSR Common Name must be a normal DNS hostname such as domain.test (not a wildcard or IP).";
-                } elseif (strpos($deploy_key, 'PRIVATE KEY-----') === false) {
-                    $msg .= "\\nWebsite deployment skipped: the uploaded value is not a PEM private key.";
-                } else {
-                    $key_tmp = tempnam(sys_get_temp_dir(), 'pki-deploy-key-');
-                    file_put_contents($key_tmp, $deploy_key . "\\n");
-                    chmod($key_tmp, 0600);
-                    $deploy_out = shell_exec("sudo /usr/local/sbin/pki_deploy_site.sh "
-                        . escapeshellarg(strtolower($csr_cn)) . " "
-                        . escapeshellarg($tier) . " "
-                        . escapeshellarg($serial_hex) . " "
-                        . escapeshellarg($key_tmp) . " 2>&1");
-                    if (is_file($key_tmp)) @unlink($key_tmp);
-                    if (strpos((string)$deploy_out, 'DEPLOYED https://') !== false) {
-                        $deployed_domain = strtolower($csr_cn);
-                        $host_ins = $db->prepare("INSERT OR REPLACE INTO hosted_domains (tier, serial, domain, created_at) VALUES (?, ?, ?, ?)");
-                        $host_ins->execute([$tier, $serial_hex, $deployed_domain, gmdate('Y-m-d H:i:s') . ' UTC']);
-                        $msg .= "\\nWebsite deployed: https://$deployed_domain/index.php";
-                    } else {
-                        $msg .= "\\nCertificate issued, but website deployment failed:\\n" . trim((string)$deploy_out);
-                    }
-                }
-            }
-''', 'post-issuance deployment handler')
-once('''$records = [];
-if ($logged_in) {
-''', '''$hosted = [];
-foreach ($db->query("SELECT tier, serial, domain FROM hosted_domains")->fetchAll(PDO::FETCH_ASSOC) as $h) {
-    $hosted[$h['tier'] . ':' . strtoupper($h['serial'])] = $h['domain'];
-}
+def extract_heredoc(marker_start, marker_end="EOF"):
+    m = re.search(re.escape(marker_start) + r".*?\n(.*?)\n" + marker_end + r"\n", fresh, re.S)
+    return m.group(1) if m else None
 
-$records = [];
-if ($logged_in) {
-''', 'hosted-domain lookup')
-once("'tier'    => $tname\n", "'tier'    => $tname,\n                            'domain'  => $hosted[\"$tname:$ser\"] ?? ''\n", 'certificate row domain field')
-once('''                    <label>PEM Certificate Signing Request (CSR)</label>
-                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
-                    <button type="submit" name="submit_csr">Sign Certificate</button>
-''', '''                    <label>PEM Certificate Signing Request (CSR)</label>
-                    <div class="warn">For automatic hosting, set the CSR Common Name to the exact website hostname (for example, <code>domain.test</code>) and make sure the issued certificate covers that same hostname in its SAN.</div>
-                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
-                    <?php if ($urole === 'admin'): ?>
-                        <label>Optional: Matching PEM Private Key (for automatic website deployment)</label>
-                        <div class="warn">Only paste the key if you want this server to host the website. The matching private key will be stored on this server with root-only permissions. Use an unencrypted PEM key for unattended Apache startup. Do not paste a key you do not control.</div>
-                        <textarea name="deploy_key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----&#10;Paste the private key that generated the CSR"></textarea>
-                    <?php endif; ?>
-                    <button type="submit" name="submit_csr">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Website (if key provided)' : '' ?></button>
-''', 'CSR form key field')
-once('''                        <th>Subject DN</th>
-                        <th>Actions</th>
-''', '''                        <th>Subject DN</th>
-                        <th>Website</th>
-                        <th>Actions</th>
-''', 'certificate table header')
-once('''                        <tr><td colspan="7">No certificates issued under your account yet.</td></tr>
-''', '''                        <tr><td colspan="8">No certificates issued under your account yet.</td></tr>
-''', 'empty certificate table')
-once('''                                <td><?= htmlspecialchars($r['subject']) ?></td>
-                                <td style="white-space:nowrap;">
-''', '''                                <td><?= htmlspecialchars($r['subject']) ?></td>
-                                <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:#c53030;">Disabled (revoked)</span><?php else: ?><span style="color:#718096;">Not deployed</span><?php endif; ?></td>
-                                <td style="white-space:nowrap;">
-''', 'website link cell')
-# Replace the old manual instructions with a success note when deployment happened.
-once('''                <div>
-                    <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
-''', '''                <?php if (!empty($deployed_domain)): ?>
-                    <p>Website deployed successfully: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener">https://<?= htmlspecialchars($deployed_domain) ?>/index.php</a></p>
-                    <p>DNS and the Apache HTTPS VirtualHost were configured automatically. The matching private key is stored with root-only permissions.</p>
-                <?php else: ?>
-                <div>
-                    <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
-''', 'post-issuance guide start')
-once('''                <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
-            </div>
-        <?php endif; ?>
-''', '''                <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
-                <?php endif; ?>
-            </div>
-        <?php endif; ?>
-''', 'post-issuance guide end')
-p.write_text(s)
-PY
+# 1. CSS
+css = extract_heredoc("sudo tee /var/www/html/portal-theme.css > /dev/null << 'EOF'")
+if css:
+    Path("/var/www/html/portal-theme.css").write_text(css + "\n")
 
-# Install the root-only deployment helper. It accepts only a DNS hostname, a CA-issued
-# serial, and a temporary key file created by the PHP portal.
-sudo tee /usr/local/sbin/pki_deploy_site.sh > /dev/null << EOF
+# 2. Static pages via bash block
+m_func = re.search(r'install_portal_static_pages\(\) \{\nlocal DOM="\$1"\n(.*?)\n\}\n\ninstall_portal_static_pages', fresh, re.S)
+if m_func:
+    import subprocess
+    script = f'DOM="{domain}"\n' + m_func.group(1)
+    subprocess.run(["bash", "-c", script], check=True)
+
+# 3. Doctor & Upload PHP
+doc = extract_heredoc("sudo tee /var/www/doctor/index.php > /dev/null << EOF")
+if doc:
+    doc = doc.replace(r"\$", "$").replace("$DOMAIN", domain).replace("$DOM", domain)
+    Path("/var/www/doctor/index.php").write_text(doc + "\n")
+
+upl = extract_heredoc("sudo tee /var/www/upload/index.php > /dev/null << EOF")
+if upl:
+    upl = upl.replace(r"\$", "$").replace("$DOMAIN", domain)
+    Path("/var/www/upload/index.php").write_text(upl + "\n")
+
+# 4. Main index.php
+head = extract_heredoc("sudo tee /var/www/html/index.php > /dev/null << EOF")
+body = extract_heredoc("sudo tee -a /var/www/html/index.php > /dev/null << 'EOF'")
+if head and body:
+    head = head.replace(r"\$", "$")
+    head = (head.replace("$HOME", home)
+                .replace("$SERVER_IP", server_ip)
+                .replace("$DOMAIN", domain)
+                .replace("$PGP_EMAIL", pgp_email)
+                .replace("$ADMIN_U_B64", u_b64)
+                .replace("$ADMIN_P_B64", p_b64))
+    Path("/var/www/html/index.php").write_text(head + "\n" + body + "\n")
+PYEOF
+
+sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-DOMAIN="\${1:?domain required}"
-TIER="\${2:?tier required}"
-SERIAL="\${3:?serial required}"
-KEY_TMP="\${4:?temporary private-key file required}"
-PKI_HOME="$HOME/pki"
-SERVER_IP="$SERVER_IP"
-[[ "\$DOMAIN" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$ ]] || { echo "Invalid DNS domain." >&2; exit 2; }
-[[ "\$TIER" =~ ^(DV|OV|EV)$ ]] || { echo "Invalid certificate tier." >&2; exit 2; }
-[[ "\$SERIAL" =~ ^[0-9A-Fa-f]+$ ]] || { echo "Invalid certificate serial." >&2; exit 2; }
-[[ -s "\$KEY_TMP" && "\$KEY_TMP" == /tmp/pki-deploy-key-* && -f "\$KEY_TMP" && ! -L "\$KEY_TMP" ]] || { echo "Invalid temporary key file." >&2; exit 2; }
-[[ "\$(stat -c %U "\$KEY_TMP")" == www-data ]] || { echo "Temporary key file must be owned by www-data." >&2; exit 2; }
-TIER_L=\$(echo "\$TIER" | tr '[:upper:]' '[:lower:]')
-CERT="\$PKI_HOME/\${TIER_L}subca/newcerts/\${SERIAL}.pem"
-SUBCA="\$PKI_HOME/\${TIER_L}subca/certs/\${TIER_L}subca.crt"
-ROOT="\$PKI_HOME/rootca/certs/rootca.crt"
-[[ -s "\$CERT" && -s "\$SUBCA" && -s "\$ROOT" ]] || { echo "Issued certificate chain files not found." >&2; exit 3; }
-openssl x509 -in "\$CERT" -checkhost "\$DOMAIN" -noout >/dev/null 2>&1 || { echo "Certificate does not cover \$DOMAIN." >&2; exit 4; }
-CERT_PUB=\$(openssl x509 -in "\$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
-KEY_PUB=\$(openssl pkey -in "\$KEY_TMP" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
-[[ -n "\$CERT_PUB" && "\$CERT_PUB" == "\$KEY_PUB" ]] || { echo "Private key does not match the issued certificate, or is encrypted/invalid." >&2; exit 5; }
-SITE_ROOT="/var/www/issued-sites/\$DOMAIN"
-KEY_DEST="/etc/ssl/private/issued-\$DOMAIN.key"
-CHAIN_DEST="/etc/ssl/certs/issued-\$DOMAIN-chain.pem"
-VHOST="/etc/apache2/sites-available/000-issued-\$DOMAIN-ssl.conf"
-ZONE_FILE="/etc/bind/db.issued-\$DOMAIN"
-install -d -o root -g root -m 755 "\$SITE_ROOT"
-cat "\$CERT" "\$SUBCA" "\$ROOT" > "\$CHAIN_DEST"
-chmod 644 "\$CHAIN_DEST"
-install -o root -g root -m 600 "\$KEY_TMP" "\$KEY_DEST"
-cat > "\$SITE_ROOT/index.php" << 'PHP'
-<?php
-\$host = htmlspecialchars(\$_SERVER['HTTP_HOST'] ?? 'issued-domain', ENT_QUOTES, 'UTF-8');
-?>
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?php echo \$host; ?></title>
-<style>body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;padding:48px;color:#1f2937}.card{max-width:760px;margin:auto;background:white;padding:32px;border-radius:12px;box-shadow:0 8px 30px #0001}h1{color:#1d4ed8}code{background:#eef2ff;padding:3px 7px;border-radius:5px}</style></head>
-<body><main class="card"><h1>Welcome to <?php echo \$host; ?></h1><p>This website was automatically deployed by the ACME CA Admin Portal.</p><p>Domain: <code><?php echo \$host; ?></code></p><p>HTTPS certificate: issued and installed successfully.</p></main></body></html>
-PHP
-chown -R root:www-data "\$SITE_ROOT"
-chmod 755 "\$SITE_ROOT" && chmod 644 "\$SITE_ROOT/index.php"
-if ! grep -Fq "zone \"\$DOMAIN\"" /etc/bind/named.conf.local; then
-cat >> /etc/bind/named.conf.local << ZONE
-
-zone "\$DOMAIN" { type master; file "\$ZONE_FILE"; };
-ZONE
-fi
-ZONE_SERIAL=\$(date -u +%s)
-printf '\$TTL 300\\n@ IN SOA ns1.%s. admin.%s. (%s 3600 900 604800 300)\\n@ IN NS ns1.%s.\\nns1 IN A %s\\n@ IN A %s\\n* IN A %s\\n' "\$DOMAIN" "\$DOMAIN" "\$ZONE_SERIAL" "\$DOMAIN" "\$SERVER_IP" "\$SERVER_IP" "\$SERVER_IP" > "\$ZONE_FILE"
-named-checkconf
-named-checkzone "\$DOMAIN" "\$ZONE_FILE" >/dev/null
-cat > "\$VHOST" << APACHE
-<VirtualHost *:80>
- ServerName \$DOMAIN
- DocumentRoot \$SITE_ROOT
- Redirect permanent / https://\$DOMAIN/
-</VirtualHost>
-<VirtualHost *:443>
- ServerName \$DOMAIN
- DocumentRoot \$SITE_ROOT
- SSLEngine on
- SSLCertificateFile \$CHAIN_DEST
- SSLCertificateKeyFile \$KEY_DEST
- SSLProtocol -all +TLSv1.2 +TLSv1.3
- <Directory \$SITE_ROOT>
-  Options -Indexes +FollowSymLinks
-  AllowOverride None
-  Require all granted
- </Directory>
-</VirtualHost>
-APACHE
-a2enmod ssl >/dev/null
-a2ensite "000-issued-\$DOMAIN-ssl.conf" >/dev/null
-systemctl reload named
-apache2ctl configtest
-systemctl reload apache2
-rm -f "\$KEY_TMP"
-echo "DEPLOYED https://\$DOMAIN/index.php"
+cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
+  > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
+chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
 EOF
-sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
+sudo chmod 755 /usr/local/bin/rebuild_combined_crl.sh
+sudo /usr/local/bin/rebuild_combined_crl.sh
 
-sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null <<'SUDOERS'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh
+if [[ -f "/etc/apache2/sites-available/upload.${DOMAIN}-ssl.conf" ]]; then
+    sudo sed -i 's|SSLCARevocationFile .*|SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem|' "/etc/apache2/sites-available/upload.${DOMAIN}-ssl.conf"
+fi
+
+sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'SUDOERS'
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
 SUDOERS
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 sudo visudo -cf /etc/sudoers.d/dhrubotara-pki
 sudo php -l /var/www/html/index.php
+sudo php -l /var/www/doctor/index.php
+sudo php -l /var/www/upload/index.php
 sudo apache2ctl configtest
 sudo systemctl reload apache2 named
-
-echo "Upgrade complete. Existing CA keys, certificates, and database were preserved."
-echo "Log in as admin, issue a server TLS certificate, and paste its matching PEM private key in the new deployment field."
-
+echo "Upgrade complete. Existing CA keys, certificates, and SQLite database preserved."
 __UPGRADE_SCRIPT__
 
 chmod 700 "$TMP_DIR/fresh.sh" "$TMP_DIR/upgrade.sh"

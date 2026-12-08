@@ -1,0 +1,83 @@
+\section{Implementation}
+
+\subsection{System and Software Inventory}
+Following the structured deployment model of the lab reference baseline, both VMs run Debian/Ubuntu-family Linux on Oracle VirtualBox with Adapter 1 (NAT, internet package downloads only) and Adapter 2 (Host-Only \texttt{192.168.56.0/24}, isolated lab traffic). Table~\ref{tab:inventory} summarizes the software stack deployed automatically by \texttt{Server/setup\_server.sh} (v9) and \texttt{Client/setup\_client.sh} (v8).
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Complete system and software inventory for the Server and Client VMs.}
+\label{tab:inventory}
+\begin{tabularx}{\linewidth}{@{} l X @{}}
+\toprule
+\textbf{Component} & \textbf{Implementation Details} \\
+\midrule
+Hypervisor & Oracle VirtualBox (Adapter 1 NAT + Adapter 2 Host-Only \texttt{192.168.56.0/24}) \\
+Server VM (\texttt{server}) & Host-Only IP \texttt{192.168.56.3}; \texttt{www-data} shell locked to \texttt{/usr/sbin/nologin} \\
+Client VM (\texttt{client}) & Host-Only IP \texttt{192.168.56.4} (\texttt{never-default=yes}); \texttt{dnsmasq} split-DNS \\
+Web Server & Apache2 with \texttt{mod\_ssl}, \texttt{mod\_headers}, \texttt{mod\_rewrite}, \texttt{mod\_php}, OCSP Stapling, HSTS \\
+Authoritative DNS & BIND9 forward zone (\texttt{dhrubotara.test}, \texttt{local-demo.test}) + reverse PTR zone \\
+Hardened SSH & OpenSSH migrated from port 22 to \texttt{Port 3000}, \texttt{PermitRootLogin no}, \texttt{AllowUsers}, \texttt{ssh.socket} disabled \\
+Firewall \& IDS & UFW (default-deny inbound; ICMP lab-only) + Suricata IDS (\texttt{local.rules}) + \texttt{auto\_defense.sh} \\
+PKI \& ACME Tooling & OpenSSL CLI (Offline Root + DV/OV/EV Sub-CAs), \texttt{step-ca} (\texttt{:9000}), OCSP (\texttt{:8888--8890}) \\
+CA Web Portal & PHP + SQLite (PDO WAL mode), Argon2id hashing, 5-attempt lockout, WebCrypto CSR builder \\
+Client Tools & Firefox/LibreWolf (\texttt{policies.json}), Chrome NSS, \texttt{step-cli}, OpenSSL, Wireshark, Nmap, \texttt{hping3} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Authoritative DNS (BIND9) and Client Split-DNS}
+All lab domain resolution flows through BIND9 rather than \texttt{/etc/hosts}. On the Server VM, \texttt{named} serves forward A/wildcard records for \texttt{dhrubotara.test} (\texttt{portal.}, \texttt{doctor.}, \texttt{upload.}, \texttt{revoke-demo.} $\rightarrow$ \texttt{192.168.56.3}; \texttt{client.}, \texttt{e2e-test.} $\rightarrow$ \texttt{192.168.56.4}), \texttt{local-demo.test}, and the reverse PTR zone. On the Client VM, \texttt{dnsmasq} listens on \texttt{127.0.0.1} and forwards only lab queries to \texttt{192.168.56.3} while sending Internet queries to the NAT upstream resolver.
+
+\evidencefig{E-02.png}{BIND9 zone validation (\texttt{named-checkconf}), forward/reverse \texttt{dig} lookups, and Client \texttt{dnsmasq} split-DNS resolution.}
+
+\subsection{OpenSSH Hardening, UFW Firewall, and Suricata IDS}
+To prevent automated SSH scanning on port 22, \texttt{setup\_server.sh} deploys \texttt{/etc/ssh/sshd\_config.d/99-cse487-hardening.conf} migrating SSH to \texttt{Port 3000}, setting \texttt{PermitRootLogin no} and \texttt{AllowUsers <user>}, and disabling \texttt{ssh.socket} so \texttt{sshd} binds port 3000 directly. Failed login attempts are recorded with timestamps and source IPs in \texttt{/var/log/auth.log}.
+
+UFW enforces a default-deny inbound policy allowing only \texttt{53} (DNS), \texttt{80/tcp} (CRL + HTTPS redirect), \texttt{443/tcp} (HTTPS/mTLS), \texttt{3000/tcp} (rate-limited SSH), \texttt{8888--8890/tcp} (OCSP), \texttt{9000/tcp} (ACME), and ICMP restricted to \texttt{192.168.56.0/24}. Suricata monitors the Host-Only interface in passive IDS mode using three custom rules in \texttt{/etc/suricata/rules/local.rules}: \texttt{sid:1000001} (SYN flood on port 443), \texttt{sid:1000002} (SSH brute-force/scan on port 3000), and \texttt{sid:1000003} (ICMP flood). Our Red/Blue bonus daemon (\texttt{auto\_defense.sh}) additionally bans IPs exceeding 20 HTTP 404/403 probes via UFW.
+
+\evidencefig{E-04.png}{Hardened OpenSSH listening on port 3000, port 22 refused from Client VM, and \texttt{/var/log/auth.log} audit evidence.}
+\evidencefig{E-06.png}{Suricata configuration validation (\texttt{suricata -T}) and \texttt{fast.log} alerts from custom SYN, SSH, and ICMP rules.}
+
+\subsection{CA Web Portal Security Controls \& Browser WebCrypto Keygen}
+The CA Web Portal (\texttt{https://dhrubotara.test/index.php}) implements defense-in-depth at the application layer:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Argon2id \& Persistent Lockout:} Passwords are hashed via \texttt{PASSWORD\_ARGON2ID}. After 5 failed attempts, \texttt{users.locked\_until} is persisted in SQLite for 5 minutes and enforced server-side.
+  \item \textbf{Tokenized Password Reset:} Reset tokens use \texttt{bin2hex(random\_bytes(32))}, store only SHA-256 hashes in \texttt{password\_resets}, expire in 15 minutes, and set \texttt{used = 1} upon redemption.
+  \item \textbf{Session, CSRF \& Ownership Enforcement:} Cookies use \texttt{HttpOnly}, \texttt{SameSite=Lax}, and \texttt{Secure}; \texttt{session\_regenerate\_id(true)} runs on login; POST actions verify CSRF tokens; and renew/revoke/download handlers verify \texttt{user\_id} ownership (returning HTTP 403 on mismatch).
+  \item \textbf{Browser-Side WebCrypto API Keygen:} A pure-JavaScript PKCS\#10 CSR builder uses \texttt{window.crypto.subtle.generateKey()} (RSA 2048/4096 or ECDSA P-256) to generate keys inside the browser, export the private key locally via \texttt{URL.createObjectURL(blob)}, and populate Step 2's CSR field with zero network transmission of private keys.
+\end{itemize}
+
+\evidencefig{E-13.png}{CA Portal WebCrypto Browser Keygen tab with DevTools Network pane confirming zero server transmission of the private key.}
+\evidencefig{E-14.png}{Persistent SQLite 5-attempt login lockout (\texttt{failed\_attempts = 5}) and red lockout banner on the login screen.}
+
+\subsection{Security Controls Summary}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Summary of implemented security controls across PKI, web, network, and application layers.}
+\begin{tabularx}{\linewidth}{@{} X l @{}}
+\toprule
+\textbf{Security Control} & \textbf{Status} \\
+\midrule
+Offline Root CA (\texttt{chmod 000}) + \texttt{pathlen:0} DV/OV/EV Sub-CAs & \cmark \\
+Strict EKU separation (\texttt{serverAuth} vs \texttt{clientAuth} vs \texttt{doc\_sign\_cert}) & \cmark \\
+Apache2 TLS 1.2/1.3 only, AEAD suites, HSTS, OCSP Stapling, \texttt{/crl/} HTTP exemption & \cmark \\
+Mutual TLS branch upload (\texttt{upload.dhrubotara.test}) + all-tier CRL + EKU check & \cmark \\
+OpenSSL CMS PDF signing (\texttt{.p7s}) + one-click Doctor Verifier (\texttt{doctor.dhrubotara.test}) & \cmark \\
+Argon2id hashing, 5-attempt persistent lockout, CSRF, HttpOnly/SameSite cookies, 403 ownership check & \cmark \\
+Browser-side WebCrypto RSA/ECC keypair \& PKCS\#10 CSR generation (key never leaves browser) & \cmark \\
+OpenSSH migrated to port 3000 (\texttt{PermitRootLogin no}), \texttt{www-data} \texttt{nologin} shell & \cmark \\
+Default-deny UFW firewall (verified via Nmap) + Suricata custom rules + \texttt{auto\_defense.sh} & \cmark \\
+Append-only SHA-256 audit log (\texttt{chattr +a}) + AI Dual-Approval PIN (\texttt{2026}) & \cmark \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Challenges and Solutions Encountered}
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Cloned VM Network Deadlock:} Cloning the Client VM caused Adapter 2 to inherit the Server's IP and break NAT internet. \textit{Solution:} \texttt{setup\_client.sh} detects \texttt{NAT\_DEV} vs.\ \texttt{HO\_DEV} dynamically, sets \texttt{never-default=yes} on Host-Only, and isolates lab DNS via \texttt{dnsmasq}.
+  \item \textbf{Multi-Tier CRL Checking in Apache mTLS:} Pointing \texttt{SSLCARevocationFile} to only \texttt{dvsubca.crl} failed when checking OV/EV client certificates. \textit{Solution:} Added \texttt{rebuild\_combined\_crl.sh} to concatenate all three Sub-CA CRLs whenever any certificate is issued or revoked, and updated \texttt{revoke\_and\_disable\_https.sh} to restart the matching tier's OCSP service.
+  \item \textbf{Snort Package Obsolescence on Modern Ubuntu/Debian:} Legacy Snort 2.9 packages were unavailable in modern repositories. \textit{Solution:} Deployed Suricata IDS with Snort-compatible custom rules (\texttt{sid:1000001--1000003}) bound directly to the Host-Only NIC.
+  \item \textbf{Ubuntu \texttt{ssh.socket} Overriding \texttt{sshd\_config} Port:} On modern systemd releases, socket activation kept SSH bound to port 22 despite \texttt{Port 3000}. \textit{Solution:} Disabled \texttt{ssh.socket} before restarting \texttt{ssh}.
+\end{itemize}

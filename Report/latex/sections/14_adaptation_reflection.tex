@@ -1,0 +1,40 @@
+\section{Adaptation Plan and Team Learning Reflection}
+
+\subsection{Adaptation Plan (R18)}
+Cryptographic designs age rapidly. We established three concrete adaptation triggers and corresponding architectural changes:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Post-Quantum Cryptography (PQC) Migration:}
+  \textit{Cryptographic Inventory:} Currently relies on RSA-4096/2048, ECDSA P-256, SHA-256, and ECDHE/X25519. \textit{Trigger:} Mainstream OpenSSL 3.5+ / Firefox ESR default hybrid PQC support and ``harvest-now, decrypt-later'' risk on patient NID/diagnostic records retained $>10$ years. \textit{Concrete Change:} Enable hybrid key exchange \texttt{X25519MLKEM768} in Apache \texttt{SSLOpenSSLConfCmd Groups} first (maintaining classical fallback), then migrate internal Sub-CAs and pathologist document signing to \textbf{NIST FIPS 204 (ML-DSA)} / \textbf{FIPS 205 (SLH-DSA)}~\cite{nist_fips204}.
+  \item \textbf{Shorter Certificate Lifetimes (47-Day Industry Shift):}
+  \textit{Trigger:} CA/Browser Forum 2026--2029 validity phase-down toward 47 days~\cite{cabf} and branch expansion beyond 3 clinics. \textit{Concrete Change:} Transition head-office and branch certificates from 365-day manual OpenSSL issuance onto automated \texttt{step-ca} ACME (\texttt{:9000}) renewals using 7-day to 30-day profiles via systemd timers, cutting revocation exposure windows dramatically.
+  \item \textbf{AI Impersonation \& PDPA 2026 Legal Maturity:}
+  \textit{Trigger:} Adoption of autonomous IT-ops AI agents and full enforcement of Bangladesh PDPA 2026 administrative penalty/DPO mandates~\cite{cyber_bd_2025}. \textit{Concrete Change:} Upgrade the Dual-Approval PIN to hardware \textbf{FIDO2/WebAuthn MFA}, restrict automated bots to narrow ACME EAB scopes, and stream \texttt{issuance.log} into an external SIEM.
+\end{enumerate}
+
+\subsection{Key Lessons Learned}
+\begin{enumerate}[leftmargin=1.4em]
+  \item Firewall rule ordering and SSH socket activation matter: disabling \texttt{ssh.socket} and permitting port 3000 before enabling UFW prevents accidental admin lockouts.
+  \item The Root CA certificate is never sent in the TLS handshake; clients must explicitly trust the Root CA in both OS and browser NSS stores.
+  \item IP source addresses are unauthenticated: our spoofed \texttt{hping3} test proved Suricata logs whatever source IP an attacker places in the packet header, requiring corroborating link logs.
+  \item Client-side WebCrypto key generation eliminates remote key-exposure risks at the architectural root.
+\end{enumerate}
+
+\subsection{Learning Log (Appendix Template A9)}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A9: Team learning log documenting new skills acquired and guiding security principles.}
+\label{tab:learning}
+\begin{tabularx}{\linewidth}{@{} l l l X l l @{}}
+\toprule
+\textbf{Date} & \textbf{Member} & \textbf{What Was New} & \textbf{How We Learned It} & \textbf{Guiding Principle} & \textbf{Evidence} \\
+\midrule
+Wk 3 & Member 1 & Dual-NIC VM split-DNS & VirtualBox tests, \texttt{dnsmasq} docs, \texttt{nmcli} & Complete isolation & E-01, E-02 \\
+Wk 5 & Member 2 & X.509 \texttt{keyUsage} \& \texttt{EKU} & RFC 5280, OpenSSL CLI trials & Least privilege & TC-03, TC-07 \\
+Wk 6 & Member 1 & OCSP Stapling \& CRL exemptions & Apache \texttt{mod\_ssl} docs, \texttt{s\_client -status} & Fail-safe availability & TC-01, TC-08 \\
+Wk 8 & Member 3 & Bangladesh ICT Act / CCA vs PDPA & Laws of Bangladesh portal, CCA site & Legal accuracy & Section 11 \\
+Wk 10 & Member 4 & WebCrypto ASN.1 PKCS\#10 CSR & W3C WebCrypto spec, OpenSSL verify & Zero server key exposure & TC-14 \\
+Wk 11 & Member 2 & Suricata custom rules \& \texttt{hping3} & Suricata docs, safe Host-Only labs & Defense-in-depth & TC-16 \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,26 @@
+\section{AI-Driven Social Engineering Threat Analysis}
+
+\subsection{Threat Scenario \& Technical Controls Bypassed}
+In early 2026, a caller sounding like Dhrubotara's Managing Director telephoned an IT officer requesting ``the server certificate files'' urgently. Modern voice-cloning and real-time deepfake tools allow an attacker to bypass \textit{voice familiarity}, \textit{urgency heuristics}, and even \textit{caller-ID checks}---none of which are cryptographic controls. Even perfect TLS 1.3 and Argon2id password hashing fail if an authorized IT officer voluntarily exports a private key, signs a rogue CSR, or revokes a valid portal certificate during a medical emergency.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/attack_tree_ai_threat.png}
+  \caption{Attack Tree 3: AI voice-cloning and deepfake social engineering against Dhrubotara IT officers, plus mitigations and future roadmap.}
+  \label{fig:at3}
+\end{figure}
+
+\subsection{Implemented Mitigations vs.\ Emergency Speed}
+We balanced emergency responsiveness (1-hour SLA) against social-engineering resilience through four layered controls:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Zero Key-Export Architecture:} Private keys are generated locally on the server (\texttt{chmod 600 root:root}) or inside the applicant's browser via the \textbf{Web Crypto API}. There is no UI button or operational procedure to email or send private keys over chat/phone.
+  \item \textbf{Technical Dual-Approval Gate (CA Portal):} Marking a CSR as \textit{Urgent/Emergency} or requesting $>365$ days validity is blocked unless a second IT officer enters the separate Dual-Approval PIN (\texttt{2026}). Blocked attempts write an immediate \texttt{AI\_THREAT\_BLOCKED} entry to the \texttt{chattr +a} audit log and \texttt{/var/log/pki-audit/alerts.log}.
+  \item \textbf{Out-of-Band Verification:} Any phone/video request for emergency revocation or issuance requires terminating the call and dialing back via the pre-registered internal staff directory number.
+  \item \textbf{Role Separation:} The technician/requester who creates a CSR is separated from the administrator approving issuance, and emergency medical PDF access stays resilient because existing valid portal certificates remain untouched during unverified calls.
+\end{enumerate}
+
+\subsection{Written Role-Play Verification (TC-13)}
+During testing (\textbf{TC-13}), an attacker impersonating the Managing Director submits an urgent CSR for \texttt{emergency-portal.dhrubotara.test} and checks ``Urgent / Emergency Request Override'' without knowing the second IT officer's PIN. The CA Portal immediately rejects the request (\texttt{BLOCKED (AI-Impersonation / Social-Engineering Guard --- R13)}) and appends an immutable alert record to \texttt{/var/log/pki-audit/issuance.log} and \texttt{alerts.log}.
+
+\subsection{Looking Ahead}
+As real-time video deepfakes and autonomous AI IT-ops agents mature, static shared PINs must be replaced with \textbf{FIDO2/WebAuthn hardware tokens} requiring physical touch by two distinct officers, alongside scoped \textbf{ACME External Account Binding (EAB)} tokens for automated hosts so no AI agent holds unrestricted Sub-CA signing rights.

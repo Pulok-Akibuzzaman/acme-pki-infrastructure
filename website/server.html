@@ -59,6 +59,10 @@
             <input id="s-serverUser" name="serverUser" type="text" required>
           </div>
           <div class="field">
+            <label for="s-sshPort">Hardened SSH Port</label>
+            <input id="s-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+          <div class="field">
             <label for="s-vmOs">VM OS (Debian-Based)</label>
             <select id="s-vmOs" name="vmOs"></select>
           </div>
@@ -205,8 +209,14 @@
             {
               mode: 'manual',
               label: 'Install Apache2, PHP, BIND9, OpenSSH, Firewall (UFW) & Suricata IDS',
-              note: 'All required server packages',
-              cmd: `sudo apt update && sudo apt install -y apache2 php libapache2-mod-php php-sqlite3 curl bind9 bind9-utils bind9-dnsutils openssh-server libnss3-tools python3 ufw suricata`
+              note: 'All required server packages including Argon2id/SQLite & www-data nologin hardening',
+              cmd: `sudo apt update && sudo apt install -y apache2 php libapache2-mod-php php-sqlite3 php-mbstring sqlite3 curl bind9 bind9-utils bind9-dnsutils openssh-server libnss3-tools python3 ufw suricata\nsudo usermod -s /usr/sbin/nologin www-data`
+            },
+            {
+              mode: 'manual',
+              label: `Harden OpenSSH (Migrate Port 22 -> ${c.sshPort}, PermitRootLogin no, AllowUsers ${c.serverUser})`,
+              note: 'Disables ssh.socket so sshd owns the port directly',
+              cmd: `sudo mkdir -p /etc/ssh/sshd_config.d\nsudo tee /etc/ssh/sshd_config.d/99-cse487-hardening.conf > /dev/null << 'EOF'\nPort ${c.sshPort}\nPermitRootLogin no\nAllowUsers ${c.serverUser}\nEOF\nsudo systemctl disable --now ssh.socket 2>/dev/null || true\nsudo sshd -t && sudo systemctl restart ssh\nsudo ss -tlnp | grep ssh`
             }
           ]
         },
@@ -318,9 +328,9 @@
           items: [
             {
               mode: 'manual',
-              label: 'Configure UFW Firewall Rules & Start Suricata IDS',
-              note: 'Allows only 22, 53, 80, 443, 8888-8890, 9000',
-              cmd: `sudo ufw default deny incoming && sudo ufw default allow outgoing\nfor p in 22/tcp 53 80/tcp 443/tcp 8888/tcp 8889/tcp 8890/tcp 9000/tcp; do sudo ufw allow "$p"; done\nsudo ufw limit 22/tcp && sudo ufw logging medium && sudo ufw --force enable\nsudo suricata-update || true && sudo systemctl enable --now suricata`
+              label: `Configure UFW Firewall Rules (SSH ${c.sshPort}, DNS 53, HTTP/S, OCSP, ACME, Lab ICMP) & Suricata Custom Rules`,
+              note: `Allows ${c.sshPort}/tcp, 53, 80, 443, 8888-8890, 9000 + ICMP from ${rev.o1}.${rev.o2}.${rev.o3}.0/24; adds SYN/SSH/ICMP IDS rules`,
+              cmd: `sudo ufw --force reset && sudo ufw default deny incoming && sudo ufw default allow outgoing\nfor p in ${c.sshPort}/tcp 53 80/tcp 443/tcp 8888/tcp 8889/tcp 8890/tcp 9000/tcp; do sudo ufw allow "$p"; done\nsudo ufw allow from ${rev.o1}.${rev.o2}.${rev.o3}.0/24 to any proto icmp\nsudo ufw limit ${c.sshPort}/tcp && sudo ufw logging medium && sudo ufw --force enable\nsudo suricata-update || true\nsudo mkdir -p /etc/suricata/rules\nsudo tee /etc/suricata/rules/local.rules > /dev/null << 'EOF'\nalert tcp any any -> $HOME_NET 443 (msg:"POSSIBLE SYN FLOOD to HTTPS"; flags:S; threshold: type both, track by_src, count 20, seconds 5; sid:1000001; rev:1;)\nalert tcp any any -> $HOME_NET ${c.sshPort} (msg:"POSSIBLE SSH BRUTE FORCE / SCAN ON PORT ${c.sshPort}"; threshold: type threshold, track by_src, count 5, seconds 60; sid:1000002; rev:1;)\nalert icmp any any -> $HOME_NET any (msg:"POSSIBLE ICMP FLOOD"; threshold: type both, track by_src, count 30, seconds 10; sid:1000003; rev:1;)\nEOF\nsudo suricata -T -c /etc/suricata/suricata.yaml && sudo systemctl enable --now suricata && sudo systemctl restart suricata`
             },
             {
               mode: 'manual',
@@ -343,8 +353,8 @@
             {
               mode: 'ops',
               label: 'Check All Server Daemons & Listening Ports',
-              note: 'Confirms DNS, Apache, step-ca, OCSP 8888-8890, UFW, Suricata, Defense, Expiry Timer',
-              cmd: `sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer --no-pager\nss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\\b'`
+              note: 'Confirms DNS, Apache, SSH:' + c.sshPort + ', step-ca, OCSP 8888-8890, UFW, Suricata, Defense, Expiry Timer',
+              cmd: `sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer --no-pager\nss -tulpn | grep -E ':(53|80|443|${c.sshPort}|8888|8889|8890|9000)\\b'`
             },
             {
               mode: 'ops',

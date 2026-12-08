@@ -1,0 +1,40 @@
+\section{Testing, Verification, and Remaining Risk}
+
+All tests were executed exclusively from our Client VM (\texttt{192.168.56.4}) against our own Server VM (\texttt{192.168.56.3}) inside the isolated Host-Only network using \texttt{Verification/test\_cse487\_end\_to\_end.sh}, OpenSSL CLI, Firefox/LibreWolf, Nmap, Wireshark, and rate-limited \texttt{hping3} (no \texttt{--flood} flag).
+
+\subsection{Test Cases (Appendix Template A7 — 16 Cases Across All Categories)}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A7: Verification test matrix (16 tests exceeding the 13-test minimum across all 6 spec categories).}
+\label{tab:tests}
+\begin{tabularx}{\linewidth}{@{} l l l X X X l @{}}
+\toprule
+\textbf{ID} & \textbf{Req.} & \textbf{Category / Threat} & \textbf{Test Executed} & \textbf{Expected} & \textbf{Observed} & \textbf{Evidence} \\
+\midrule
+TC-01 & R4 & Chain \& Trust (Valid) & \texttt{openssl s\_client -connect portal.dhrubotara.test:443 -tls1\_3 -status} & Verify code 0 (ok); OCSP stapling success & Passed: TLS 1.3, Verify 0 (ok), OCSP good & E-07 \\
+TC-02 & R4 & Chain \& Trust (Untrusted) & Connect using cert signed by Rogue Untrusted CA & Refused / untrusted CA error & Passed: TLS handshake rejected & E-09 \\
+TC-03 & R4 & Chain \& Trust (Hostname / EKU) & Verify \texttt{branch1-valid.crt} EKU \& \texttt{-checkhost} mismatch & Only \texttt{clientAuth}; mismatch rejected & Passed: no \texttt{serverAuth}; hostname mismatch rejected & E-03 \\
+TC-04 & R4 & Wrong Issuance (Root Offline) & Inspect \texttt{rootca.key} permissions (\texttt{stat}) \& Sub-CA \texttt{pathlen:0} & \texttt{chmod 000}; \texttt{pathlen:0} enforced & Passed: Root key 000; Sub-CAs \texttt{pathlen:0} & E-03 \\
+TC-05 & R4/X4 & Wrong Issuance (Policy Alert) & Submit CSR requesting 730 days without Dual-Approval PIN & Blocked \& logged to \texttt{alerts.log} & Passed: \texttt{POLICY\_ALERT} logged in \texttt{chattr +a} log & E-15 \\
+TC-06 & R6 & mTLS Upload (Valid + Missing/Rogue) & Upload to \texttt{upload.dhrubotara.test} with valid vs missing/rogue cert & Valid=200 stored; Missing/Rogue=refused & Passed: Valid accepted; attacks refused & E-09 \\
+TC-07 & R6 & mTLS Upload (Wrong-Type / Revoked / Expired) & Upload using \texttt{wildcard} (\texttt{serverAuth}), \texttt{branch-revoked}, \texttt{branch-expired} & All 3 refused (HTTP 403/TLS alert); nothing stored & Passed: All 3 rejected; logged in \texttt{dhrubotara-upload.log} & E-09 \\
+TC-08 & R7 & Expiry \& Revocation (CRL/OCSP) & Visit \texttt{local-demo.test} in browser + query OCSP \texttt{:8888} & Browser \texttt{SEC\_ERROR\_REVOKED\_CERTIFICATE}; OCSP revoked & Passed: Browser blocked; OCSP returned \texttt{revoked} & E-10 \\
+TC-09 & R7 & Revoke-Removes-HTTPS & Revoke \texttt{revoke-demo.dhrubotara.test} in CA Portal & SSL vhost disabled; HTTPS removed; CRL updated & Passed: \texttt{revoke-demo} SSL removed, OCSP restarted & E-11 \\
+TC-10 & R5/R7 & Downgrade \& Expiry Warning & \texttt{openssl s\_client -tls1 / -tls1\_1} + \texttt{check\_cert\_expiry.sh} & TLS 1.0/1.1 refused; 1-day cert flagged & Passed: Downgrade refused; \texttt{expiring-soon} logged & E-08 \\
+TC-11 & R8 & Report Signing (Genuine vs Edited) & Verify \texttt{report-1001.pdf} vs \texttt{report-1001-tampered.pdf} in Doctor Portal & Genuine=\texttt{VERIFIED}; Tampered=\texttt{FAILED} & Passed: Genuine verified; tampered copy rejected & E-12 \\
+TC-12 & R8 & Report Signing (Revoked Signer) & Verify \texttt{report-1002-revoked.pdf} on \texttt{doctor.dhrubotara.test} & Flagged as signed by revoked key in CRL & Passed: Amber \texttt{FLAGGED} alert returned & E-12 \\
+TC-13 & R13 & AI-Driven Threat (Role-Play) & Submit ``Urgent Override'' CSR without 2nd Officer PIN & Blocked + logged \texttt{AI\_THREAT\_BLOCKED} & Passed: Blocked; entry appended to \texttt{alerts.log} & E-15 \\
+TC-14 & — & WebCrypto Key Isolation & Generate RSA/ECC keypair + CSR in browser with DevTools Network open & Zero network requests during keygen; key stays local & Passed: Zero HTTP requests; CSR verified by OpenSSL & E-13 \\
+TC-15 & — & Auth Lockout \& Ownership & 5 wrong passwords $\rightarrow$ lockout; cross-user download attempt & Locked 5\,min in SQLite; HTTP 403 on cross-user & Passed: Lockout banner + 403 Forbidden enforced & E-14 \\
+TC-16 & Bonus & Nmap, SSH:3000 \& Suricata IDS & Nmap \texttt{-sS -sV/-p-/-sU/-O}; \texttt{nc} :22 vs :3000; \texttt{hping3} 100 pkt/s & Port 22 closed, 3000 open; Suricata logs SID 1000001 & Passed: Nmap matches UFW; Suricata alerts logged & E-05, E-17 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\evidencefig{E-05.png}{UFW verbose policy and Client-side Nmap scan results (\texttt{-sS -sV}, \texttt{-p-}, \texttt{-sU -p 53}, \texttt{-O}) confirming port 22 is absent and port 3000 is open.}
+\evidencefig{E-16.png}{Wireshark packet capture on \texttt{enp0s8} showing TCP 3-way handshake, TLS 1.3 ClientHello/ServerHello, and encrypted Application Data.}
+\evidencefig{E-17.png}{Safe rate-limited \texttt{hping3} SYN flood test (non-spoofed \texttt{.4} and spoofed \texttt{.200}) triggering Suricata \texttt{SID:1000001}, illustrating why IP source addresses alone are not proof of identity.}
+
+\subsection{Verification Checklist \& Remaining Risk}
+All 10 automated sections in \texttt{Verification/test\_cse487\_end\_to\_end.sh} passed cleanly. \textbf{Remaining Risk:} (1) Soft-fail OCSP stapling means a revoked portal certificate could be accepted during the brief staple window if an attacker also blocks CRL/OCSP traffic, mitigated in our design by actively tearing down revoked site vhosts; (2) Spoofed \texttt{hping3} tests confirm IP headers can be forged, requiring corroborating switch/DHCP logs for attribution; and (3) lab consolidation onto one Server VM leaves physical Sub-CA isolation for production rollout.

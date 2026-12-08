@@ -1,0 +1,93 @@
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% Color palette matching Demo-Group1_CSE487_Final.pdf
+\definecolor{ewunavy}{HTML}{0F172A}
+\definecolor{accentblue}{HTML}{1E3A8A}
+\definecolor{codebg}{HTML}{0F172A}
+\definecolor{codefg}{HTML}{E2E8F0}
+\definecolor{codekw}{HTML}{38BDF8}
+\definecolor{codecmt}{HTML}{94A3B8}
+\definecolor{codestr}{HTML}{86EFAC}
+\definecolor{slatebox}{HTML}{1E293B}
+\definecolor{softbg}{HTML}{F8FAFC}
+\definecolor{okgreen}{HTML}{15803D}
+
+\titleformat{\section}{\Large\bfseries\color{ewunavy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{accentblue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{ewunavy}}{\thesubsubsection}{0.5em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{codecmt}CSE487 Track 2 --- Dhrubotara Diagnostics PKI}
+\fancyhead[R]{\small\color{codecmt}Fall 2026}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Dark terminal/code listing style (Demo PDF aesthetic)
+\lstdefinestyle{darkterm}{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize\color{codefg},
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecmt}\itshape,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  breakatwhitespace=true,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{slatebox},
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=8pt,
+  belowskip=8pt,
+  columns=flexible,
+  keepspaces=true,
+  literate={-}{-}1 {~}{{\textasciitilde}}1
+}
+\lstset{style=darkterm}
+
+\newtcolorbox{calloutbox}[2][accentblue]{
+  colback=softbg,
+  colframe=#1,
+  title=\textbf{#2},
+  fonttitle=\small\bfseries,
+  arc=3pt,
+  boxrule=0.8pt
+}
+
+% Diagram / Evidence Screenshot helper: embeds image if present, else clean placeholder
+\newcommand{\evidencefig}[2]{%
+  \begin{figure}[H]
+    \centering
+    \IfFileExists{figures/#1}{%
+      \includegraphics[width=0.92\linewidth]{figures/#1}%
+    }{%
+      \begin{tcolorbox}[colback=slatebox,colframe=accentblue,width=0.92\linewidth,arc=4pt]
+        \centering\small\color{white}
+        \textbf{[Evidence Screenshot Slot: \texttt{figures/#1}]}\\[3pt]
+        \textit{Save your live VM screenshot as \texttt{figures/#1} in Overleaf to embed it here.}
+      \end{tcolorbox}%
+    }%
+    \caption{#2}
+  \end{figure}%
+}
+
+\newcommand{\cmark}{\textcolor{okgreen}{\checkmark}}

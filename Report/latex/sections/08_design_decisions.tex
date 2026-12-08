@@ -1,0 +1,20 @@
+\section{Design Decisions and Trade-Offs}
+
+Table~\ref{tab:decisions} (Appendix Template A4) documents four major architectural trade-offs made to balance cryptographic security, clinical availability, and operational simplicity for Dhrubotara's two IT officers.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A4: Design decision record (4 core trade-offs, remaining risks, and linked verification tests).}
+\label{tab:decisions}
+\begin{tabularx}{\linewidth}{@{} l X X X X l @{}}
+\toprule
+\textbf{ID} & \textbf{Decision} & \textbf{Options Considered} & \textbf{Choice \& Rationale} & \textbf{Remaining Risk} & \textbf{Test} \\
+\midrule
+D-01 & Supporting the legacy branch PC without exposing patient portal & (a) Allow TLS 1.0 globally; (b) Refuse TLS 1.0 + replace/gateway PC & \textbf{(b)} Enforce TLS 1.2/1.3 globally and isolate old PC behind a local TLS 1.3 proxy until replaced & Proxy adds a local hop; mitigated by host firewall & TC-10 \\
+D-02 & Client revocation behavior when broadband/OCSP fails & (a) Fail closed everywhere; (b) Fail open everywhere; (c) Soft-fail portals + fail-closed local CRL mTLS & \textbf{(c)} Preserves 1-hour emergency portal SLA during ISP drops while enforcing local-CRL mTLS on uploads & Revoked portal cert accepted up to 4\,h staple window; mitigated by Revoke-Removes-HTTPS & TC-08, TC-09 \\
+D-03 & Document signing key granularity & (a) Single lab-wide key; (b) Per-pathologist \texttt{doc\_sign\_cert} & \textbf{(b)} Limits blast radius if one doctor's key leaks without halting the other 11 pathologists & Requires managing 12 certificates; solved by one-click portal Renew/Revoke & TC-11, TC-12 \\
+D-04 & Dual-Approval PIN vs.\ speed in emergencies & (a) No override check; (b) Full multi-day board sign-off; (c) Out-of-band callback + 2nd Officer PIN (\texttt{2026}) & \textbf{(c)} Stops AI voice-clone coercion immediately while allowing legitimate 2\,a.m.\ emergencies in minutes & Shared PIN can be leaked if officers ignore callback rule; future move to FIDO2 & TC-13 \\
+\bottomrule
+\end{tabularx}
+\end{table}

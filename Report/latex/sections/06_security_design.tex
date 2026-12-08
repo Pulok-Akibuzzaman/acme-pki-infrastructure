@@ -1,0 +1,63 @@
+\section{Security Design and Certificate Policy}
+
+\subsection{Dhrubotara Diagnostics Certificate Policy (Summary)}
+\begin{calloutbox}{Certificate Policy Scope, Governance, and Approval Authority}
+\textbf{Policy OID / Namespace:} Private Enterprise Lab Policy (\texttt{dhrubotara.test}). All certificates are restricted to synthetic lab use.\\
+\textbf{Approval Authority:} Standard server, branch client, and pathologist certificates require authenticated IT Officer 1 approval in the CA Portal. Emergency overrides or $>365$-day profiles require Dual Approval from IT Officer 2 (\texttt{PIN: 2026}) after out-of-band callback verification.
+\end{calloutbox}
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Certificate Policy profile matrix defining algorithms, key sizes, validity, and strict EKU separation (R4).}
+\label{tab:cp}
+\begin{tabularx}{\linewidth}{@{} l l l l X @{}}
+\toprule
+\textbf{Certificate Type} & \textbf{Issuing CA} & \textbf{Algorithm \& Key} & \textbf{Validity} & \textbf{Critical X.509v3 Constraints \& Allowed Use} \\
+\midrule
+Root CA & Self-signed & RSA 4096 / SHA-256 & 10 years & \texttt{CA:TRUE}, \texttt{keyCertSign}, \texttt{cRLSign}. Offline (\texttt{chmod 000}); signs only Sub-CAs. \\
+Issuing Sub-CAs (DV/OV/EV) & Root CA & RSA 4096 / SHA-256 & 10 years (5y prod) & \texttt{CA:TRUE, pathlen:0}; cannot mint child CAs. Independent state trees. \\
+Server TLS (\texttt{server\_cert}) & DV Sub-CA & RSA 2048+ or P-256 & $\le$365 days & \texttt{CA:FALSE}; \texttt{EKU=serverAuth} ONLY; SANs; CRL DP; AIA OCSP; optional Must-Staple. \\
+Short-Lived ACME & \texttt{step-ca} & ECDSA P-256 / RSA & 5 minutes & Automated RFC 8555 HTTP-01 renewal; eliminates manual expiry outages. \\
+Branch Client (\texttt{client\_cert}) & DV Sub-CA & RSA 2048 / SHA-256 & $\le$365 days & \texttt{CA:FALSE}; \texttt{EKU=clientAuth} ONLY; \texttt{KU=digitalSignature}. Rejected as server. \\
+Document Signing (\texttt{doc\_sign\_cert}) & OV Sub-CA & RSA 2048 / SHA-256 & $\le$365 days & \texttt{CA:FALSE}; \texttt{KU=digitalSignature, nonRepudiation}; \texttt{EKU=codeSigning, emailProtection}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Why Strict EKU Separation Works:} By assigning mutually exclusive \texttt{extendedKeyUsage} OIDs to \texttt{server\_cert}, \texttt{client\_cert}, and \texttt{doc\_sign\_cert}, a compromised branch client certificate cannot impersonate \texttt{portal.dhrubotara.test} (lacks \texttt{serverAuth}), and a portal TLS server certificate is explicitly rejected by \texttt{upload.dhrubotara.test}'s mTLS handler (lacks \texttt{clientAuth}).
+
+\subsection{TLS Hardening, HSTS, and Legacy Branch PC Decision (R5)}
+Apache2 enforces \texttt{SSLProtocol -all +TLSv1.2 +TLSv1.3} with AEAD forward-secret suites (\texttt{ECDHE-*-GCM} and \texttt{CHACHA20-POLY1305}), \texttt{SSLCompression off}, \texttt{SSLSessionTickets off}, and \texttt{Strict-Transport-Security: max-age=31536000; includeSubDomains}. Plain HTTP on port 80 issues a 302 redirect to HTTPS while explicitly exempting \texttt{/crl/*.crl}, \texttt{/RootCA.pem}, \texttt{/ACMERootCA.pem}, and \texttt{/server-pgp.asc} so CRL retrieval never fails in a chicken-and-egg TLS loop.
+
+\textbf{Handling the Legacy Branch PC:} Re-enabling TLS 1.0 globally would expose all 40,000 patients to BEAST/POODLE and downgrade attacks. Instead, TLS 1.0/1.1 remain \textit{disabled} on the head-office servers, and the single legacy PC is isolated behind a dedicated local TLS 1.3 gateway/stunnel proxy on its branch LAN until hardware replacement next year.
+
+\subsection{Branch Mutual TLS Uploads (R6)}
+\texttt{upload.dhrubotara.test} configures \texttt{SSLVerifyClient require}, \texttt{SSLVerifyDepth 2}, \texttt{SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem}, and \texttt{SSLCARevocationCheck chain} against the combined all-tier CRL file (\texttt{dhrubotara-all-crls.pem}). The PHP upload endpoint additionally inspects \texttt{SSL\_CLIENT\_CERT} via OpenSSL to verify \texttt{TLS Web Client Authentication} EKU before storing any sample batch.
+
+\subsection{Revocation, Expiry Warnings, and Link-Failure Policy (R7)}
+Each Issuing Sub-CA publishes independent CRLs over plain HTTP (\texttt{http://192.168.56.3/crl/\{dv,ov,ev\}subca.crl}) and runs a live OpenSSL OCSP responder (\texttt{:8888} DV, \texttt{:8889} OV, \texttt{:8890} EV). Apache enables OCSP Stapling (\texttt{SSLUseStapling on}) so clients receive fresh signed OCSP proof inside the TLS handshake without an external lookup. Revoking a certificate via \texttt{revoke\_and\_disable\_https.sh} updates OpenSSL's \texttt{index.txt}, regenerates CRLs, restarts the matching tier's OCSP service, and automatically disables the site's Apache HTTPS VirtualHost. A daily systemd timer (\texttt{dhrubotara-expiry.timer}) flags certificates within 14 days of expiration.
+
+\textbf{Fail-Open vs.\ Fail-Closed Decision:} Because Dhrubotara must deliver emergency reports within 1 hour 24/7 even during branch broadband outages, patient/doctor portal browsers \textbf{soft-fail (fail open for up to 4 hours)} using cached CRLs/OCSP staples when OCSP is unreachable, whereas high-trust \textbf{mTLS branch uploads fail closed} using the server's locally cached CRL (which has zero WAN dependency).
+
+\subsection{PDF Report Signing and Verification (R8)}
+We issue \textbf{one \texttt{doc\_sign\_cert} per pathologist} (under OV Sub-CA) rather than one shared organizational key. If a single pathologist's key is compromised, only that pathologist's certificate is revoked while the other 11 pathologists continue issuing emergency reports uninterrupted. Reports are signed using detached OpenSSL CMS (\texttt{openssl cms -sign -binary -outform DER}) creating a \texttt{.p7s} signature. Referring doctors verify any forwarded PDF in one click on \texttt{https://doctor.dhrubotara.test/} without touching a command line.
+
+\subsection{Key Lifecycle Management Plan (R9)}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Key lifecycle management plan covering creation, storage, backup, rotation, and compromise response.}
+\label{tab:keymgmt}
+\begin{tabularx}{\linewidth}{@{} l l l X @{}}
+\toprule
+\textbf{Key Class} & \textbf{Creation \& Storage} & \textbf{Backup \& Rotation} & \textbf{Compromise Response Procedure} \\
+\midrule
+Root CA Key & RSA 4096 on offline VM; \texttt{chmod 000} & Encrypted offline USB/safe; 10-year rotation & Revoke/replace entire PKI trust anchor; notify patients, doctors, branches, and CCA. \\
+Issuing Sub-CA Keys & RSA 4096 AES-256 protected; \texttt{chmod 640} & Offline encrypted backup; 3--5 year rotation & Revoke Sub-CA in Root CRL; bring Root online momentarily to sign new Sub-CA; reissue leaves. \\
+Server TLS Keys & WebCrypto / local OpenSSL; \texttt{chmod 600 root:root} & Never on shared drives; 90--365d (5m ACME) & Revoke serial via CA Portal (\texttt{keyCompromise}); regenerate CRL + OCSP + disable old vhost. \\
+Branch mTLS Keys & Generated on branch PC; \texttt{chmod 600} & Re-issued annually or on staff/PC change & Revoke branch serial in DV/OV CRL; block branch uploads immediately; issue new keypair. \\
+Pathologist Keys & Individual \texttt{doc\_sign\_cert} per doctor & Encrypted local keystore; annual rotation & Revoke pathologist serial immediately; Doctor Verifier flags affected serial; co-sign emergency backlog. \\
+\bottomrule
+\end{tabularx}
+\end{table}

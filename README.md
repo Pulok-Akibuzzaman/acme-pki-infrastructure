@@ -55,20 +55,29 @@ acme-pki-infrastructure/
 │   └── End-to-End System Verification Guide.pdf
 └── Guides/
     └── Custom Domain Certificate & Website Viva Guide.pdf
-└── Report/
-    ├── CSE487_Track2_Dhrubotara_PKI_Report.pdf
-    └── CSE487_Track2_Dhrubotara_PKI_Report.docx
+├── Report/
+│   ├── CSE487_Track2_Dhrubotara_PKI_Report.pdf
+│   ├── CSE487_Track2_Dhrubotara_PKI_Report.docx
+│   ├── CSE487_Track2_Overleaf.zip
+│   └── latex/
+│       ├── main.tex
+│       ├── preamble.tex
+│       ├── references.bib
+│       ├── README_OVERLEAF.md
+│       ├── figures/
+│       └── sections/
 ```
 
 | File | What It Does |
 | --- | --- |
-| [`Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf) & [`.docx`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.docx) | Complete 16-section CSE487 Track 2 final project report with architecture/attack-tree diagrams, Certificate Policy, 2025–2026 Bangladeshi legal & ACM ethical analysis, Appendices A1–A9, sanitized configs, and Form B (also editable in `.docx` to insert group IDs and live screenshots). |
-| [`vercel.json`](./vercel.json) & [`website/`](./website) | Static Vercel web application providing a multi-page interactive command generator (`Overview`, `Server VM`, `Client VM`, `Custom Domain`, `Verify & Viva`) with system requirements fields, dynamic form-driven command output, and one-click copy buttons for every command. |
-| [`Server/setup_server.sh`](./Server/setup_server.sh) | One-command setup script (**v8**) for the **Server VM** (DNS, Offline RootCA + DV/OV/EV Sub-CAs, strict TLS/HSTS, dummy Dhrubotara portals, mTLS upload, OpenSSL PDF signing/verifier, revoke-removes-HTTPS, ACME, OCSP `8888`–`8890`, append-only audit log, and **1 Bonus: Red/Blue Team Auto-Defense**). |
+| [`Report/latex/`](./Report/latex) & [`Report/CSE487_Track2_Overleaf.zip`](./Report/CSE487_Track2_Overleaf.zip) | Overleaf-ready 16-section LaTeX report modeled after `Demo-Group1_CSE487_Final.pdf` with EWU title page, dark terminal blocks, 5 generated architecture/attack-tree PNG diagrams, Appendices A1–A9, Form B, and live VM screenshot slots (`figures/`). |
+| [`Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.pdf) & [`.docx`](./Report/CSE487_Track2_Dhrubotara_PKI_Report.docx) | Complete 16-section CSE487 Track 2 final project report with architecture/attack-tree diagrams, Certificate Policy, 2025–2026 Bangladeshi legal & ACM ethical analysis, Appendices A1–A9, sanitized configs, and Form B. |
+| [`vercel.json`](./vercel.json) & [`website/`](./website) | Static Vercel web application providing a multi-page interactive command generator (`Overview`, `Server VM`, `Client VM`, `Custom Domain`, `Verify & Viva`) with system requirements fields, SSH port 3000 support, Nmap/Suricata commands, and one-click copy buttons. |
+| [`Server/setup_server.sh`](./Server/setup_server.sh) | One-command setup & non-destructive upgrade script (**v9**) for the **Server VM**: dynamic NIC/IP detection, hardened OpenSSH (`Port 3000`, `PermitRootLogin no`), Offline RootCA + DV/OV/EV Sub-CAs, strict TLS/HSTS, modern UI Dhrubotara portals, Browser WebCrypto CSR builder, Argon2id + 5-attempt lockout, mTLS upload (all-tier CRL), OpenSSL PDF signing/verifier, revoke-removes-HTTPS, ACME, OCSP `8888`–`8890`, append-only audit log, UFW + Suricata custom SYN/SSH/ICMP rules + `auto_defense.sh`. |
 | [`Server/Server VM Complete Setup & Viva Guide.pdf`](./Server/Server%20VM%20Complete%20Setup%20&%20Viva%20Guide.pdf) | Step-by-step manual setup handbook and viva Q&A for the **Server VM**. |
-| [`Client/setup_client.sh`](./Client/setup_client.sh) | One-command setup script (**v6**) for the **Client VM** (pure-client cleanup, `dnsmasq` split-DNS, `policies.json` + `user.js` CRL, mTLS test certs, Wireshark, `step-cli`, and 9-option `viva_demo.sh`). |
+| [`Client/setup_client.sh`](./Client/setup_client.sh) | One-command setup script (**v8**) for the **Client VM**: pure-client cleanup, dynamic IP/NAT-DNS `dnsmasq` split-DNS, `policies.json` + `user.js` CRL, SSH `:3000` support, mTLS test certs, Wireshark, Nmap, `hping3`, `step-cli`, and 12-option `viva_demo.sh`. |
 | [`Client/Client VM Testing & Viva Guide.pdf`](./Client/Client%20VM%20Testing%20&%20Viva%20Guide.pdf) | Step-by-step testing, Wireshark packet inspection, and viva guide for the **Client VM**. |
-| [`Verification/test_cse487_end_to_end.sh`](./Verification/test_cse487_end_to_end.sh) | Automated **10-step End-to-End Audit Script** (**v3**) run from the Client VM against the Server VM (covers all Section 7 tests + saves full report logs). |
+| [`Verification/test_cse487_end_to_end.sh`](./Verification/test_cse487_end_to_end.sh) | Automated **10-step End-to-End Audit Script** (**v3**) run from the Client VM against the Server VM (covers DNS, PKI, TLS, SSH `:3000`, Suricata rules, mTLS, PDF signing, ACME, OCSP/CRL, and saves full report logs). |
 | [`Verification/End-to-End System Verification Guide.pdf`](./Verification/End-to-End%20System%20Verification%20Guide.pdf) | Simple 6-step beginner checklist to verify everything working together after setup. |
 | [`Guides/Custom Domain Certificate & Website Viva Guide.pdf`](./Guides/Custom%20Domain%20Certificate%20&%20Website%20Viva%20Guide.pdf) | Step-by-step live viva guide for creating `index.html`, issuing a cert, configuring DNS & Apache2 HTTPS for any new faculty-given domain. |
 
@@ -119,27 +128,28 @@ Run [`Server/setup_server.sh`](./Server/setup_server.sh) on the **Server VM** as
 
 **What it asks you (just press Enter to use the defaults):**
 1. **Primary domain:** `dhrubotara.test`
-2. **Server IP / Client IP:** Auto-detects `192.168.56.3` (Server) and defaults `192.168.56.4` (Client ACME DNS)
-3. **Sub-CA passphrase:** `cybersec123`
-4. **`step-ca` ACME password:** `cybersec123`
-5. **Web Portal Admin login:** `admin` / `admin123`
-6. **Server PGP details:** `Dhrubotara Diagnostics CA` / `admin@dhrubotara.test` (leave passphrase blank for demo)
-7. **Client PGP key now?:** `N` (you can sign it later via the Web Portal or `Client/setup_client.sh`)
+2. **Server IP / Client IP:** Auto-detects Host-Only IP (e.g., `192.168.56.3`) and defaults `192.168.56.4` (Client ACME DNS)
+3. **Hardened SSH Port:** `3000` (migrates OpenSSH off port `22`, sets `PermitRootLogin no`, disables `ssh.socket`, and updates `ufw` + Suricata rules)
+4. **Sub-CA passphrase:** `cybersec123`
+5. **`step-ca` ACME password:** `cybersec123`
+6. **Web Portal Admin login:** `admin` / `admin123` (stored as Argon2id hash with 5-attempt lockout & 15-min password reset tokens)
+7. **Server PGP details:** `Dhrubotara Diagnostics CA` / `admin@dhrubotara.test` (leave passphrase blank for demo)
+8. **Client PGP key now?:** `N` (you can sign it later via the Web Portal or `Client/setup_client.sh`)
 
 **When finished, your Server VM automatically runs:**
 - **BIND9 DNS** (`53`) resolving `dhrubotara.test`, `*.dhrubotara.test`, and `local-demo.test` to `192.168.56.3`, plus `client.dhrubotara.test` & `e2e-test.dhrubotara.test` to `192.168.56.4`
-- **Apache2 HTTPS** (`443`, strict TLS 1.2/1.3 + strong ciphers + **HSTS** + **OCSP Stapling**) & **Dummy Portals**:
-  - `https://dhrubotara.test/home.html` (Lab Home) & `https://dhrubotara.test/index.php` (CA & Admin Portal)
+- **Apache2 HTTPS** (`443`, strict TLS 1.2/1.3 + strong ciphers + **HSTS** + **OCSP Stapling**) & **Modern Dark-Navy Portals**:
+  - `https://dhrubotara.test/home.html` (Lab Home) & `https://dhrubotara.test/index.php` (CA & Admin Portal with WebCrypto CSR Builder)
   - `https://portal.dhrubotara.test/` (Patient Portal + OpenSSL CMS-signed PDFs)
   - `https://doctor.dhrubotara.test/` (Doctor Portal + PDF Report Verifier)
-  - `https://upload.dhrubotara.test/` (Branch Upload mTLS Service)
+  - `https://upload.dhrubotara.test/` (Branch Upload mTLS Service with combined all-tier CRL verification)
   - `https://revoke-demo.dhrubotara.test/` (Live HTTPS site where revoking removes its SSL VirtualHost)
   - `https://local-demo.test/` (Pre-revoked `SEC_ERROR_REVOKED_CERTIFICATE` demo)
 - **Offline Root CA (`chmod 000`) + DV / OV / EV Issuing Sub-CAs** in `~/pki` + real `/var/www/html/instructions.pdf`
 - **ACME Server (`step-ca`)** (`9000`) issuing 5-minute certificates
 - **Live OCSP Responders** (`8888` DV, `8889` OV, `8890` EV) & **CRL files** (`/crl/{dv,ov,ev}subca.crl`)
 - **Core Monitoring & Guard:** Append-only SHA-256 Issuance Audit Log (`/var/log/pki-audit/issuance.log`), daily expiry scanner (`dhrubotara-expiry.timer`), and AI-Impersonation Dual-Approval Guard (`PIN: 2026`)
-- **1 Bonus (Red Team vs. Blue Team Automated Defense):** **UFW Firewall + Suricata IDS + deduplicated `auto_defense.sh`** (enabled permanently as `systemd` services)
+- **OS Hardening & Automated Defense:** Hardened OpenSSH on port **`3000`** (port `22` closed), `www-data` locked to `/usr/sbin/nologin`, **UFW Firewall** (with lab-subnet ICMP rule), **Suricata IDS** with custom Snort-compatible rules (`/etc/suricata/rules/local.rules`: `sid:1000001`–`1000003`), and deduplicated `auto_defense.sh` (all permanently enabled via `systemd`)
 
 ---
 
@@ -164,10 +174,12 @@ Keep the Server VM running. Run [`Client/setup_client.sh`](./Client/setup_client
 **What it asks you (press Enter to accept defaults):**
 1. **Server domain:** `dhrubotara.test`
 2. **Server IP:** `192.168.56.3`
-3. **Client IP:** `192.168.56.4` (configures Host-Only adapter with `never-default=yes` and `dnsmasq` split-DNS)
-4. **Passwordless SSH to Server?:** `y` (recommended — automatically pulls Server mTLS sample certs for `upload.dhrubotara.test` and lets the audit script pull Server logs)
-5. **Client PGP details:** `Dhrubotara Branch Client` / `client@dhrubotara.test`
-6. **Run automated demos now?:** `Y`
+3. **Client IP:** Auto-suggested Host-Only IP (default `192.168.56.4`; configures Host-Only adapter with `never-default=yes` and `dnsmasq` split-DNS)
+4. **Server SSH port:** `3000` (used for `~/.ssh/config`, `ssh-copy-id`, and `scp -P`)
+5. **Passwordless SSH to Server?:** `y` (recommended — automatically pulls Server mTLS sample certs for `upload.dhrubotara.test` and lets the audit script pull Server logs)
+6. **Install optional offensive/recon tools (`nmap`, `hping3`)?:** `Y`
+7. **Client PGP details:** `Dhrubotara Branch Client` / `client@dhrubotara.test`
+8. **Run automated demos now?:** `Y`
 
 > **Important:** After `setup_client.sh` finishes, **log out and log back in once** on the Client VM so Wireshark non-root packet capture permissions take effect.
 
@@ -203,7 +215,7 @@ It runs **10 automated checks** and saves a clean, timestamped report in `~/clie
 5. **ACME (Port `9000`):** Fetches the ACME directory and issues a 5-minute cert (`e2e-test.dhrubotara.test`) via `sudo step ca certificate --standalone`.
 6. **CRL & OCSP (`8888`–`8890`) + Revoked `local-demo.test`:** Parses `dvsubca.crl`, verifies `www.dhrubotara.test` returns `good`, verifies `local-demo.test` returns `revoked`, and checks ports `8888`/`8889`/`8890`.
 7. **ECC & PGP:** Generates/decodes an ECC P-256 key and checks the PGP keyring.
-8. **Server Log Pull (if SSH key is set up):** Collects `systemd` status, `ss` ports, `ufw status`, Apache logs, UFW blocks, and Suricata `fast.log` from the Server VM.
+8. **Server Hardening & Log Pull (if SSH key is set up):** Verifies port `22` is refused and `SSH_PORT` (`3000`) is open, checks `www-data` nologin shell & Suricata `local.rules`, and collects `systemd` status, `ss` ports, `ufw status`, Apache logs, UFW blocks, and Suricata `fast.log`.
 9. **Firewall & Auto-Ban Test:** Verifies port `23` is blocked, and optionally (only if you type `y`) sends 25 `404` probes to verify the Server auto-bans the Client IP.
 10. **Track 2 Spec Compliance Tests:** Verifies HSTS header, TLS 1.0/1.1 downgrade refusal, mTLS branch upload rejections (missing/untrusted/revoked/expired/wrong-type) + valid upload, and OpenSSL CMS PDF report verification (genuine/tampered/revoked).
 
@@ -282,7 +294,7 @@ If your examiner gives you a brand-new domain (for example, `custom.test`) durin
 | **OCSP Responders (DV / OV / EV)** | `8888`–`8890` | `http://192.168.56.3:8888` (DV), `:8889` (OV), `:8890` (EV) |
 | **ACME Directory** | `9000` | `https://192.168.56.3:9000/acme/acme/directory` |
 | **DNS (BIND9)** | `53` | `192.168.56.3` |
-| **OpenSSH** | `22` | `ssh <user>@192.168.56.3` |
+| **Hardened OpenSSH** | `3000` | `ssh -p 3000 <user>@192.168.56.3` (Port 22 closed) |
 
 ---
 
@@ -294,16 +306,17 @@ If your examiner gives you a brand-new domain (for example, `custom.test`) durin
 sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer
 
 # Check open listening ports
-ss -tulpn | grep -E ':(53|80|443|8888|8889|8890|9000)\b'
+ss -tulpn | grep -E ':(53|80|443|3000|8888|8889|8890|9000)\b'
 
 # View Core Append-Only Issuance Audit Log & Expiry Warnings
 cat /var/log/pki-audit/issuance.log
 cat /var/log/pki-audit/expiry_warnings.log
 cat /var/log/dhrubotara-upload.log
 
-# Watch live firewall & Suricata IDS logs
+# Watch live firewall & Suricata IDS logs + custom local.rules
 sudo grep "UFW BLOCK" /var/log/ufw.log | tail -n 20
 sudo tail -n 20 /var/log/suricata/fast.log
+cat /etc/suricata/rules/local.rules
 ```
 
 **On Client VM (`~/client-certs/viva_demo.sh` Menu Options):**
@@ -316,6 +329,9 @@ sudo tail -n 20 /var/log/suricata/fast.log
 - `7` — Compare ECC P-256 vs. RSA-2048 keys
 - `8` — Send 25 `404` probes to trigger Server UFW auto-ban
 - `9` — Open `https://local-demo.test` in Firefox/LibreWolf to show `SEC_ERROR_REVOKED_CERTIFICATE`
+- `10` — Open an issued domain (e.g., `newsub.dhrubotara.test`) in browser
+- `11` — Verify SSH port migration (`22` refused / `3000` open) & run Nmap audit
+- `12` — Safe rate-limited IDS trigger test (`hping3` SYN/ICMP — no `--flood`)
 
 ---
 

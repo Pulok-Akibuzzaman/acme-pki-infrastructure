@@ -1,0 +1,27 @@
+\section{Ethical Analysis}
+
+\subsection{Dilemma Selected: Secret Inspection of All Staff Traffic via Internal CA}
+Management proposed using Dhrubotara's internal CA to install a proxy/MITM CA certificate on staff devices and secretly decrypt \textit{all} employee web traffic---including personal banking, private healthcare portals, and personal messaging---without informing staff.
+
+\subsection{Ethical Frameworks and ACM Code of Ethics Clauses}
+We analyze this dilemma as a conflict between two defensible duties: \textbf{Duty A} (protecting patient health data and preventing data exfiltration / malware) versus \textbf{Duty B} (respecting employee privacy, autonomy, and informed consent), applying the \textbf{ACM Code of Ethics and Professional Conduct}~\cite{acm_ethics} alongside \textbf{Deontological (Kantian) Duty Ethics} and \textbf{Utilitarian Proportionality}:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{ACM 1.2 (Avoid Harm):} Secretly capturing staff banking credentials and personal medical communications creates severe privacy harm and turns the IT monitoring server into a high-value credential honeypot.
+  \item \textbf{ACM 1.3 (Be Honest and Trustworthy):} Deceiving employees through covert SSL interception destroys organizational trust and violates transparency obligations.
+  \item \textbf{ACM 1.6 (Respect Privacy):} Requires collecting only the minimum data necessary and establishing clear policies for authorized collection and retention.
+  \item \textbf{ACM 2.5 (Give Comprehensive and Thorough Evaluations of Computer Systems and Their Impacts):} IT officers must advise management of the technical, legal, and privacy risks of covert MITM interception.
+  \item \textbf{ACM 3.1 (Ensure the Public Good Is the Central Concern):} Clinical cybersecurity must protect patient safety without normalizing mass workplace surveillance.
+\end{itemize}
+
+\subsection{Stakeholder Impact \& Opposing View}
+\textbf{Opposing View:} Management argues that because Dhrubotara owns the workstations and broadband links, full traffic inspection maximizes visibility against insider leaks and malware C2 channels. However, under \textbf{Kantian ethics}, treating employees merely as untrusted suspects without consent violates their dignity; under \textbf{Utilitarianism}, the aggregate harm of storing plaintext banking/health credentials of 140 staff outweighs marginal detection gains that can be achieved via non-invasive DNS/SNI metadata and endpoint security.
+
+\subsection{Justified Decision, Safeguards, and Design Change}
+\textbf{Decision:} \textbf{Refuse covert, blanket TLS decryption.} Our PKI must \textit{never} be used to mint spoofed wildcard certificates for external banking or personal sites. Instead, we implement a \textbf{proportionate, transparent alternative}:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Transparent Acceptable Use Policy:} Publish a written network monitoring notice acknowledging DNS/connection metadata logging on company devices.
+  \item \textbf{Metadata \& Boundary Controls Instead of Content Decryption:} Use Suricata IDS rules (\texttt{local.rules}), UFW egress/ingress controls, and \texttt{upload.dhrubotara.test} mTLS + \texttt{auto\_defense.sh} to detect anomalies without decrypting personal banking or messaging.
+  \item \textbf{Strict CA Policy Constraint:} Restrict Dhrubotara's Sub-CAs in \texttt{openssl.cnf} and portal validation to the \texttt{.dhrubotara.test} (or enterprise internal) namespace, reinforced by the append-only issuance log (\texttt{chattr +a}) so any unauthorized proxy-CA issuance is immediately flagged.
+\end{enumerate}
+
+\textit{Secondary Dilemma Note (Key Compromise on the Eve of Eid):} Following the same ACM 1.2 (Avoid Harm) and 1.3 (Honesty) principles, if a pathologist's signing key were suspected compromised before Eid, we would \textbf{immediately revoke that single pathologist's certificate} (using per-pathologist certs so the other 11 pathologists continue emergency coverage uninterrupted) and notify affected referring doctors/employers to re-verify reports issued during the suspected exposure window.

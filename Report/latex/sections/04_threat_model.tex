@@ -1,0 +1,54 @@
+\section{Threat Model and Risk Register}
+
+\subsection{STRIDE Analysis Across Trust Boundaries}
+We applied Microsoft's STRIDE methodology across Trust Boundaries TB-1 through TB-4, explicitly targeting the three mandatory specification attack classes plus key theft, rogue interception, and hostname mismatch:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Spoofing:} Rogue portal impersonation (\textbf{T-01}), untrusted/wrong-EKU branch uploads (\textbf{T-05, T-06}), and AI voice-cloned requests to IT staff (\textbf{T-09}).
+  \item \textbf{Tampering:} Post-issuance editing of PDF diagnostic reports (\textbf{T-07}), tampering with issuance logs (\textbf{T-10}), and MITM alteration of HTTP branch uploads (\textbf{T-05}).
+  \item \textbf{Repudiation:} Pathologist or IT officer denying having signed a report or issued a certificate (\textbf{T-07, T-10}).
+  \item \textbf{Information Disclosure:} Protocol downgrade to TLS 1.0/RC4 (\textbf{T-04}), portal private key leakage from shared drives or remote web generation (\textbf{T-08}), and SSH brute-force (\textbf{T-11}).
+  \item \textbf{Denial of Service:} Certificate expiry outage as in 2025 (\textbf{T-03}), HTTP/SYN flooding (\textbf{T-12}), and bogus revocation via social engineering (\textbf{T-09}).
+  \item \textbf{Elevation of Privilege:} Cross-user certificate hijacking on the CA portal (\textbf{T-02}), horizontal ownership bypass, and \texttt{www-data} shell escape (\textbf{T-13}).
+\end{itemize}
+
+\subsection{Mandatory Attack Trees}
+Figures~\ref{fig:at1} and~\ref{fig:at2} decompose the two mandatory attack goals from Specification Section~4.1 (R3) and map each attack branch to concrete technical controls and verification tests.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/attack_tree_portal.png}
+  \caption{Attack Tree 1: ``Get a trusted portal certificate'' (covers wrong issuance, key theft, and MITM downgrade).}
+  \label{fig:at1}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/attack_tree_forged_pdf.png}
+  \caption{Attack Tree 2: ``Make a forged diagnostic report look genuine'' (covers PDF editing, key compromise, and wrong-cert signing).}
+  \label{fig:at2}
+\end{figure}
+
+\subsection{Risk Register (Appendix Template A3)}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A3: Threat model and risk register (Likelihood 1--5 $\times$ Impact 1--5 = Risk 1--25).}
+\label{tab:risks}
+\begin{tabularx}{\linewidth}{@{} l X l c c l l l @{}}
+\toprule
+\textbf{ID} & \textbf{Threat (STRIDE)} & \textbf{Asset} & \textbf{L} & \textbf{I} & \textbf{Risk} & \textbf{Planned Control} & \textbf{Test} \\
+\midrule
+T-01 & Wrongly issued cert (rogue CSR or Sub-CA abuse) [S/E] & A-01, A-03 & 3 & 5 & 15 (High) & Offline Root \texttt{chmod 000}; \texttt{pathlen:0}; EKU split; SHA-256 audit log & TC-01, TC-04 \\
+T-02 & Wrong-type cert (\texttt{clientAuth} as server / \texttt{serverAuth} as branch mTLS) [S/E] & A-05, A-06 & 4 & 4 & 16 (High) & Strict OpenSSL EKU profiles + PHP EKU inspection on \texttt{upload.} & TC-03, TC-07 \\
+T-03 & Expired or revoked cert still accepted (portal or branch) [I/D] & A-08, A-09 & 4 & 5 & 20 (Crit) & CRL + OCSP \texttt{:8888} + OCSP Stapling + Revoke-Removes-HTTPS + 14d scanner & TC-08, TC-09 \\
+T-04 & Protocol downgrade to TLS 1.0/1.1 or weak cipher (old branch PC) [I] & A-10, A-11 & 4 & 5 & 20 (Crit) & \texttt{SSLProtocol -all +TLSv1.2 +TLSv1.3}, AEAD suites, HSTS & TC-10 \\
+T-05 & Attacker intercepts branch HTTP upload or spoofs rogue CA cert [S/T] & A-11 & 3 & 5 & 15 (High) & mTLS (\texttt{SSLVerifyClient require}) + CA chain + CRL verification & TC-06, TC-07 \\
+T-06 & Hostname mismatch / wildcard abuse during interception [S] & A-05 & 3 & 4 & 12 (High) & Strict SAN matching; \texttt{openssl x509 -checkhost} check & TC-02 \\
+T-07 & Forged/edited PDF lab report passes doctor/employer check [T/R] & A-10 & 4 & 5 & 20 (Crit) & OpenSSL CMS (\texttt{.p7s}) signing + Doctor Portal CRL check & TC-11, TC-12 \\
+T-08 & Private key theft from shared drive or server keygen exposure [I] & A-05, A-07 & 3 & 5 & 15 (High) & Browser WebCrypto keygen (never leaves browser) + \texttt{chmod 600 root:root} & TC-14 \\
+T-09 & AI voice clone / deepfake coerces emergency issuance or key export [S/D] & A-03, A-05 & 3 & 5 & 15 (High) & Dual-Approval PIN \texttt{2026} + out-of-band callback + no key export & TC-13 \\
+T-10 & Attacker tampers with issuance logs or hijacks applicant account [T/E] & A-12, A-13 & 3 & 4 & 12 (High) & \texttt{chattr +a} SHA-256 chain + Argon2id + 5-try lockout + ownership 403 & TC-15 \\
+T-11 & SSH brute-force / Nmap reconnaissance / SYN or ICMP flood [I/D] & A-15, A-16 & 4 & 4 & 16 (High) & SSH on port 3000, UFW default-deny, Suricata custom rules, \texttt{auto\_defense.sh} & TC-16 \\
+\bottomrule
+\end{tabularx}
+\end{table}

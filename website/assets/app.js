@@ -59,7 +59,7 @@
       note: 'Select "systemd" in MX GRUB Advanced Options so systemctl works.'
     },
     ubuntu24: {
-      label: 'Ubuntu 24.04 / 22.04 (Server or Desktop)',
+      label: 'Ubuntu 26.04 / 24.04 / 22.04 LTS (Server or Desktop)',
       minRam: 2048,
       recRam: 2048,
       minDisk: 15,
@@ -82,6 +82,7 @@
     clientIp: '192.168.56.4',
     serverUser: 'pulok',
     clientUser: 'pulok',
+    sshPort: '3000',
     vmRamMb: '1536',
     vmDiskGb: '15',
     vmOs: 'peppermint',

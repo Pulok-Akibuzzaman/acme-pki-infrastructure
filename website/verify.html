@@ -50,6 +50,10 @@
             <label for="v-serverUser">Server Username</label>
             <input id="v-serverUser" name="serverUser" type="text" required>
           </div>
+          <div class="field">
+            <label for="v-sshPort">Server SSH Port</label>
+            <input id="v-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
         </div>
         <div class="form-actions">
           <div class="btn-row">
@@ -131,7 +135,7 @@
               mode: 'e2e',
               label: 'Non-Interactive Batch Audit Run',
               note: 'Skips prompts and tests against ' + c.domain,
-              cmd: `DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" CLIENT_IP="${c.clientIp}" bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh) <<< $'\\n\\n\\nN\\n'`
+              cmd: `DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" CLIENT_IP="${c.clientIp}" SSH_PORT="${c.sshPort}" bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh) <<< $'\\n\\n\\n\\nN\\n'`
             }
           ]
         },
@@ -179,7 +183,7 @@
               mode: 'tls',
               label: 'Check Certificate Expiry Warnings on Server (ex: expiring-soon.' + c.domain + ')',
               note: 'Shows 1-day test cert flagged <= 14 days before expiry',
-              cmd: `ssh ${c.serverUser}@${c.serverIp} "sudo /usr/local/bin/check_cert_expiry.sh && cat /var/log/pki-audit/expiry_warnings.log"`
+              cmd: `ssh -p ${c.sshPort} ${c.serverUser}@${c.serverIp} "sudo /usr/local/bin/check_cert_expiry.sh && cat /var/log/pki-audit/expiry_warnings.log"`
             }
           ]
         },
@@ -217,6 +221,18 @@
           title: '1 Bonus — Red Team vs. Blue Team Automated Defense Test (Run Last!)',
           subtitle: 'Sending >20 rapid 404 probes triggers Server UFW IP Ban against Client VM',
           items: [
+            {
+              mode: 'bonus',
+              label: `Verify SSH Migration (Port 22 Refused, Port ${c.sshPort} Open) & Run 4 Nmap Scans`,
+              note: 'Verifies UFW default-deny inbound policy and service versions from Client VM',
+              cmd: `nc -zv -w 2 ${c.serverIp} 22 || echo "Port 22 closed/filtered"\nnc -zv -w 2 ${c.serverIp} ${c.sshPort}\nsudo nmap -sS -sV ${c.serverIp}\nsudo nmap -sS -p- ${c.serverIp}\nsudo nmap -sU -p 53 ${c.serverIp}\nsudo nmap -O ${c.serverIp}`
+            },
+            {
+              mode: 'bonus',
+              label: 'Safe Rate-Limited SYN Flood IDS Test (Non-Spoofed + Spoofed, No --flood)',
+              note: 'Triggers Suricata custom rule SID:1000001 (~100 pkt/s, <=10s safety limit)',
+              cmd: `sudo hping3 -S -p 443 --interval u10000 -c 200 ${c.serverIp}\nsudo hping3 -S -p 443 --interval u10000 -c 200 -a 192.168.56.200 ${c.serverIp}\nssh -p ${c.sshPort} ${c.serverUser}@${c.serverIp} "sudo tail -n 15 /var/log/suricata/fast.log"`
+            },
             {
               mode: 'bonus',
               label: 'Verify Blocked Port 23 & Send 25 Rapid 404 Probes (Triggers UFW Ban)',

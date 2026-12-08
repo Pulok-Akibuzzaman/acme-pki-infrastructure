@@ -1,0 +1,50 @@
+\section{Resources Register, Limitations, Conclusion, and Contributions}
+
+\subsection{Resources Register (Appendix Template A8)}
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A8: Resources register listing technical standards, software tools, and legal references.}
+\label{tab:resources}
+\begin{tabularx}{\linewidth}{@{} l l l X X @{}}
+\toprule
+\textbf{Resource} & \textbf{Type} & \textbf{Used For} & \textbf{Why Chosen} & \textbf{Limitations} \\
+\midrule
+OpenSSL 3.x CLI & Tool & Two-tier CA, CMS signing, OCSP & Direct hands-on PKI transparency & Requires careful \texttt{openssl.cnf} state isolation \\
+Apache2 (\texttt{mod\_ssl}) & Tool & HTTPS portals, mTLS, HSTS, Stapling & Mature production web server & Single-CRL directive required combined-CRL script \\
+BIND9 \& \texttt{dnsmasq} & Tool & Authoritative DNS \& split-DNS & Real zone resolution without \texttt{/etc/hosts} & Split-DNS needs matching config on new clients \\
+\texttt{step-ca} / \texttt{step-cli} & Tool & Automated 5-min ACME certificates & Standard RFC 8555 automation & Uses separate ACME root on \texttt{:9000} \\
+Suricata IDS \& UFW & Tool & IDS rules + perimeter firewall & Supported on modern Debian/Ubuntu & Passive IDS; requires \texttt{auto\_defense.sh} to block \\
+NIST SP 800-52r2 / 800-57 & Standard & TLS policy \& key cryptoperiods & Authoritative baseline & Written for US federal contexts \\
+Bangladesh CCA / ICT Act & Law & Legal effect of private CA & Official statutory source & Private enterprise CAs lack statutory status \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Lab Limitations and Responsible Key Destruction Statement}
+In strict compliance with Project Specification Sections 6 and 14:
+\begin{itemize}[leftmargin=1.4em]
+  \item All domain names use exclusively the reserved \texttt{.test} top-level domain (\texttt{dhrubotara.test}, \texttt{local-demo.test}); no real clinical data, real organization names, or public CAs were used.
+  \item The lab Root CA certificate was installed \textit{only} inside the isolated Client VM and will be removed at the end of the semester.
+  \item No private keys or passphrases are stored in Git repositories or shared AI prompts. All lab CA private keys and VirtualBox snapshots containing keys will be permanently destroyed at the conclusion of the Fall 2026 semester.
+\end{itemize}
+
+\subsection{Conclusion}
+By uniting an offline-locked two-tier OpenSSL PKI, strict EKU separation across server/branch/document-signing certificates, hardened TLS 1.2/1.3 with HSTS and OCSP Stapling, browser-side WebCrypto key generation, Argon2id authentication with persistent 5-attempt lockout, OpenSSL CMS PDF report verification, AI-impersonation dual approval, hardened SSH (\texttt{:3000}), default-deny UFW, and Suricata IDS inside a lightweight dual-VM lab, our architecture resolves every vulnerability identified at Dhrubotara Diagnostics while staying practical for two general IT officers to operate.
+
+\subsection{Group Member Contributions}
+\begin{table}[H]
+\centering
+\small
+\caption{Group member responsibilities and contribution summary (update names/IDs before submission).}
+\begin{tabularx}{\linewidth}{@{} l l X c @{}}
+\toprule
+\textbf{Member} & \textbf{Student ID} & \textbf{Primary Responsibilities} & \textbf{Share} \\
+\midrule
+[Member 1 Name] & [ID] & Two-tier OpenSSL PKI, BIND9, Apache TLS/HSTS, mTLS, SSH:3000 \& Suricata & $\sim$25\% \\
+[Member 2 Name] & [ID] & Client split-DNS, trust stores, \texttt{step-ca} ACME, Nmap/hping3 \& E2E script & $\sim$25\% \\
+[Member 3 Name] & [ID] & STRIDE threat model, attack trees, CMS PDF signing/verifier, Legal \& Ethics & $\sim$25\% \\
+[Member 4 Name] & [ID] & CA Portal WebCrypto CSR, Argon2id/lockout, AI guard, Command Hub \& Report & $\sim$25\% \\
+\bottomrule
+\end{tabularx}
+\end{table}

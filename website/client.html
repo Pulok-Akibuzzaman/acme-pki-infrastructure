@@ -63,6 +63,10 @@
             <input id="c-serverUser" name="serverUser" type="text" required>
           </div>
           <div class="field">
+            <label for="c-sshPort">Server SSH Port</label>
+            <input id="c-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+          <div class="field">
             <label for="c-vmOs">VM OS (Debian-Based)</label>
             <select id="c-vmOs" name="vmOs"></select>
           </div>
@@ -127,10 +131,10 @@
       const distro = PKIWeb.DISTROS[c.vmOs] || PKIWeb.DISTROS.peppermint;
       const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
       const sshCmds = c.setupSsh === 'yes'
-        ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\nssh-copy-id ${c.serverUser}@${c.serverIp}`
+        ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\nssh-copy-id -p ${c.sshPort} ${c.serverUser}@${c.serverIp}`
         : `# SSH key setup skipped (copy mTLS certs manually when testing):`;
 
-      const mtlsPull = `mkdir -p ~/client-certs/mtls && chmod 700 ~/client-certs/mtls\nscp -O ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ${c.serverUser}@${c.serverIp}:~/pki/wildcard-${c.domain}.* ~/client-certs/mtls/`;
+      const mtlsPull = `mkdir -p ~/client-certs/mtls && chmod 700 ~/client-certs/mtls\nscp -P ${c.sshPort} -O ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ${c.serverUser}@${c.serverIp}:~/pki/wildcard-${c.domain}.* ~/client-certs/mtls/`;
       const mxCheck = c.vmOs === 'mx_systemd'
         ? `\npidof systemd >/dev/null || echo "WARNING: Boot MX Linux with systemd in GRUB Advanced Options!"`
         : '';
@@ -190,9 +194,9 @@
           items: [
             {
               mode: 'manual',
-              label: 'Install OpenSSL, curl, dig, netcat, libnss3-tools, gpg, dnsmasq & Wireshark',
+              label: 'Install OpenSSL, curl, dig, netcat, libnss3-tools, gpg, dnsmasq, Wireshark, Nmap & hping3',
               note: 'Enables non-root dumpcap automatically',
-              cmd: `sudo apt update\necho "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections\nDEBIAN_FRONTEND=noninteractive sudo apt install -y curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq\nsudo usermod -aG wireshark "${c.clientUser}"`
+              cmd: `sudo apt update\necho "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections\nDEBIAN_FRONTEND=noninteractive sudo apt install -y curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq\nsudo apt install -y nmap hping3 2>/dev/null || true\nsudo usermod -aG wireshark "${c.clientUser}"`
             },
             {
               mode: 'manual',
@@ -280,8 +284,8 @@
             },
             {
               mode: 'ops',
-              label: 'Open Interactive 9-Option Client Viva Demo Menu',
-              note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, or Auto-Ban demo',
+              label: 'Open Interactive 12-Option Client Viva Demo Menu',
+              note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, SSH/Nmap, or Rate-Limited IDS demo',
               cmd: `~/client-certs/viva_demo.sh`
             },
             {

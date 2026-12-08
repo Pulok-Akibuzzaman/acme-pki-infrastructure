@@ -1,0 +1,24 @@
+\section{Stakeholders, Needs, and Conflict Resolution}
+
+Dhrubotara Diagnostics serves eight distinct stakeholder groups whose operational needs frequently collide with strict cryptographic security. Table~\ref{tab:stakeholders} (Appendix Template A2) documents all eight stakeholder groups and shows how our design resolves four primary conflicts without degrading emergency clinical availability.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Appendix A2: Stakeholder register (8 groups, 4 explicit conflicts, and concrete design resolutions).}
+\label{tab:stakeholders}
+\begin{tabularx}{\linewidth}{@{} l X X X @{}}
+\toprule
+\textbf{Stakeholder Group} & \textbf{Core Needs} & \textbf{Conflicts With} & \textbf{How Our Design Handles It} \\
+\midrule
+1. Patients ($\sim$40,000) & Easy smartphone/browser access without warnings; private health results; authentic reports & Strict custom-CA trust requirements on unmanaged personal devices & Lab client devices auto-trust \texttt{RootCA.pem}; real deployment recommendation specifies public/CCA-trusted portal cert while keeping private PKI internal \\
+2. Referring Doctors ($\sim$300) & Fast access to forwarded reports over WhatsApp/email; instant authenticity check & Complex CLI verification (\texttt{openssl cms}) that doctors will not run & One-click web verifier (\texttt{doctor.dhrubotara.test}) displays clear green \texttt{VERIFIED}, red \texttt{FAILED}, or amber \texttt{FLAGGED (REVOKED)} verdicts \\
+3. Pathologists (12) & Fast report sign-off; assurance their signature cannot be cloned or abused & Key management complexity and fear of post-compromise liability & Per-pathologist \texttt{doc\_sign\_cert} (\texttt{nonRepudiation}) with rapid revocation and CRL flagging in the Doctor Verifier \\
+4. Branch \& Front-Desk Staff (70) & Uploads that work reliably over flaky broadband; clear errors & Mutual TLS rejecting expired or misconfigured branch certificates & Automated cert provisioning, clear HTTP 403 rejection reasons logged, and 14-day early expiry warnings \\
+5. IT Officers (2, non-PKI experts) & Simple commands to run, renew, and troubleshoot at 2\,a.m. & Complex manual OpenSSL flags, multi-VM CA recovery, and CRL re-signing & One-command automated scripts (\texttt{setup\_server.sh v9}), unified Web Portal UI, and one-click Renew/Revoke \\
+6. Management & Low cost (open-source), zero outages, protected reputation & Hardware HSM expense and breaking legacy branch PC compatibility & Free open-source stack (OpenSSL, Apache2, Suricata, step-ca); legacy PC isolated via TLS gateway rather than weakening global TLS \\
+7. Employers \& Corporate Clients & Reliable verification of fitness/visa medical reports; data-security assurance & Forwards via messaging apps stripping trust metadata & Detached \texttt{.p7s} signature verified on \texttt{doctor.dhrubotara.test}; recommendation to obtain CCA-licensed CA for statutory filings \\
+8. Regulators \& Law Enforcement & Compliance with Bangladesh cyber/data laws and tamper-evident audit trails & Lack of central logs and potential privacy overreach & Immutable \texttt{chattr +a} SHA-256 hash-chained issuance log, \texttt{auth.log} timestamps, and privacy-preserving network defense \\
+\bottomrule
+\end{tabularx}
+\end{table}

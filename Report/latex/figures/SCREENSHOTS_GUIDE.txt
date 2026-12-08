@@ -1,0 +1,31 @@
+LIVE VM SCREENSHOT GUIDE (Optional Evidence Embedding)
+======================================================
+The 5 architecture and attack-tree diagrams are already generated in this folder:
+  - arch_real_vs_lab.png
+  - pki_hierarchy.png
+  - attack_tree_portal.png
+  - attack_tree_forged_pdf.png
+  - attack_tree_ai_threat.png
+
+As you run the live VM tests, save screenshots with the filenames below into figures/
+and recompile on Overleaf. The \evidencefig macro will automatically replace the
+styled placeholder box with your screenshot!
+
+  E-01.png  Server & Client hostnamectl + ip address + ping connectivity
+  E-02.png  BIND9 named-checkconf + dig forward/reverse + Client split-DNS
+  E-03.png  OpenSSL Root CA (chmod 000) & DV/OV/EV Sub-CA chain verification
+  E-04.png  Hardened SSH (Port 3000 active, Port 22 refused) + /var/log/auth.log
+  E-05.png  UFW status verbose + Nmap scans (-sS -sV, -p-, -sU -p 53, -O)
+  E-06.png  Suricata custom rules (local.rules) & fast.log alerts (SYN/SSH/ICMP)
+  E-07.png  Firefox padlock on https://portal.dhrubotara.test + TLS 1.3 + HSTS
+  E-08.png  TLS 1.0/1.1 downgrade refusal (openssl s_client)
+  E-09.png  mTLS upload.dhrubotara.test (valid 200 vs 5 attack rejections)
+  E-10.png  Pre-revoked https://local-demo.test SEC_ERROR_REVOKED_CERTIFICATE
+  E-11.png  Revoke-Demo HTTPS teardown + OCSP :8888 revoked output
+  E-12.png  Doctor Portal CMS PDF verification (Genuine / Tampered / Revoked)
+  E-13.png  CA Portal WebCrypto Browser Keygen + DevTools zero network requests
+  E-14.png  CA Portal Login Lockout (5 failed attempts -> locked_until in SQLite)
+  E-15.png  AI-Impersonation Dual-Approval Block + chattr +a issuance.log
+  E-16.png  Wireshark TLS 1.3 handshake + SSLKEYLOGFILE decrypted HTTP
+  E-17.png  hping3 safe rate-limited SYN flood (non-spoofed & spoofed) + Suricata alert
+  E-18.png  Automated 10-step E2E audit summary (test_cse487_end_to_end.sh)

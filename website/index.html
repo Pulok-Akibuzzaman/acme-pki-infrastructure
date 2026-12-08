@@ -101,6 +101,10 @@
             <input id="h-clientUser" name="clientUser" type="text" required>
           </div>
           <div class="field">
+            <label for="h-sshPort">Hardened SSH Port</label>
+            <input id="h-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+          <div class="field">
             <label for="h-vmOs">VM OS (Debian-Based)</label>
             <select id="h-vmOs" name="vmOs"></select>
           </div>
@@ -134,11 +138,12 @@
         </thead>
         <tbody>
           <tr><td><code>53</code> BIND9 DNS</td><td>Server</td><td>Resolves <code>&lt;domain&gt;</code>, <code>portal.*</code>, <code>doctor.*</code>, <code>upload.*</code>, <code>local-demo.test</code>, and Client ACME DNS</td><td>Core</td></tr>
-          <tr><td><code>80 / 443</code> Apache2</td><td>Server</td><td>HTTP&rarr;HTTPS redirect, TLS 1.2/1.3 + HSTS + OCSP Stapling, CA Portal, Patient/Doctor/mTLS Portals</td><td>Core (R4–R8)</td></tr>
+          <tr><td><code>80 / 443</code> Apache2</td><td>Server</td><td>HTTP&rarr;HTTPS redirect (<code>/crl/</code> exempt), TLS 1.2/1.3 + HSTS, WebCrypto CSR, Argon2id + 5-attempt lockout</td><td>Core (R4–R8)</td></tr>
+          <tr><td><code>3000</code> Hardened SSH</td><td>Server</td><td>OpenSSH migrated off port 22, <code>PermitRootLogin no</code>, <code>AllowUsers</code>, <code>auth.log</code> audit</td><td>Hardening</td></tr>
           <tr><td><code>8888–8890</code> OCSP + CRL</td><td>Server</td><td>Live DV/OV/EV OCSP responders + <code>/crl/*.crl</code> + Revoke-Removes-HTTPS + Expiry monitor</td><td>Core (R7)</td></tr>
           <tr><td><code>9000</code> step-ca ACME</td><td>Server</td><td>Automated RFC 8555 short-lived 5-minute TLS certificate issuance</td><td>Core</td></tr>
           <tr><td>Audit &amp; AI Guard</td><td>Server</td><td>Append-only SHA-256 hash-chained log (<code>chattr +a</code>) + Dual-Approval PIN <code>2026</code></td><td>Core (R13)</td></tr>
-          <tr><td>UFW + Suricata + Auto-Defense</td><td>Server</td><td>Perimeter firewall + IDS + automatic UFW ban after &gt;20 404/403 probes</td><td><strong>1 Bonus</strong></td></tr>
+          <tr><td>UFW + Suricata + Auto-Defense</td><td>Server</td><td>Default-deny UFW + Suricata custom SYN/SSH/ICMP rules + auto-ban after &gt;20 probes</td><td><strong>Bonus</strong></td></tr>
         </tbody>
       </table>
     </section>
