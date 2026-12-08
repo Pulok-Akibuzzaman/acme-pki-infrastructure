@@ -1,29 +1,32 @@
 \section{System Architecture, Data Flows, Trust Boundaries, and Asset Inventory}
 
-\subsection{Real Deployment vs.\ Isolated Two-VM Lab Copy}
-In Dhrubotara Diagnostics' real Dhaka environment, external patients and referring doctors connect over the public Internet to DMZ web servers hosting the Patient Portal and Doctor Verifier; three regional collection branches upload registration batches over unstable broadband links; an internal Laboratory Information System (LIS) generates PDF reports after pathologist sign-off; an air-gapped Root CA remains offline in a physical safe; and an Online Issuing CA manages day-to-day issuance, OCSP, and CRLs.
+\subsection{From Dhrubotara's Clinical Reality to Our Two-VM Lab}
+To design controls that actually fit how Dhrubotara Diagnostics works, we first mapped their real clinical environment against what we could faithfully reproduce in our VirtualBox lab. In production across Dhaka, external patients and referring doctors connect over public broadband to DMZ web portals; three remote branches send specimen registration batches into an internal intake endpoint; twelve pathologists sign diagnostic PDFs inside an internal Laboratory Information System (LIS); and an air-gapped Root CA anchors trust above Online Issuing Sub-CAs.
 
-In our isolated Oracle VirtualBox lab (\texttt{192.168.56.0/24} Host-Only subnet plus Adapter 1 NAT for package installation only), we modeled the full control plane across two hardened Linux VMs:
+Rather than leaving that architecture as a theoretical diagram, we built a complete working replica inside an isolated Host-Only VirtualBox network (\texttt{192.168.56.0/24}), using Adapter 1 (NAT) strictly for package downloads while keeping all cryptographic traffic isolated on Adapter 2:
 \begin{itemize}[leftmargin=1.4em]
-  \item \textbf{Server VM (\texttt{server}, \texttt{192.168.56.3}):} Runs BIND9 authoritative DNS (\texttt{:53}), Apache2 HTTPS/mTLS portals (\texttt{:80/:443}), Two-Tier OpenSSL PKI (\texttt{\textasciitilde/pki}), \texttt{step-ca} ACME server (\texttt{:9000}), three OpenSSL OCSP responders (\texttt{:8888--8890}), hardened OpenSSH (\texttt{:3000}), UFW firewall, Suricata IDS, \texttt{auto\_defense.sh}, and SQLite portal storage.
-  \item \textbf{Client VM (\texttt{client}, \texttt{192.168.56.4}):} Runs \texttt{dnsmasq} split-DNS (routing \texttt{*.dhrubotara.test} and \texttt{local-demo.test} to \texttt{192.168.56.3} while preserving NAT Internet DNS), Firefox/LibreWolf with \texttt{policies.json} + local CRL testing, Chrome NSS trust store, branch mTLS test client certificates, \texttt{step-cli}, Wireshark, Nmap, and \texttt{hping3}.
+  \item \textbf{Server VM (\texttt{server}, \texttt{192.168.56.3}):} Acts as Dhrubotara's core infrastructure host---running BIND9 authoritative DNS (\texttt{:53}), Apache2 HTTPS and mTLS virtual hosts (\texttt{:80/:443}), the Two-Tier OpenSSL PKI (\texttt{\textasciitilde/pki}), \texttt{step-ca} ACME automation (\texttt{:9000}), three OCSP responders (\texttt{:8888--8890}), hardened OpenSSH (\texttt{:3000}), UFW firewall, Suricata IDS, \texttt{auto\_defense.sh}, and SQLite portal persistence.
+  \item \textbf{Client VM (\texttt{client}, \texttt{192.168.56.4}):} Plays the combined role of external patient browser, referring doctor, branch upload workstation, and adversarial tester---running \texttt{dnsmasq} split-DNS (\texttt{*.dhrubotara.test} and \texttt{local-demo.test} routed cleanly to \texttt{192.168.56.3}), Firefox/LibreWolf with \texttt{policies.json} CRL enforcement, Chrome NSS trust, branch mTLS certificates, \texttt{step-cli}, Wireshark, Nmap, and \texttt{hping3}.
 \end{itemize}
 
 \evidencefig{arch_real_vs_lab.png}{System architecture, data flows, and four explicit trust boundaries (TB-1 through TB-4) comparing the Dhaka deployment model and the isolated two-VM VirtualBox lab.}
 
 \subsection{Trust Boundaries}
+Every data flow crosses one of four explicit trust boundaries, which dictate where authentication, encryption, and least privilege must be enforced:
 \begin{itemize}[leftmargin=1.4em]
-  \item \textbf{TB-1 (Untrusted Patient/Doctor Browsers $\leftrightarrow$ Public Portals):} Enforces server-authenticated TLS 1.2/1.3 + HSTS over BIND9/split-DNS for \texttt{dhrubotara.test}, \texttt{portal.dhrubotara.test}, and \texttt{doctor.dhrubotara.test}.
-  \item \textbf{TB-2 (Branch Collection PCs $\leftrightarrow$ Upload Endpoint):} Enforces Mutual TLS on \texttt{upload.dhrubotara.test} requiring a valid, non-revoked, non-expired \texttt{clientAuth} certificate; server certificates or rogue CAs are dropped before data storage.
-  \item \textbf{TB-3 (IT Administrators / Automated Scripts $\leftrightarrow$ CA Core \& Issuing Keys):} Enforces Argon2id authentication, 5-attempt persistent lockout, CSRF protection, SSH port 3000 hardening, \texttt{www-data} \texttt{nologin} isolation, Dual-Approval PIN (\texttt{2026}), and Root CA \texttt{chmod 000} lock.
-  \item \textbf{TB-4 (Host-Only Lab Network $\leftrightarrow$ External / NAT Adapter):} Separates lab PKI testing (\texttt{never-default=yes} on Adapter 2) from Adapter 1 NAT internet access so no synthetic certificates or scan traffic cross onto external networks.
+  \item \textbf{TB-1 (Untrusted Patient \& Doctor Browsers $\leftrightarrow$ Public Portals):} Enforces server-authenticated TLS 1.2/1.3, HSTS, and OCSP Stapling over BIND9 split-DNS for \texttt{dhrubotara.test}, \texttt{portal.dhrubotara.test}, and \texttt{doctor.dhrubotara.test}.
+  \item \textbf{TB-2 (Branch Workstations $\leftrightarrow$ mTLS Upload Service):} Upgrades authentication to Mutual TLS on \texttt{upload.dhrubotara.test}, verifying that every connecting branch presents a valid, non-revoked, non-expired \texttt{clientAuth} certificate before Apache hands the request to PHP.
+  \item \textbf{TB-3 (IT Staff \& Web App $\leftrightarrow$ CA Keys \& Admin Controls):} Separates unprivileged applicants and web processes from root-level CA actions via Argon2id login, 5-attempt persistent lockout, CSRF tokens, HTTP 403 ownership enforcement, \texttt{www-data} \texttt{nologin} shell restriction, Dual-Approval PIN (\texttt{2026}), SSH port 3000 hardening, and the \texttt{chmod 000} Root CA lock.
+  \item \textbf{TB-4 (Host-Only Lab Network $\leftrightarrow$ External / NAT Adapter):} Keeps Adapter 2 marked \texttt{never-default=yes} with \texttt{dnsmasq} split-DNS so synthetic certificates, CRLs, and security tests never leak onto university or public networks.
 \end{itemize}
 
 \subsection{Two-Tier PKI Hierarchy}
+Why build three separate Sub-CAs instead of issuing everything directly from one Root CA? If a single online issuing CA were ever compromised, taking the Root CA offline preserves the root trust anchor while allowing an administrator to revoke only the affected Sub-CA. Separating DV, OV, and EV Sub-CAs with individual OCSP responders (\texttt{:8888}, \texttt{:8889}, \texttt{:8890}) and enforcing \texttt{pathlen:0} ensures no intermediate or leaf key can ever mint an unauthorized subordinate CA.
+
 \evidencefig{pki_hierarchy.png}{Two-tier OpenSSL PKI hierarchy illustrating the offline Root CA, \texttt{pathlen:0} DV/OV/EV Issuing Sub-CAs, strict EKU leaf profiles, and short-lived ACME issuance.}
 
 \subsection{Asset Inventory (Appendix Template A1)}
-Table~\ref{tab:assets} catalogues 16 critical assets across cryptographic keys, certificates, revocation artifacts, health data, logs, and infrastructure configurations.
+Before modeling threats, we catalogued all 16 critical cryptographic, data, and configuration assets along with who owns each asset and how we protect its confidentiality, integrity, and availability (Table~\ref{tab:assets}).
 
 \begin{table}[H]
 \centering

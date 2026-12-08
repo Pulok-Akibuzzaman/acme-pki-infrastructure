@@ -1,6 +1,6 @@
 \section{Design Decisions and Trade-Offs}
 
-Table~\ref{tab:decisions} (Appendix Template A4) documents four major architectural trade-offs made to balance cryptographic security, clinical availability, and operational simplicity for Dhrubotara's two IT officers.
+Every engineering choice in a clinical security project involves trading one risk or operational friction against another. Rather than pretending there are no compromises, Table~\ref{tab:decisions} (Appendix Template A4) documents our four central architectural decisions, the alternatives we weighed, why our chosen path best fits Dhrubotara's 1-hour emergency SLA, and the test cases verifying each decision.
 
 \begin{table}[H]
 \centering
@@ -18,3 +18,5 @@ D-04 & Dual-Approval PIN vs.\ speed in emergencies & (a) No override check; (b) 
 \bottomrule
 \end{tabularx}
 \end{table}
+
+Looked at together, these four decisions avoid both extremes: they refuse unsafe shortcuts that endanger all 40,000 patients (like TLS 1.0 or one shared doctor key), while also avoiding brittle lockouts that would block urgent patient care during a late-night outage.

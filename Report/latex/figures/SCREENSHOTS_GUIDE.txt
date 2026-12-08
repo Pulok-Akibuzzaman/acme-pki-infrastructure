@@ -1,31 +1,36 @@
-LIVE VM SCREENSHOT GUIDE (Optional Evidence Embedding)
-======================================================
-The 5 architecture and attack-tree diagrams are already generated in this folder:
-  - arch_real_vs_lab.png
-  - pki_hierarchy.png
-  - attack_tree_portal.png
-  - attack_tree_forged_pdf.png
-  - attack_tree_ai_threat.png
+=============================================================================
+HOW TO ADD LIVE VM SCREENSHOTS TO OVERLEAF (Report/latex/figures/)
+=============================================================================
+Every \evidencefig{E-XX.png}{...} call inside Sections 9 and 10 automatically
+shows a styled placeholder box until you upload the matching PNG into figures/.
+Just save your VM screenshots using these exact filenames in figures/ on Overleaf:
 
-As you run the live VM tests, save screenshots with the filenames below into figures/
-and recompile on Overleaf. The \evidencefig macro will automatically replace the
-styled placeholder box with your screenshot!
+SECTION 9 (IMPLEMENTATION) SCREENSHOT SLOTS:
+  E-01.png  -> Sec 9.2: Server & Client `hostnamectl`, `ip -4 -br addr`, and ICMP ping
+  E-02.png  -> Sec 9.3: BIND9 `named-checkconf` / `dig` & Client `dnsmasq` split-DNS
+  E-03.png  -> Sec 9.4: Offline RootCA (`chmod 000`) & DV/OV/EV `openssl verify` chains
+  E-04.png  -> Sec 9.7: Hardened OpenSSH listening on port 3000, port 22 refused, `auth.log`
+  E-06.png  -> Sec 9.7: `suricata -T` validation & `/var/log/suricata/fast.log` alerts
+  E-07.png  -> Sec 9.5: Firefox padlock on https://portal.dhrubotara.test (TLS 1.3 + HSTS + Stapling)
+  E-09.png  -> Sec 9.6: Branch mTLS Upload (`upload.dhrubotara.test` 200 vs 5 rejections)
+  E-10.png  -> Sec 9.6: Firefox blocking https://local-demo.test (SEC_ERROR_REVOKED_CERTIFICATE)
+  E-11.png  -> Sec 9.6: `revoke-demo.dhrubotara.test` SSL removed + OCSP `:8888` revoked
+  E-12.png  -> Sec 9.6: Doctor Portal (`doctor.dhrubotara.test`) genuine/tampered/revoked PDFs
+  E-13.png  -> Sec 9.5: 4-Tab CA Portal WebCrypto CSR tab + DevTools Network (0 key requests)
+  E-14.png  -> Sec 9.5: CA Portal SQLite 5-attempt persistent lockout banner
+  E-15.png  -> Sec 9.6: AI Dual-Approval PIN block + `chattr +a` SHA-256 `issuance.log`
 
-  E-01.png  Server & Client hostnamectl + ip address + ping connectivity
-  E-02.png  BIND9 named-checkconf + dig forward/reverse + Client split-DNS
-  E-03.png  OpenSSL Root CA (chmod 000) & DV/OV/EV Sub-CA chain verification
-  E-04.png  Hardened SSH (Port 3000 active, Port 22 refused) + /var/log/auth.log
-  E-05.png  UFW status verbose + Nmap scans (-sS -sV, -p-, -sU -p 53, -O)
-  E-06.png  Suricata custom rules (local.rules) & fast.log alerts (SYN/SSH/ICMP)
-  E-07.png  Firefox padlock on https://portal.dhrubotara.test + TLS 1.3 + HSTS
-  E-08.png  TLS 1.0/1.1 downgrade refusal (openssl s_client)
-  E-09.png  mTLS upload.dhrubotara.test (valid 200 vs 5 attack rejections)
-  E-10.png  Pre-revoked https://local-demo.test SEC_ERROR_REVOKED_CERTIFICATE
-  E-11.png  Revoke-Demo HTTPS teardown + OCSP :8888 revoked output
-  E-12.png  Doctor Portal CMS PDF verification (Genuine / Tampered / Revoked)
-  E-13.png  CA Portal WebCrypto Browser Keygen + DevTools zero network requests
-  E-14.png  CA Portal Login Lockout (5 failed attempts -> locked_until in SQLite)
-  E-15.png  AI-Impersonation Dual-Approval Block + chattr +a issuance.log
-  E-16.png  Wireshark TLS 1.3 handshake + SSLKEYLOGFILE decrypted HTTP
-  E-17.png  hping3 safe rate-limited SYN flood (non-spoofed & spoofed) + Suricata alert
-  E-18.png  Automated 10-step E2E audit summary (test_cse487_end_to_end.sh)
+SECTION 10 (TESTING & VERIFICATION) SCREENSHOT SLOTS:
+  E-05.png  -> Sec 10.2: UFW verbose policy + 4 Nmap scans (`-sS -sV`, `-p-`, `-sU -p 53`, `-O`)
+  E-08.png  -> Sec 10.2: OpenSSL TLS 1.0/1.1 downgrade refusal & `check_cert_expiry.sh` output
+  E-16.png  -> Sec 10.2: Wireshark TLS 1.3 packet capture on Host-Only NIC (`enp0s8`)
+  E-17.png  -> Sec 10.2: Safe rate-limited `hping3` probe (`.4` & `.200`) -> Suricata SID 1000001
+  E-18.png  -> Sec 10.2: `Verification/test_cse487_end_to_end.sh` 10-step summary
+
+INCLUDED DIAGRAMS ALREADY RENDERED IN figures/:
+  arch_real_vs_lab.png        (Section 2.1)
+  pki_hierarchy.png           (Section 2.3)
+  attack_tree_portal.png      (Section 4.2)
+  attack_tree_forged_pdf.png  (Section 4.2)
+  attack_tree_ai_threat.png   (Section 5.1)
+=============================================================================

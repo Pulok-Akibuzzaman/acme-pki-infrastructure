@@ -1,6 +1,9 @@
 \section{Requirement Interactions and Innovation Statement}
 
+Real security requirements frequently clash once deployed together. If an IT team solves HTTPS redirection without thinking about CRL revocation, clients lose the ability to check revoked certificates; if they aggressively tune an automated firewall blocker without exceptions, routine browser favicon lookups can lock out administrators. Section~\ref{sec:interact} documents six cross-control interactions we resolved directly in code, followed by our team's custom engineering contributions.
+
 \subsection{Interaction Matrix (Appendix Template A6)}
+\label{sec:interact}
 \begin{table}[H]
 \centering
 \scriptsize
@@ -11,7 +14,7 @@
 \textbf{Requirement A} & \textbf{Requirement B} & \textbf{Conflict} & \textbf{Design Resolution} \\
 \midrule
 R6: Branch mTLS uploads & Usability for 70 branch staff & Expired or wrong-EKU certs silently block urgent sample registrations & 14-day early expiry warning (\texttt{dhrubotara-expiry.timer}) + explicit HTTP 403 diagnostic log reason \\
-R5: HTTP$\rightarrow$HTTPS redirect & R7: CRL reachability & Redirecting \texttt{/crl/} to HTTPS breaks CRL fetch if client cannot verify TLS first & Explicit Apache \texttt{RewriteCond \%\{REQUEST\_URI\} !\^{}/crl/} exemption over plain HTTP \\
+R5: HTTP$\rightarrow$HTTPS redirect & R7: CRL reachability & Redirecting \texttt{/crl/} to HTTPS breaks CRL fetch if client cannot verify TLS first & Explicit Apache \texttt{RewriteCond} exemption on \texttt{/crl/} and \texttt{/RootCA.pem} over plain HTTP \\
 R5: TLS 1.2/1.3 only & Legacy branch PC & Enforcing TLS 1.2+ locks out the single old branch workstation & Keep TLS 1.0/1.1 disabled globally; isolate old PC behind a local TLS 1.3 gateway \\
 R13: AI Dual-Approval Guard & 1-hour emergency SLA & Requiring board approval slows down 2\,a.m.\ emergency recoveries & Scoped 2nd IT Officer PIN (\texttt{2026}) + out-of-band callback completes in minutes \\
 R8: Signed PDF reports & Non-technical doctors & Raw \texttt{openssl cms -verify} commands are unusable for 300 doctors & One-click web verifier (\texttt{doctor.dhrubotara.test}) hides CLI complexity behind traffic-light verdicts \\
@@ -21,12 +24,13 @@ Bonus: \texttt{auto\_defense.sh} & Admin troubleshooting & Aggressive 404 thresh
 \end{table}
 
 \subsection{Innovation Statement: What Is Our Own Work and Why It Is Better}
-While OpenSSL, Apache2, BIND9, \texttt{step-ca}, and Suricata are established open-source tools, our team engineered six custom integration layers specifically tailored for non-PKI-expert hospital IT officers:
+OpenSSL, Apache2, BIND9, \texttt{step-ca}, and Suricata are mature open-source building blocks, but installing them separately still leaves two clinical IT officers facing dozens of brittle commands and high-friction workflows. Our team engineered seven custom integration layers to bridge that gap:
 \begin{enumerate}[leftmargin=1.4em]
-  \item \textbf{Zero-Friction Dual-VM Provisioners (\texttt{setup\_server.sh v9} \& \texttt{setup\_client.sh v8}):} Dynamically detects NAT vs.\ Host-Only NICs, prevents cloned-VM IP/DNS deadlocks, hardens OpenSSH on port 3000, configures Suricata custom rules, and runs in both fresh and non-destructive upgrade modes.
-  \item \textbf{Browser-Side WebCrypto API Keypair \& PKCS\#10 CSR Builder:} Generates RSA/ECDSA keys strictly inside browser memory (\texttt{window.crypto.subtle}) with local Blob downloads, eliminating remote private-key exposure.
-  \item \textbf{Application-Layer Hardening:} Integrates Argon2id hashing, 5-attempt persistent SQLite lockout, tokenized 15-minute password resets, CSRF checks, and server-side ownership enforcement into the CA Portal.
-  \item \textbf{Automated Revoke-Removes-HTTPS Engine:} Unifies OpenSSL CRL revocation, multi-tier OCSP service restarts, combined-CRL rebuilding, and live Apache HTTPS VirtualHost teardown in a single click.
-  \item \textbf{One-Click Referring Doctor CMS Verifier:} Empowers non-technical clinicians to detect tampered PDFs and revoked pathologist keys in seconds.
-  \item \textbf{Interactive Vercel Command Hub:} Dynamic browser-based command generator keeping Server, Client, Custom Domain, and Verification commands synchronized across team machines.
+  \item \textbf{Zero-Friction Dual-VM Provisioners (\texttt{setup\_server.sh v9} \& \texttt{setup\_client.sh v8}):} Dynamically detects NAT vs.\ Host-Only NICs and upstream DNS, prevents cloned-VM network deadlocks, hardens OpenSSH on port 3000, configures Suricata custom rules, and supports both fresh installation and non-destructive UI upgrades.
+  \item \textbf{Organized, Low-Memory 4-Tab CA Admin Workspace:} Restructured the CA portal (\texttt{index.php}) into focused workspace tabs (\textit{Overview \& Portals}, \textit{Issue \& Deploy}, \textit{Certificates}, \textit{PGP \& Security Logs}) with tail-capped log reads, filterable registries, and lightweight flat CSS for fast low-RAM VM rendering.
+  \item \textbf{Browser-Side WebCrypto API Keypair \& PKCS\#10 CSR Builder:} Generates RSA 2048/4096 or ECDSA P-256 keys strictly inside browser memory (\texttt{window.crypto.subtle}) with local Blob key downloads so private keys never cross the network.
+  \item \textbf{Defense-in-Depth Portal Hardening:} Enforces Argon2id password hashing, persistent 5-attempt SQLite lockout, single-use 15-minute SHA-256 reset tokens, CSRF checks, and HTTP 403 ownership isolation.
+  \item \textbf{Automated Revoke-Removes-HTTPS Engine:} Combines OpenSSL CRL revocation, multi-tier OCSP service restarts, combined all-tier CRL rebuilding, and automatic Apache HTTPS VirtualHost teardown in one click.
+  \item \textbf{One-Click Referring Doctor CMS Verifier:} Translates OpenSSL CMS signatures and CRL revocation status into immediate green/red/amber clinical verdicts on \texttt{doctor.dhrubotara.test}.
+  \item \textbf{Interactive Vercel Command Hub:} Dynamic web generator serving synchronized manual/automated commands across Server, Client, Custom Domain, and Verification guides.
 \end{enumerate}

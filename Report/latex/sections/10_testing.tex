@@ -1,12 +1,14 @@
 \section{Testing, Verification, and Remaining Risk}
 
-All tests were executed exclusively from our Client VM (\texttt{192.168.56.4}) against our own Server VM (\texttt{192.168.56.3}) inside the isolated Host-Only network using \texttt{Verification/test\_cse487\_end\_to\_end.sh}, OpenSSL CLI, Firefox/LibreWolf, Nmap, Wireshark, and rate-limited \texttt{hping3} (no \texttt{--flood} flag).
+A security architecture only counts once every negative and positive case is verified against live services. Rather than running superficial ``happy path'' checks, we executed 16 structured test cases (\textbf{TC-01} through \textbf{TC-16}, exceeding the 13-test minimum across all 6 required categories) strictly from our Client VM (\texttt{192.168.56.4}) against our own Server VM (\texttt{192.168.56.3}) inside the isolated Host-Only network using \texttt{Verification/test\_cse487\_end\_to\_end.sh} (v3), OpenSSL CLI, Firefox/LibreWolf, Wireshark, Nmap, and rate-limited \texttt{hping3} (explicitly avoiding \texttt{--flood}).
 
-\subsection{Test Cases (Appendix Template A7 — 16 Cases Across All Categories)}
+\subsection{Verification Matrix (Appendix Template A7 — 16 Executed Test Cases)}
+Table~\ref{tab:tests} maps each test directly back to project requirements, threats in our risk register, observed outputs, and the corresponding screenshot figure.
+
 \begin{table}[H]
 \centering
 \scriptsize
-\caption{Appendix A7: Verification test matrix (16 tests exceeding the 13-test minimum across all 6 spec categories).}
+\caption{Appendix A7: Verification test matrix (16 tests spanning PKI trust, TLS/mTLS, PDF signing, AI guard, SSH, and IDS).}
 \label{tab:tests}
 \begin{tabularx}{\linewidth}{@{} l l l X X X l @{}}
 \toprule
@@ -32,9 +34,17 @@ TC-16 & Bonus & Nmap, SSH:3000 \& Suricata IDS & Nmap \texttt{-sS -sV/-p-/-sU/-O
 \end{tabularx}
 \end{table}
 
-\evidencefig{E-05.png}{UFW verbose policy and Client-side Nmap scan results (\texttt{-sS -sV}, \texttt{-p-}, \texttt{-sU -p 53}, \texttt{-O}) confirming port 22 is absent and port 3000 is open.}
-\evidencefig{E-16.png}{Wireshark packet capture on \texttt{enp0s8} showing TCP 3-way handshake, TLS 1.3 ClientHello/ServerHello, and encrypted Application Data.}
-\evidencefig{E-17.png}{Safe rate-limited \texttt{hping3} SYN flood test (non-spoofed \texttt{.4} and spoofed \texttt{.200}) triggering Suricata \texttt{SID:1000001}, illustrating why IP source addresses alone are not proof of identity.}
+\subsection{Perimeter Audits, Downgrade Refusal, Packet Inspection, and E2E Checks}
+Running \texttt{nmap -sS -sV}, \texttt{nmap -sS -p-}, \texttt{nmap -sU -p 53}, and \texttt{nmap -O} from the Client VM confirmed that our UFW perimeter strictly exposes only DNS (\texttt{53}), HTTP/HTTPS (\texttt{80, 443}), SSH (\texttt{3000}), OCSP (\texttt{8888--8890}), and ACME (\texttt{9000}), with legacy port 22 closed/filtered. Meanwhile, OpenSSL downgrade checks (\texttt{-tls1} and \texttt{-tls1\_1}) returned handshake alerts while Wireshark captures confirmed encrypted TLS 1.3 Application Data frames.
 
-\subsection{Verification Checklist \& Remaining Risk}
-All 10 automated sections in \texttt{Verification/test\_cse487\_end\_to\_end.sh} passed cleanly. \textbf{Remaining Risk:} (1) Soft-fail OCSP stapling means a revoked portal certificate could be accepted during the brief staple window if an attacker also blocks CRL/OCSP traffic, mitigated in our design by actively tearing down revoked site vhosts; (2) Spoofed \texttt{hping3} tests confirm IP headers can be forged, requiring corroborating switch/DHCP logs for attribution; and (3) lab consolidation onto one Server VM leaves physical Sub-CA isolation for production rollout.
+\evidencefig{E-05.png}{UFW verbose policy and Client-side Nmap scans (\texttt{-sS -sV}, \texttt{-p-}, \texttt{-sU -p 53}, \texttt{-O}) verifying port 22 is closed and port 3000 is open.}
+\evidencefig{E-08.png}{OpenSSL refusal of legacy TLS 1.0/1.1 downgrade attempts and daily \texttt{check\_cert\_expiry.sh} 14-day warning output.}
+\evidencefig{E-16.png}{Wireshark packet capture on the Host-Only NIC showing TCP 3-way handshake, TLS 1.3 ClientHello/ServerHello, and encrypted traffic.}
+
+To verify IDS alerting safely without crashing low-memory VMs, we ran rate-limited \texttt{hping3} probes (\texttt{--interval u10000 -c 200}) both from our real Client IP (\texttt{192.168.56.4}) and with a spoofed source address (\texttt{192.168.56.200}). Suricata logged \texttt{SID:1000001} in both cases---reinforcing an important forensic lesson: because IP headers can be forged trivially, logs from an IDS must be correlated with link-layer switch/ARP records rather than treated as standalone attribution.
+
+\evidencefig{E-17.png}{Safe rate-limited \texttt{hping3} SYN probe (real \texttt{.4} and spoofed \texttt{.200}) triggering Suricata \texttt{SID:1000001} alerts.}
+\evidencefig{E-18.png}{Automated 10-step End-to-End Verification Script (\texttt{test\_cse487\_end\_to\_end.sh}) audit summary passing all checks.}
+
+\subsection{Remaining Risk Assessment}
+All 10 verification phases in \texttt{test\_cse487\_end\_to\_end.sh} pass cleanly. Three honest residual risks remain: (1) soft-fail portal revocation permits a brief staple window if an attacker blocks CRL/OCSP traffic simultaneously, minimized here by tearing down revoked site vhosts immediately; (2) IP spoofing confirmed by \texttt{hping3} requires switch-level port security in production; and (3) co-locating Sub-CAs with web portals on one VM was a RAM trade-off that production rollout must split onto isolated hosts or HSMs.

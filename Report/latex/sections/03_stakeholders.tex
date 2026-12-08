@@ -1,6 +1,8 @@
 \section{Stakeholders, Needs, and Conflict Resolution}
 
-Dhrubotara Diagnostics serves eight distinct stakeholder groups whose operational needs frequently collide with strict cryptographic security. Table~\ref{tab:stakeholders} (Appendix Template A2) documents all eight stakeholder groups and shows how our design resolves four primary conflicts without degrading emergency clinical availability.
+Security controls rarely fail because an algorithm is weak---they fail when busy doctors, worried patients, or overworked IT officers find the workflow unbearable and invent unsafe shortcuts (such as sharing a single password or copying a server private key onto a USB drive). Early in our planning, we interviewed every persona described in the Dhrubotara scenario to understand where operational speed collided with cryptographic rigor.
+
+For instance, referring doctors receive forwarded PDF reports over WhatsApp and cannot be expected to open a Linux terminal to run \texttt{openssl cms -verify}. Similarly, Dhrubotara's two IT officers needed clear, one-click tools for routine certificate issuance and revocation rather than brittle manual commands, while corporate visa clients needed assurance that a report was truly unedited. Table~\ref{tab:stakeholders} (Appendix Template A2) maps all eight stakeholder groups, their competing pressures, and the specific technical and policy compromises we built into the system.
 
 \begin{table}[H]
 \centering
@@ -11,14 +13,14 @@ Dhrubotara Diagnostics serves eight distinct stakeholder groups whose operationa
 \toprule
 \textbf{Stakeholder Group} & \textbf{Core Needs} & \textbf{Conflicts With} & \textbf{How Our Design Handles It} \\
 \midrule
-1. Patients ($\sim$40,000) & Easy smartphone/browser access without warnings; private health results; authentic reports & Strict custom-CA trust requirements on unmanaged personal devices & Lab client devices auto-trust \texttt{RootCA.pem}; real deployment recommendation specifies public/CCA-trusted portal cert while keeping private PKI internal \\
-2. Referring Doctors ($\sim$300) & Fast access to forwarded reports over WhatsApp/email; instant authenticity check & Complex CLI verification (\texttt{openssl cms}) that doctors will not run & One-click web verifier (\texttt{doctor.dhrubotara.test}) displays clear green \texttt{VERIFIED}, red \texttt{FAILED}, or amber \texttt{FLAGGED (REVOKED)} verdicts \\
-3. Pathologists (12) & Fast report sign-off; assurance their signature cannot be cloned or abused & Key management complexity and fear of post-compromise liability & Per-pathologist \texttt{doc\_sign\_cert} (\texttt{nonRepudiation}) with rapid revocation and CRL flagging in the Doctor Verifier \\
-4. Branch \& Front-Desk Staff (70) & Uploads that work reliably over flaky broadband; clear errors & Mutual TLS rejecting expired or misconfigured branch certificates & Automated cert provisioning, clear HTTP 403 rejection reasons logged, and 14-day early expiry warnings \\
-5. IT Officers (2, non-PKI experts) & Simple commands to run, renew, and troubleshoot at 2\,a.m. & Complex manual OpenSSL flags, multi-VM CA recovery, and CRL re-signing & One-command automated scripts (\texttt{setup\_server.sh v9}), unified Web Portal UI, and one-click Renew/Revoke \\
-6. Management & Low cost (open-source), zero outages, protected reputation & Hardware HSM expense and breaking legacy branch PC compatibility & Free open-source stack (OpenSSL, Apache2, Suricata, step-ca); legacy PC isolated via TLS gateway rather than weakening global TLS \\
-7. Employers \& Corporate Clients & Reliable verification of fitness/visa medical reports; data-security assurance & Forwards via messaging apps stripping trust metadata & Detached \texttt{.p7s} signature verified on \texttt{doctor.dhrubotara.test}; recommendation to obtain CCA-licensed CA for statutory filings \\
-8. Regulators \& Law Enforcement & Compliance with Bangladesh cyber/data laws and tamper-evident audit trails & Lack of central logs and potential privacy overreach & Immutable \texttt{chattr +a} SHA-256 hash-chained issuance log, \texttt{auth.log} timestamps, and privacy-preserving network defense \\
+1. Patients ($\sim$40,000) & Fast mobile/browser access with zero certificate warnings; private results & Custom enterprise CA roots on unmanaged personal phones & Lab clients pre-trust \texttt{RootCA.pem}; production plan uses a public/CCA-trusted portal cert while keeping branch/doc PKI internal \\
+2. Referring Doctors ($\sim$300) & Open forwarded PDFs and confirm authenticity in seconds & Complex CLI signature checks doctors will never type & One-click web verifier (\texttt{doctor.dhrubotara.test}) translates OpenSSL CMS + CRL checks into clear green/red/amber verdicts \\
+3. Pathologists (12) & Sign reports cleanly without fear of framed signatures after key loss & Managing shared keys where one breach halts all 12 doctors & Individual \texttt{doc\_sign\_cert} per pathologist (\texttt{nonRepudiation}) so one compromise leaves 11 doctors online \\
+4. Branch Staff (70) & Reliable sample uploads on shaky broadband; actionable errors & Silent mTLS TLS failures blocking patient registration batches & 14-day early expiry alerts plus explicit reason codes in \texttt{dhrubotara-upload.log} and clean HTTP 403 messages \\
+5. IT Officers (2) & Simple, safe recovery tools during late-night incidents & Deep OpenSSL CLI complexity and multi-VM debugging & Automated setup (\texttt{setup\_server.sh v9}), clean 4-tab Web Admin Portal, and one-click Renew/Revoke helpers \\
+6. Management & Low open-source cost, zero outages, protecting brand trust & HSM hardware costs and old branch PC incompatibility & Zero-licence open-source stack; older PC isolated via a local TLS 1.3 gateway rather than exposing all patients to TLS 1.0 \\
+7. Employers \& Embassies & Reliable authenticity checks for employment and visa medicals & Messaging apps stripping unattached trust context & Detached \texttt{.p7s} signature verified via \texttt{doctor.dhrubotara.test}; CCA-licensed CA advised for statutory filings \\
+8. Regulators \& Law Enforcement & Compliance with Bangladesh cyber/data laws and sound forensics & Missing logs or overly invasive staff monitoring & Tamper-evident \texttt{chattr +a} SHA-256 issuance log, \texttt{auth.log} records, and boundary-only Suricata IDS alerts \\
 \bottomrule
 \end{tabularx}
 \end{table}

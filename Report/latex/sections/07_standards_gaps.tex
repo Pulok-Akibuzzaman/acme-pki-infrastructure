@@ -1,22 +1,24 @@
 \section{Standards Comparison and Gap Analysis}
 
-We benchmarked our Dhrubotara PKI and TLS architecture against seven authoritative industry and national standards: \textbf{RFC 5280} (X.509 PKI/CRL), \textbf{RFC 8446} (TLS 1.3), \textbf{RFC 8555} (ACME), \textbf{NIST SP 800-52 Rev.\ 2} (TLS Guidelines), \textbf{NIST SP 800-57} (Key Management), the \textbf{CA/Browser Forum Baseline Requirements}, \textbf{OWASP TLS \& Password Storage Cheat Sheets}, and \textbf{Bangladesh CCA Guidelines}~\cite{rfc5280,rfc8446,nist80052r2,nist80057,cabf,owasp_tls,ict_act_bd}. Table~\ref{tab:standards} (Appendix Template A5) summarizes five key standards and four resolved gaps.
+Designing a clinical PKI from scratch risks missing subtle protocol pitfalls. We therefore benchmarked our architecture against seven authoritative industry and national standards: \textbf{RFC 5280} (X.509 certificates and CRLs), \textbf{RFC 8446} (TLS 1.3), \textbf{RFC 8555} (ACME automation), \textbf{NIST SP 800-52 Rev.\ 2} (TLS guidelines), \textbf{NIST SP 800-57} (key cryptoperiods), the \textbf{CA/Browser Forum Baseline Requirements}, \textbf{OWASP TLS \& Password Storage Cheat Sheets}, and \textbf{Bangladesh CCA Rules}~\cite{rfc5280,rfc8446,nist80052r2,nist80057,cabf,owasp_tls,ict_act_bd}.
+
+Unsurprisingly, several standards pull in opposite directions for a mid-sized Dhaka laboratory---for example, the CA/Browser Forum's march toward 47-day certificates would overwhelm two non-PKI IT officers if managed manually, and Apache's default single-CRL directive silently ignores revocations from other Sub-CA tiers. Table~\ref{tab:standards} (Appendix Template A5) details how we applied each standard and engineered concrete fixes around every practical gap.
 
 \begin{table}[H]
 \centering
 \scriptsize
-\caption{Appendix A5: Standards comparison and gap analysis (7 standards evaluated, 4 gaps resolved).}
+\caption{Appendix A5: Standards comparison and gap analysis (7 standards evaluated, 4 key gaps resolved).}
 \label{tab:standards}
 \begin{tabularx}{\linewidth}{@{} l l l X X @{}}
 \toprule
 \textbf{Standard} & \textbf{Clause / Topic} & \textbf{How Applied} & \textbf{Gap or Conflict} & \textbf{How Resolved} \\
 \midrule
-CA/Browser Forum BRs & Max leaf cert lifetime (398d $\rightarrow$ 47d) & Caps manual portal certs at 365 days; ACME at 5 minutes & Written for public WebPKI; short manual lifetimes burden 2 non-expert IT officers & Kept 365d manual cap with 14d alerts while deploying \texttt{step-ca} ACME for automated short-lived renewals \\
+CA/Browser Forum BRs & Shorter leaf validity (398d $\rightarrow$ 47d) & Caps manual portal certs at 365 days; ACME at 5 minutes & Manual 47-day renewals burden two non-expert IT officers & Kept 365d manual cap with 14d alerts while deploying \texttt{step-ca} ACME for zero-touch short renewals \\
 NIST SP 800-52 Rev.\ 2 & Mandatory TLS 1.2/1.3 & Enforces \texttt{-all +TLSv1.2 +TLSv1.3} and AEAD suites & Legacy branch PC only supports TLS 1.0 & Refused weakening global portal; isolated legacy PC behind a local TLS 1.3 gateway \\
-NIST SP 800-57 & Cryptoperiods & RSA 4096 CA keys; RSA 2048/P-256 leaves; AES-256 key wraps & Lab server lacks hardware HSM or TPM seal for Sub-CA signing & Locked Root CA \texttt{chmod 000} offline; documented production TPM/HSM migration path \\
+NIST SP 800-57 & Cryptoperiods & RSA 4096 CA keys; RSA 2048/P-256 leaves; AES-256 key wraps & Lab server lacks hardware HSM/TPM for Sub-CA signing & Locked Root CA \texttt{chmod 000} offline; documented production TPM/HSM migration path \\
 RFC 5280 & EKU \& CRL DPs & Strict \texttt{serverAuth} / \texttt{clientAuth} / \texttt{codeSigning} split + HTTP CRLs & Default Apache \texttt{SSLCARevocationFile} checked only one CRL & Added \texttt{rebuild\_combined\_crl.sh} concatenating DV+OV+EV CRLs \\
-OWASP Password Storage & Argon2id hashing & \texttt{PASSWORD\_ARGON2ID} + 5-try lockout + HttpOnly/SameSite & Plain login allows brute-force; remote keygen risks key leak & Added persistent SQLite lockout and browser-side WebCrypto CSR generation \\
-Bangladesh CCA Rules & Digital signature trust & Structured two-tier CA + \texttt{nonRepudiation} doc signing & Private CA lacks statutory equivalence under ICT Act 2006 & Recommended licensed CA for visa/court filings while keeping private PKI internal \\
+OWASP Password Storage & Argon2id hashing & \texttt{PASSWORD\_ARGON2ID} + 5-try lockout + HttpOnly/SameSite & Plain login allows brute-force; server keygen risks key leak & Added persistent SQLite lockout and browser-side WebCrypto CSR generation \\
+Bangladesh CCA Rules & Statutory signatures & Structured two-tier CA + \texttt{nonRepudiation} doc signing & Private enterprise CA lacks statutory ICT Act 2006 equivalence & Recommended licensed CA for court/visa filings while keeping private PKI internal \\
 \bottomrule
 \end{tabularx}
 \end{table}

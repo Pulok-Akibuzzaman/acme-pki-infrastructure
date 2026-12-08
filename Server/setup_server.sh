@@ -752,10 +752,10 @@ code, pre { font-family: var(--mono); }
 .nav a.active { color: var(--accent); background: var(--accent-dim); border-color: rgba(56,189,248,0.35); }
 .nav a.danger-link { color: var(--red); border-color: rgba(248,113,113,0.35); background: var(--red-dim); }
 .wrap { max-width: 1220px; margin: 0 auto; padding: 20px 18px 48px; }
-.hero { background: linear-gradient(135deg, #111827 0%, #0f172a 100%); border: 1px solid var(--border); border-radius: 10px; padding: 22px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
-.hero h1 { margin: 0 0 6px; font-size: 22px; color: #fff; }
+.hero { background: #131c31; border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
+.hero h1 { margin: 0 0 6px; font-size: 20px; color: #fff; }
 .hero p { margin: 0; color: var(--muted); max-width: 780px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; margin-bottom: 14px; }
 .card h2 { margin: 0 0 10px; font-size: 16.5px; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card h3 { margin: 14px 0 8px; font-size: 14.5px; color: #f1f5f9; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
@@ -802,6 +802,20 @@ th { background: var(--surface-2); color: #f8fafc; font-size: 12px; text-transfo
 .tab-btn.active { background: var(--accent-dim); color: var(--accent); border-color: rgba(56,189,248,0.45); }
 .tab-pane { display: none; }
 .tab-pane.active { display: block; }
+.ws-bar { display: flex; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-bottom: 14px; }
+.ws-tab { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer; margin: 0; }
+.ws-tab:hover { color: #fff; background: var(--surface-2); }
+.ws-tab.active { background: var(--accent-dim); color: var(--accent); border-color: rgba(56,189,248,0.45); }
+.ws-pane { display: none; }
+.ws-pane.active { display: block; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+.kpi-num { font-size: 24px; font-weight: 800; color: #fff; line-height: 1.1; }
+.kpi-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.filter-bar input, .filter-bar select { width: auto; min-width: 150px; flex: 1; }
+details.compact { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-top: 10px; }
+details.compact summary { cursor: pointer; font-weight: 700; font-size: 12.5px; color: var(--accent); }
 .flow-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
 .flow-step { background: var(--surface-2); border: 1px solid var(--border); padding: 5px 10px; border-radius: 5px; font-size: 12px; font-weight: 600; color: #e2e8f0; }
 .foot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -1925,6 +1939,25 @@ $issued_tier     = "";
 $deployed_domain = "";
 $pgp_out         = "";
 $pgp_sigs        = "";
+$active_tab      = $_GET['tab'] ?? ($_POST['active_tab'] ?? 'overview');
+if (isset($_POST['accept_keygen_risk']) || isset($_POST['reset_keygen_risk']) || isset($_POST['gen_workbench']) || isset($_POST['run_key_util']) || isset($_POST['submit_csr'])) {
+    $active_tab = 'issue';
+} elseif (isset($_POST['revoke_serial']) || isset($_POST['renew_serial'])) {
+    $active_tab = 'certs';
+} elseif (isset($_POST['sign_client_pgp'])) {
+    $active_tab = 'logs';
+}
+if (!in_array($active_tab, ['overview', 'issue', 'certs', 'logs'], true)) {
+    $active_tab = 'overview';
+}
+
+function pki_tail_lines($path, $limit = 25) {
+    if (!is_readable($path)) return '';
+    $lines = @file($path, FILE_IGNORE_NEW_LINES);
+    if (!$lines) return '';
+    if (count($lines) > $limit) $lines = array_slice($lines, -$limit);
+    return implode("\n", $lines);
+}
 
 if (isset($_GET['logout'])) {
     session_destroy();
@@ -2562,6 +2595,14 @@ if ($logged_in) {
     }
 }
 $audit_rows = $logged_in ? $db->query("SELECT * FROM audit_log ORDER BY id DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC) : [];
+$cnt_valid = 0;
+$cnt_revoked = 0;
+foreach ($records as $rec) {
+    if ($rec['status'] === 'V') $cnt_valid++;
+    else $cnt_revoked++;
+}
+$exp_raw = trim(pki_tail_lines('/var/log/pki-audit/expiry_warnings.log', 50));
+$cnt_expiring = $exp_raw !== '' ? count(array_filter(explode("\n", $exp_raw))) : 0;
 $csrf = csrf_token();
 ?>
 <!DOCTYPE html>
@@ -2584,8 +2625,31 @@ $csrf = csrf_token();
   function switchTab(group, paneId, btn) {
     document.querySelectorAll('[data-tab-group="' + group + '"]').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('[data-btn-group="' + group + '"]').forEach(el => el.classList.remove('active'));
-    document.getElementById(paneId).classList.add('active');
-    btn.classList.add('active');
+    const target = document.getElementById(paneId);
+    if (target) target.classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+  function switchWorkspace(tabId) {
+    document.querySelectorAll('.ws-pane').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.ws-tab').forEach(el => el.classList.remove('active'));
+    const pane = document.getElementById('ws-' + tabId);
+    const btn  = document.getElementById('ws-btn-' + tabId);
+    if (pane) pane.classList.add('active');
+    if (btn)  btn.classList.add('active');
+    if (window.history && history.replaceState) {
+      history.replaceState(null, '', '?tab=' + encodeURIComponent(tabId));
+    }
+  }
+  function filterCertTable() {
+    const q = (document.getElementById('cert-q')?.value || '').toLowerCase();
+    const st = document.getElementById('cert-st')?.value || 'ALL';
+    const tr = document.getElementById('cert-tr')?.value || 'ALL';
+    document.querySelectorAll('#cert-tbody tr[data-status]').forEach(row => {
+      const okQ = !q || row.textContent.toLowerCase().includes(q);
+      const okS = st === 'ALL' || row.dataset.status === st;
+      const okT = tr === 'ALL' || row.dataset.tier === tr;
+      row.style.display = (okQ && okS && okT) ? '' : 'none';
+    });
   }
 
   // Pure Browser-Side WebCrypto API Keypair & PKCS#10 CSR Builder (Key NEVER leaves browser)
@@ -2741,26 +2805,6 @@ $csrf = csrf_token();
 </header>
 
 <main class="wrap">
-  <div class="card" style="padding:14px 18px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-      <div>
-        <strong style="color:#fff;">Public Trust Anchors, CRLs &amp; PGP</strong>
-        <span style="color:var(--muted);font-size:12px;margin-left:8px;">Offline Root CA &bull; DV/OV/EV Sub-CAs</span>
-      </div>
-      <div>
-        <a class="btn btn-sm" href="?download=rootca">Root CA (.crt)</a>
-        <a class="btn btn-sm btn-ghost" href="?download=dvsubca">DV Sub-CA</a>
-        <a class="btn btn-sm btn-ghost" href="?download=ovsubca">OV Sub-CA</a>
-        <a class="btn btn-sm btn-ghost" href="?download=evsubca">EV Sub-CA</a>
-        <a class="btn btn-sm btn-ghost" href="/crl/dvsubca.crl">DV CRL</a>
-        <a class="btn btn-sm btn-ghost" href="/crl/ovsubca.crl">OV CRL</a>
-        <a class="btn btn-sm btn-ghost" href="/crl/evsubca.crl">EV CRL</a>
-        <a class="btn btn-sm btn-ghost" href="/server-pgp.asc">Server PGP</a>
-        <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
-      </div>
-    </div>
-  </div>
-
   <?php if (!empty($auth_msg)): ?>
     <div class="alert <?= htmlspecialchars($auth_cls) ?>"><?= htmlspecialchars($auth_msg) ?>
     <?php if ($reset_demo_link !== ''): ?>
@@ -2782,6 +2826,13 @@ $csrf = csrf_token();
         </form>
       </div>
     <?php else: ?>
+      <div class="hero">
+        <div>
+          <h1>Dhrubotara CA &amp; Certificate Portal</h1>
+          <p>Sign in as administrator or subscriber to issue TLS/mTLS/CMS certificates, verify live portals, or inspect revocation status.</p>
+        </div>
+        <span class="badge badge-v">TLS 1.2/1.3 &bull; Argon2id</span>
+      </div>
       <div class="grid-2">
         <div class="card">
           <h2>Subscriber / Admin Login <span class="badge badge-info">5-Attempt Lockout</span></h2>
@@ -2793,15 +2844,16 @@ $csrf = csrf_token();
             <input type="password" name="log_pass" placeholder="Enter password" required>
             <button type="submit" name="login">Sign In</button>
           </form>
-          <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;">
-          <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-            <label>Forgot Password? Request Single-Use Reset Token</label>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input type="text" name="reset_user" placeholder="Enter username" required>
-              <button type="submit" name="request_reset" class="btn-ghost" style="margin:0;white-space:nowrap;">Get Reset Token</button>
-            </div>
-          </form>
+          <details class="compact">
+            <summary>Forgot Password? Single-Use Reset Token</summary>
+            <form method="post" style="margin-top:8px;">
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input type="text" name="reset_user" placeholder="Enter username" required>
+                <button type="submit" name="request_reset" class="btn-ghost" style="margin:0;white-space:nowrap;">Get Token</button>
+              </div>
+            </form>
+          </details>
         </div>
         <div class="card">
           <h2>Register Applicant Account <span class="badge badge-v">Argon2id Hashed</span></h2>
@@ -2817,35 +2869,127 @@ $csrf = csrf_token();
           </form>
         </div>
       </div>
+      <details class="compact">
+        <summary>Public Trust Anchors, CRLs &amp; Setup Guide</summary>
+        <div style="margin-top:10px;">
+          <a class="btn btn-sm" href="?download=rootca">Root CA (.crt)</a>
+          <a class="btn btn-sm btn-ghost" href="?download=dvsubca">DV Sub-CA</a>
+          <a class="btn btn-sm btn-ghost" href="?download=ovsubca">OV Sub-CA</a>
+          <a class="btn btn-sm btn-ghost" href="?download=evsubca">EV Sub-CA</a>
+          <a class="btn btn-sm btn-ghost" href="/crl/dvsubca.crl">DV CRL</a>
+          <a class="btn btn-sm btn-ghost" href="/crl/ovsubca.crl">OV CRL</a>
+          <a class="btn btn-sm btn-ghost" href="/crl/evsubca.crl">EV CRL</a>
+          <a class="btn btn-sm btn-ghost" href="/server-pgp.asc">Server PGP</a>
+          <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
+        </div>
+      </details>
     <?php endif; ?>
   <?php else: ?>
+    <div class="ws-bar" role="tablist">
+      <button type="button" id="ws-btn-overview" class="ws-tab <?= $active_tab === 'overview' ? 'active' : '' ?>" onclick="switchWorkspace('overview')">1. Overview &amp; Portals</button>
+      <button type="button" id="ws-btn-issue" class="ws-tab <?= $active_tab === 'issue' ? 'active' : '' ?>" onclick="switchWorkspace('issue')">2. Issue &amp; Deploy</button>
+      <button type="button" id="ws-btn-certs" class="ws-tab <?= $active_tab === 'certs' ? 'active' : '' ?>" onclick="switchWorkspace('certs')">3. Certificates (<?= count($records) ?>)</button>
+      <button type="button" id="ws-btn-logs" class="ws-tab <?= $active_tab === 'logs' ? 'active' : '' ?>" onclick="switchWorkspace('logs')">4. PGP &amp; Security Logs</button>
+    </div>
+
     <?php if (!empty($msg)): ?>
       <div class="alert <?= htmlspecialchars($msg_cls) ?>"><?= htmlspecialchars($msg) ?></div>
     <?php endif; ?>
 
+    <!-- TAB 1: OVERVIEW & PORTALS -->
+    <section id="ws-overview" class="ws-pane <?= $active_tab === 'overview' ? 'active' : '' ?>">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-num" style="color:var(--green);"><?= $cnt_valid ?></div><div class="kpi-lbl">Valid Certificates (<?= $urole === 'admin' ? 'All Tiers' : 'My Account' ?>)</div></div>
+        <div class="kpi"><div class="kpi-num" style="color:var(--red);"><?= $cnt_revoked ?></div><div class="kpi-lbl">Revoked Certificates</div></div>
+        <div class="kpi"><div class="kpi-num" style="color:<?= $cnt_expiring > 0 ? 'var(--amber)' : 'var(--accent)' ?>;"><?= $cnt_expiring ?></div><div class="kpi-lbl">Expiring Within 14 Days</div></div>
+        <div class="kpi"><div class="kpi-num" style="color:var(--accent);">4</div><div class="kpi-lbl">Responders (OCSP 8888–8890 + ACME 9000)</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Connected Clinical &amp; Demo Web Pages</h2>
+          <div style="display:grid;gap:8px;margin-top:8px;">
+            <a class="btn btn-ghost" style="justify-content:space-between;margin:0;" href="https://portal.<?= htmlspecialchars($lab_domain) ?>/"><span>Patient Portal (Signed PDFs)</span><span class="badge badge-v">portal.<?= htmlspecialchars($lab_domain) ?></span></a>
+            <a class="btn btn-ghost" style="justify-content:space-between;margin:0;" href="https://doctor.<?= htmlspecialchars($lab_domain) ?>/"><span>Doctor PDF Report Verifier</span><span class="badge badge-v">doctor.<?= htmlspecialchars($lab_domain) ?></span></a>
+            <a class="btn btn-ghost" style="justify-content:space-between;margin:0;" href="https://upload.<?= htmlspecialchars($lab_domain) ?>/"><span>Branch Upload (Mutual TLS)</span><span class="badge badge-info">upload.<?= htmlspecialchars($lab_domain) ?></span></a>
+            <a class="btn btn-ghost" style="justify-content:space-between;margin:0;" href="https://revoke-demo.<?= htmlspecialchars($lab_domain) ?>/"><span>Live Revocable HTTPS Site</span><span class="badge badge-info">revoke-demo.<?= htmlspecialchars($lab_domain) ?></span></a>
+            <a class="btn btn-ghost" style="justify-content:space-between;margin:0;" href="https://local-demo.test/"><span>Pre-Revoked CRL Browser Demo</span><span class="badge badge-r">local-demo.test</span></a>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Trust Anchors, CRLs &amp; Quick Actions</h2>
+          <p style="color:var(--muted);margin-top:0;">Download CA certificates or CRLs directly, or jump straight into issuance and revocation.</p>
+          <div>
+            <a class="btn btn-sm" href="?download=rootca">Root CA (.crt)</a>
+            <a class="btn btn-sm btn-ghost" href="?download=dvsubca">DV Sub-CA</a>
+            <a class="btn btn-sm btn-ghost" href="?download=ovsubca">OV Sub-CA</a>
+            <a class="btn btn-sm btn-ghost" href="?download=evsubca">EV Sub-CA</a>
+            <a class="btn btn-sm btn-ghost" href="/crl/dvsubca.crl">DV CRL</a>
+            <a class="btn btn-sm btn-ghost" href="/crl/ovsubca.crl">OV CRL</a>
+            <a class="btn btn-sm btn-ghost" href="/crl/evsubca.crl">EV CRL</a>
+            <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
+          </div>
+          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+          <button type="button" onclick="switchWorkspace('issue')">Issue / WebCrypto CSR &rarr;</button>
+          <button type="button" class="btn-green" onclick="switchWorkspace('certs')">Manage &amp; Revoke Certs &rarr;</button>
+          <button type="button" class="btn-ghost" onclick="switchWorkspace('logs')">PGP &amp; Audit Logs &rarr;</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ISSUE & DEPLOY -->
+    <section id="ws-issue" class="ws-pane <?= $active_tab === 'issue' ? 'active' : '' ?>">
+    <?php if (!empty($chain_out)): ?>
+      <div class="card" style="border-color:var(--green);">
+        <h2>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA) <span class="badge badge-v">Ready to Download</span></h2>
+        <?php if (!empty($deployed_domain)): ?>
+          <div class="alert ok">Auto-Deployed BIND9 + Apache HTTPS: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><strong>https://<?= htmlspecialchars($deployed_domain) ?>/index.php</strong></a></div>
+        <?php endif; ?>
+        <textarea id="chain_box" class="out" rows="4" readonly><?= htmlspecialchars($chain_out) ?></textarea>
+        <textarea id="leaf_box" style="display:none;" readonly><?= htmlspecialchars($leaf_out) ?></textarea>
+        <textarea id="subca_box" style="display:none;" readonly><?= htmlspecialchars($subca_out) ?></textarea>
+        <textarea id="root_box" style="display:none;" readonly><?= htmlspecialchars($rootca_crt) ?></textarea>
+        <div>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Full Chain (.pem)</button>
+          <button type="button" class="btn-sm" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
+        </div>
+        <?php if (!empty($decoded_info)): ?>
+          <details class="compact"><summary>Inspect Decoded X.509 Output</summary><pre><?= htmlspecialchars($decoded_info) ?></pre></details>
+        <?php endif; ?>
+      </div>
+    <?php elseif (!empty($decoded_info)): ?>
+      <details class="compact" style="margin-bottom:14px;"><summary>Inspect Decoded OpenSSL Output</summary><pre><?= htmlspecialchars($decoded_info) ?></pre></details>
+    <?php endif; ?>
+
     <div class="grid-2">
       <div class="card">
-        <h2>1. Key Pair &amp; CSR Builder</h2>
+        <h2>Step 1: Key Pair &amp; CSR Builder</h2>
         <div class="tabs">
-          <button type="button" class="tab-btn active" data-btn-group="kg" onclick="switchTab('kg','pane-webcrypto',this)">Browser WebCrypto (Recommended)</button>
-          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-cli',this)">Local OpenSSL CLI</button>
+          <button type="button" class="tab-btn active" data-btn-group="kg" onclick="switchTab('kg','pane-webcrypto',this)">Browser WebCrypto</button>
+          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-cli',this)">Local CLI</button>
           <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-server',this)">Server Workbench</button>
-          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-utils',this)">Crypto Utilities</button>
+          <button type="button" class="tab-btn" data-btn-group="kg" onclick="switchTab('kg','pane-utils',this)">Key Utilities</button>
         </div>
 
         <div id="pane-webcrypto" class="tab-pane active" data-tab-group="kg">
-          <div class="alert ok" style="margin-bottom:10px;">
-            <strong>Zero-Server Exposure (Web Crypto API):</strong> Keys are generated inside <code>window.crypto.subtle</code> on your device. Private keys never cross the network — only the CSR is filled into Step 2.
-          </div>
+          <p style="color:var(--muted);margin-top:0;">Generates RSA/ECDSA keys strictly inside <code>window.crypto.subtle</code> — private keys never leave your browser.</p>
           <div id="wc_status" style="display:none;"></div>
-          <label>Key Algorithm</label>
-          <select id="wc_alg">
-            <option value="RSA_2048">RSA 2048-bit (RSASSA-PKCS1-v1_5 + SHA-256)</option>
-            <option value="RSA_4096">RSA 4096-bit (High-Assurance)</option>
-            <option value="EC_P256">ECC P-256 (ECDSA + SHA-256)</option>
-          </select>
-          <label>Common Name (CN)</label>
-          <input type="text" id="wc_cn" value="app.<?= htmlspecialchars($lab_domain) ?>">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label>Key Algorithm</label>
+              <select id="wc_alg">
+                <option value="RSA_2048">RSA 2048-bit</option>
+                <option value="RSA_4096">RSA 4096-bit</option>
+                <option value="EC_P256">ECC P-256 (ECDSA)</option>
+              </select>
+            </div>
+            <div>
+              <label>Common Name (CN)</label>
+              <input type="text" id="wc_cn" value="app.<?= htmlspecialchars($lab_domain) ?>">
+            </div>
+          </div>
           <label>Subject Alternative Names (comma-separated)</label>
           <input type="text" id="wc_san" value="app.<?= htmlspecialchars($lab_domain) ?>, www.app.<?= htmlspecialchars($lab_domain) ?>">
           <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;">
@@ -2853,65 +2997,43 @@ $csrf = csrf_token();
             <div><label>State (ST)</label><input type="text" id="wc_st" value="Dhaka"></div>
             <div><label>Country (C)</label><input type="text" id="wc_c" value="BD" maxlength="2"></div>
           </div>
-          <button type="button" onclick="generateBrowserKeyAndCSR()">Generate Keypair &amp; Build CSR Locally</button>
-          <button type="button" id="wc_dl_key_btn" class="btn-green" style="display:none;" onclick="downloadBrowserPrivKey()">Download Local Private Key (.key)</button>
-          <label>Local Private Key (Browser Memory Only)</label>
-          <textarea id="wc_priv_preview" class="out" rows="4" readonly placeholder="Generated locally in browser; never sent to server..."></textarea>
-          <label>Generated CSR (Auto-filled into Step 2)</label>
-          <textarea id="wc_csr_preview" class="out" rows="4" readonly placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea>
+          <button type="button" onclick="generateBrowserKeyAndCSR()">Generate Keypair &amp; Fill CSR</button>
+          <button type="button" id="wc_dl_key_btn" class="btn-green" style="display:none;" onclick="downloadBrowserPrivKey()">Download Private Key (.key)</button>
+          <details class="compact">
+            <summary>View Generated Key &amp; CSR Preview</summary>
+            <label>Local Private Key (Browser Only)</label>
+            <textarea id="wc_priv_preview" class="out" rows="3" readonly></textarea>
+            <label>Generated CSR</label>
+            <textarea id="wc_csr_preview" class="out" rows="3" readonly></textarea>
+          </details>
         </div>
 
         <div id="pane-cli" class="tab-pane" data-tab-group="kg">
-          <p style="color:var(--muted);">Generate your private key and CSR locally in your terminal, then paste only the CSR into Step 2:</p>
+          <p style="color:var(--muted);margin-top:0;">Run in terminal, then paste only <code>site.csr</code> in Step 2:</p>
           <pre>openssl req -new -newkey rsa:2048 -nodes -keyout site.key -out site.csr \
   -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/CN=www.<?= htmlspecialchars($lab_domain) ?>" \
-  -addext "subjectAltName = DNS:<?= htmlspecialchars($lab_domain) ?>, DNS:*.<?= htmlspecialchars($lab_domain) ?>"
-openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
+  -addext "subjectAltName = DNS:<?= htmlspecialchars($lab_domain) ?>, DNS:*.<?= htmlspecialchars($lab_domain) ?>"</pre>
         </div>
 
         <div id="pane-server" class="tab-pane" data-tab-group="kg">
           <?php if (!$risk_accepted): ?>
             <div class="danger-box">
-              <h3 style="color:var(--red);margin-top:0;">Security Warning: Remote Key Generation Risk</h3>
-              <p>Generating a private key on a remote server is poor security practice. Use the <strong>Browser WebCrypto</strong> or <strong>Local OpenSSL CLI</strong> tab instead unless testing display-only generation.</p>
-              <form method="post">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-                <button type="submit" name="accept_keygen_risk" class="btn-red">I understand the risk, unlock Server Workbench</button>
-              </form>
+              <strong style="color:var(--red);">Security Warning:</strong> Generating keys on a server is discouraged. Use Browser WebCrypto unless testing display-only generation.
+              <form method="post"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>"><button type="submit" name="accept_keygen_risk" class="btn-red btn-sm">Unlock Server Workbench</button></form>
             </div>
           <?php else: ?>
-            <div class="alert warn">
-              Display-only mode — keys are not stored on disk.
-              <form method="post" style="display:inline;">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-                <button type="submit" name="reset_keygen_risk" class="btn-sm btn-ghost">Re-Lock Gate</button>
-              </form>
-            </div>
             <form method="post">
               <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-              <label>Output Mode</label>
-              <select name="out_mode">
-                <option value="key_csr">Key Pair + CSR</option>
-                <option value="key_only">Key Pair Only</option>
-                <option value="key_self">Key Pair + Self-Signed Certificate</option>
-              </select>
-              <label>Key Algorithm</label>
-              <select name="alg">
-                <option value="RSA2048">RSA (2048-bit)</option>
-                <option value="RSA4096">RSA (4096-bit)</option>
-                <option value="ECC">ECC (prime256v1 / P-256)</option>
-              </select>
-              <label>Common Name (CN)</label>
-              <input type="text" name="cn" value="*.<?= htmlspecialchars($lab_domain) ?>" required>
-              <label>Organization (O) &amp; Email</label>
-              <input type="text" name="org" value="ACME Subscriber" style="margin-bottom:6px;">
-              <input type="text" name="email" placeholder="admin@<?= htmlspecialchars($lab_domain) ?>">
-              <label>SANs &amp; Self-Signed Days</label>
-              <input type="text" name="san_gen" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
-              <input type="number" name="days" value="365" min="1" max="3650">
-              <label>AES-256 Passphrase (Recommended)</label>
-              <input type="password" name="key_pass" placeholder="Leave blank for unencrypted key">
-              <button type="submit" name="gen_workbench">Generate (Display Only)</button>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div><label>Output Mode</label><select name="out_mode"><option value="key_csr">Key + CSR</option><option value="key_only">Key Only</option><option value="key_self">Key + Self-Signed</option></select></div>
+                <div><label>Algorithm</label><select name="alg"><option value="RSA2048">RSA 2048</option><option value="RSA4096">RSA 4096</option><option value="ECC">ECC P-256</option></select></div>
+              </div>
+              <label>Common Name (CN) &amp; SANs</label>
+              <input type="text" name="cn" value="*.<?= htmlspecialchars($lab_domain) ?>" required style="margin-bottom:6px;">
+              <input type="text" name="san_gen" placeholder="SANs (optional)">
+              <input type="hidden" name="org" value="ACME Subscriber"><input type="hidden" name="days" value="365">
+              <button type="submit" name="gen_workbench" class="btn-sm">Generate (Display Only)</button>
+              <button type="submit" name="reset_keygen_risk" class="btn-sm btn-ghost">Re-Lock</button>
             </form>
           <?php endif; ?>
         </div>
@@ -2921,157 +3043,127 @@ openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <label>Operation</label>
             <select name="util_action">
-              <option value="decode_pub">Decode Base64 / PEM Public Key</option>
-              <option value="derive_pub">Derive Public Key from Private Key</option>
-              <option value="csr_from_key">Generate CSR from Private Key</option>
-              <option value="self_from_key">Generate Self-Signed Cert from Private Key</option>
+              <option value="decode_pub">Decode Public Key</option>
+              <option value="derive_pub">Derive Public from Private Key</option>
+              <option value="csr_from_key">Create CSR from Private Key</option>
+              <option value="self_from_key">Create Self-Signed Cert from Key</option>
             </select>
-            <label>Paste PEM Key or Raw Base64 Public Key</label>
-            <textarea name="util_pem" rows="4" placeholder="-----BEGIN PUBLIC KEY----- or -----BEGIN PRIVATE KEY-----"></textarea>
-            <label>Private Key Passphrase (if encrypted)</label>
-            <input type="password" name="util_pass" placeholder="Optional">
-            <label>CN / Organization / SANs / Days</label>
-            <input type="text" name="util_cn" value="app.<?= htmlspecialchars($lab_domain) ?>" style="margin-bottom:6px;">
-            <input type="text" name="util_org" value="ACME Subscriber" style="margin-bottom:6px;">
-            <input type="text" name="util_san" placeholder="Optional SANs" style="margin-bottom:6px;">
-            <input type="number" name="util_days" value="365" min="1" max="3650">
-            <button type="submit" name="run_key_util">Run Utility</button>
+            <label>Paste PEM Key</label>
+            <textarea name="util_pem" rows="3" placeholder="-----BEGIN PUBLIC KEY----- or PRIVATE KEY"></textarea>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div><label>CN</label><input type="text" name="util_cn" value="app.<?= htmlspecialchars($lab_domain) ?>"></div>
+              <div><label>Key Passphrase</label><input type="password" name="util_pass" placeholder="Optional"></div>
+            </div>
+            <input type="hidden" name="util_org" value="ACME Subscriber"><input type="hidden" name="util_days" value="365">
+            <button type="submit" name="run_key_util" class="btn-sm">Run Utility</button>
           </form>
           <?php if (!empty($util_out)): ?>
             <label><?= htmlspecialchars($util_label) ?></label>
-            <textarea class="out" rows="5" readonly><?= htmlspecialchars($util_out) ?></textarea>
+            <textarea class="out" rows="4" readonly><?= htmlspecialchars($util_out) ?></textarea>
           <?php endif; ?>
         </div>
 
-        <?php if (!empty($gen_key)): ?>
-          <label>Generated Private Key</label>
-          <textarea id="priv_key_box" class="out" rows="5" readonly><?= htmlspecialchars($gen_key) ?></textarea>
-          <button type="button" class="btn-green btn-sm" onclick="dlText('priv_key_box', '<?= htmlspecialchars($issued_cn) ?>.key')">Download Private Key (.key)</button>
-        <?php endif; ?>
-        <?php if (!empty($gen_pub)): ?>
-          <label>Derived Public Key</label>
-          <textarea class="out" rows="4" readonly><?= htmlspecialchars($gen_pub) ?></textarea>
-        <?php endif; ?>
-        <?php if (!empty($gen_csr)): ?>
-          <label>Generated CSR (auto-filled in Step 2)</label>
-          <textarea id="csr_box" class="out" rows="4" readonly><?= htmlspecialchars($gen_csr) ?></textarea>
-          <button type="button" class="btn-sm" onclick="dlText('csr_box', '<?= htmlspecialchars($issued_cn) ?>.csr')">Download CSR (.csr)</button>
-        <?php endif; ?>
-        <?php if (!empty($gen_self)): ?>
-          <label>Generated Self-Signed Certificate</label>
-          <textarea id="self_crt_box" class="out" rows="5" readonly><?= htmlspecialchars($gen_self) ?></textarea>
-          <button type="button" class="btn-green btn-sm" onclick="dlText('self_crt_box', '<?= htmlspecialchars($issued_cn) ?>-selfsigned.crt')">Download Self-Signed (.crt)</button>
+        <?php if (!empty($gen_key) || !empty($gen_pub) || !empty($gen_self)): ?>
+          <details class="compact" open>
+            <summary>Generated Server Workbench Artifacts</summary>
+            <?php if (!empty($gen_key)): ?>
+              <label>Generated Private Key</label>
+              <textarea id="priv_key_box" class="out" rows="3" readonly><?= htmlspecialchars($gen_key) ?></textarea>
+              <button type="button" class="btn-green btn-sm" onclick="dlText('priv_key_box', '<?= htmlspecialchars($issued_cn) ?>.key')">Download .key</button>
+            <?php endif; ?>
+            <?php if (!empty($gen_pub)): ?>
+              <label>Derived Public Key</label>
+              <textarea class="out" rows="3" readonly><?= htmlspecialchars($gen_pub) ?></textarea>
+            <?php endif; ?>
+            <?php if (!empty($gen_self)): ?>
+              <label>Generated Self-Signed Certificate</label>
+              <textarea id="self_crt_box" class="out" rows="3" readonly><?= htmlspecialchars($gen_self) ?></textarea>
+              <button type="button" class="btn-green btn-sm" onclick="dlText('self_crt_box', '<?= htmlspecialchars($issued_cn) ?>-selfsigned.crt')">Download Self-Signed (.crt)</button>
+            <?php endif; ?>
+          </details>
         <?php endif; ?>
       </div>
 
       <div class="card">
-        <h2>2. Submit CSR for Signing (DV / OV / EV)</h2>
+        <h2>Step 2: Sign CSR &amp; Auto-Deploy</h2>
         <form method="post">
           <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-          <label>Validation Tier (Sub-CA)</label>
-          <select name="tier">
-            <option value="DV">Domain Validated (DV Sub-CA — OCSP :8888)</option>
-            <option value="OV">Organization Validated (OV Sub-CA — OCSP :8889)</option>
-            <option value="EV">Extended Validation (EV Sub-CA — OCSP :8890)</option>
-          </select>
-          <label>Certificate Type / EKU Profile (R4 Strict Separation)</label>
-          <select name="cert_type">
-            <option value="server_cert">Server TLS Certificate (serverAuth only)</option>
-            <option value="client_cert">Branch Client mTLS Certificate (clientAuth only)</option>
-            <option value="doc_sign_cert">Pathologist Document Signing (codeSigning, emailProtection)</option>
-          </select>
-          <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <div>
-              <label>Validity Days (Max: 365)</label>
-              <input type="number" name="days_req" value="365" min="1" max="3650">
+              <label>Sub-CA Tier</label>
+              <select name="tier">
+                <option value="DV">DV Sub-CA (:8888)</option>
+                <option value="OV">OV Sub-CA (:8889)</option>
+                <option value="EV">EV Sub-CA (:8890)</option>
+              </select>
             </div>
             <div>
-              <label>Subject Alternative Names (serverAuth)</label>
-              <input type="text" id="submit_csr_san" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>">
+              <label>EKU Profile (R4)</label>
+              <select name="cert_type">
+                <option value="server_cert">Server TLS (serverAuth)</option>
+                <option value="client_cert">Branch mTLS (clientAuth)</option>
+                <option value="doc_sign_cert">Pathologist (codeSigning)</option>
+              </select>
             </div>
           </div>
-          <label style="font-weight:normal;margin-top:8px;">
-            <input type="checkbox" name="must_staple" value="1"> Include <strong>OCSP Must-Staple</strong> (<code>tlsfeature = status_request</code>)
-          </label>
-          <div class="alert warn" style="margin-top:10px;">
-            <strong>AI-Impersonation / Social-Engineering Guard (R13):</strong> Urgent/emergency or &gt;365-day requests require 2nd IT Officer Dual-Approval PIN (<code>2026</code>).
-            <label style="font-weight:normal;margin-top:4px;"><input type="checkbox" name="urgent_override" value="1"> Urgent / Emergency Request Override</label>
-            <input type="password" name="dual_pin" placeholder="2nd Officer Dual-Approval PIN (if urgent or &gt;365d)">
+          <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;">
+            <div><label>Days (&le;365)</label><input type="number" name="days_req" value="365" min="1" max="3650"></div>
+            <div><label>SANs</label><input type="text" id="submit_csr_san" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>"></div>
           </div>
+          <label style="font-weight:normal;margin-top:8px;"><input type="checkbox" name="must_staple" value="1"> Include OCSP Must-Staple (<code>tlsfeature=status_request</code>)</label>
           <label>PEM Certificate Signing Request (CSR)</label>
-          <textarea id="submit_csr_pem" name="csr_pem" rows="6" placeholder="Paste PEM CSR or click 'Generate Keypair & Build CSR Locally' on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
-          <?php if ($urole === 'admin'): ?>
-            <label>Optional: Matching Unencrypted PEM Private Key (Auto-Deploy Site + BIND9)</label>
-            <textarea name="deploy_key" rows="4" placeholder="-----BEGIN PRIVATE KEY----- (leave empty unless auto-hosting this domain on Apache2)"></textarea>
-          <?php endif; ?>
-          <button type="submit" name="submit_csr" class="btn-green">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Site (if key provided)' : '' ?></button>
+          <textarea id="submit_csr_pem" name="csr_pem" rows="4" placeholder="Paste CSR or click 'Generate Keypair & Fill CSR'..."><?= htmlspecialchars($gen_csr) ?></textarea>
+          <details class="compact">
+            <summary>Dual-Approval Guard (R13) &amp; Optional Site Auto-Deploy</summary>
+            <label style="font-weight:normal;"><input type="checkbox" name="urgent_override" value="1"> Urgent Override (requires PIN <code>2026</code> for urgent or &gt;365d)</label>
+            <input type="password" name="dual_pin" placeholder="2nd IT Officer Dual-Approval PIN">
+            <?php if ($urole === 'admin'): ?>
+              <label>Optional Unencrypted Private Key (Auto-Configures BIND9 + Apache HTTPS)</label>
+              <textarea name="deploy_key" rows="3" placeholder="-----BEGIN PRIVATE KEY----- (optional)"></textarea>
+            <?php endif; ?>
+          </details>
+          <button type="submit" name="submit_csr" class="btn-green">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy' : '' ?></button>
         </form>
-
-        <?php if (!empty($chain_out)): ?>
-          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
-          <label>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA)</label>
-          <textarea id="chain_box" class="out" rows="6" readonly><?= htmlspecialchars($chain_out) ?></textarea>
-          <textarea id="leaf_box" style="display:none;" readonly><?= htmlspecialchars($leaf_out) ?></textarea>
-          <textarea id="subca_box" style="display:none;" readonly><?= htmlspecialchars($subca_out) ?></textarea>
-          <textarea id="root_box" style="display:none;" readonly><?= htmlspecialchars($rootca_crt) ?></textarea>
-          <button type="button" class="btn-green btn-sm" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Full Chain (.pem)</button>
-          <button type="button" class="btn-sm" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
-          <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
-          <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
-        <?php endif; ?>
       </div>
     </div>
+    </section>
 
-    <?php if (!empty($chain_out)): ?>
-      <div class="card">
-        <h2>Post-Issuance Installation &amp; Verification</h2>
-        <?php if (!empty($deployed_domain)): ?>
-          <div class="alert ok">
-            Website automatically deployed with BIND9 DNS &amp; Apache HTTPS:
-            <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><strong>https://<?= htmlspecialchars($deployed_domain) ?>/index.php</strong></a>
-          </div>
-        <?php else: ?>
-          <div class="flow-strip">
-            <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
-            <span class="flow-step">2. Copy to /etc/ssl/</span> &rarr;
-            <span class="flow-step">3. chmod 600 &amp; 644</span> &rarr;
-            <span class="flow-step">4. Configure Apache TLS 1.2/1.3</span> &rarr;
-            <span class="flow-step">5. Verify CLI &amp; Wireshark</span>
-          </div>
-          <pre>sudo cp <?= htmlspecialchars($issued_cn) ?>-chain.pem /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem && sudo chmod 644 /etc/ssl/certs/<?= htmlspecialchars($issued_cn) ?>-chain.pem
-sudo cp <?= htmlspecialchars($issued_cn) ?>.key /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key && sudo chmod 600 /etc/ssl/private/<?= htmlspecialchars($issued_cn) ?>.key
-openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_3 -status &lt; /dev/null</pre>
-        <?php endif; ?>
-      </div>
-    <?php endif; ?>
-
-    <?php if (!empty($decoded_info)): ?>
-      <div class="card">
-        <h2>OpenSSL Decoded Inspection Output</h2>
-        <pre><?= htmlspecialchars($decoded_info) ?></pre>
-      </div>
-    <?php endif; ?>
-
+    <!-- TAB 3: CERTIFICATES & REVOCATION -->
+    <section id="ws-certs" class="ws-pane <?= $active_tab === 'certs' ? 'active' : '' ?>">
     <div class="card">
-      <h2>3. <?= $urole === 'admin' ? 'All Issued Certificates (Admin Registry)' : 'My Issued Certificates (' . htmlspecialchars($uname) . ')' ?></h2>
+      <h2><?= $urole === 'admin' ? 'Issued Certificate Registry (All Sub-CAs)' : 'My Issued Certificates (' . htmlspecialchars($uname) . ')' ?></h2>
+      <div class="filter-bar">
+        <input type="text" id="cert-q" placeholder="Filter by CN, serial, owner, or domain..." oninput="filterCertTable()">
+        <select id="cert-st" onchange="filterCertTable()">
+          <option value="ALL">All Status</option>
+          <option value="V">Valid Only</option>
+          <option value="R">Revoked Only</option>
+        </select>
+        <select id="cert-tr" onchange="filterCertTable()">
+          <option value="ALL">All Tiers</option>
+          <option value="DV">DV</option>
+          <option value="OV">OV</option>
+          <option value="EV">EV</option>
+        </select>
+      </div>
       <div style="overflow-x:auto;">
         <table>
           <thead>
-            <tr><th>Status</th><th>Serial</th><th>Owner</th><th>Tier</th><th>Expiry (UTC)</th><th>Subject DN</th><th>Website</th><th>Actions</th></tr>
+            <tr><th>Status</th><th>Serial</th><th>Tier</th><th>Owner</th><th>Expiry (UTC)</th><th>Subject DN</th><th>Site</th><th>Actions</th></tr>
           </thead>
-          <tbody>
+          <tbody id="cert-tbody">
             <?php if (empty($records)): ?>
               <tr><td colspan="8" style="color:var(--muted);">No certificates issued under your account yet.</td></tr>
             <?php else: ?>
               <?php foreach (array_reverse($records) as $r): ?>
-                <tr>
+                <tr data-status="<?= htmlspecialchars($r['status']) ?>" data-tier="<?= htmlspecialchars($r['tier']) ?>">
                   <td><?= $r['status'] === 'V' ? '<span class="badge badge-v">Valid</span>' : '<span class="badge badge-r">Revoked</span>' ?></td>
                   <td><code><?= htmlspecialchars($r['serial']) ?></code></td>
-                  <td><?= htmlspecialchars($r['owner']) ?></td>
                   <td><?= htmlspecialchars($r['tier']) ?></td>
+                  <td><?= htmlspecialchars($r['owner']) ?></td>
                   <td><?= htmlspecialchars($r['expiry']) ?></td>
                   <td style="font-size:12px;"><code><?= htmlspecialchars($r['subject']) ?></code></td>
-                  <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled (revoked)</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
+                  <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
                   <td style="white-space:nowrap;">
                     <?php if ($r['can_dl']): ?>
                       <a class="btn btn-sm btn-ghost" href="?dl_cert=<?= urlencode($r['serial']) ?>&tier=<?= urlencode($r['tier']) ?>&part=leaf">Leaf</a>
@@ -3101,60 +3193,54 @@ openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_3 -
         </table>
       </div>
     </div>
+    </section>
 
-    <div class="card">
-      <h2>4. PGP Web-of-Trust Mutual Certification</h2>
-      <div class="grid-2">
-        <div>
-          <label>Server PGP Public Key (<?= htmlspecialchars($pgp_email) ?>)</label>
-          <textarea id="server_pgp_box" class="out" rows="7" readonly><?= htmlspecialchars($server_pgp_pub) ?></textarea>
-          <button type="button" class="btn-sm" onclick="dlText('server_pgp_box', 'server-pgp.asc')">Download Server PGP Key (.asc)</button>
-        </div>
-        <div>
-          <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
-            <label>Paste Client PGP Public Key (.asc) to Mutually Sign</label>
-            <textarea name="client_pgp_asc" rows="6" placeholder="Paste -----BEGIN PGP PUBLIC KEY BLOCK----- from Client VM..."></textarea>
-            <label>Server PGP Passphrase (blank if passwordless demo key)</label>
-            <input type="password" name="pgp_pass_in" placeholder="Optional passphrase">
-            <button type="submit" name="sign_client_pgp">Import &amp; Sign Client PGP Key</button>
-          </form>
-        </div>
+    <!-- TAB 4: PGP & SECURITY LOGS -->
+    <section id="ws-logs" class="ws-pane <?= $active_tab === 'logs' ? 'active' : '' ?>">
+    <div class="grid-2">
+      <div class="card">
+        <h2>PGP Web-of-Trust Mutual Certification</h2>
+        <label>Server PGP Public Key (<?= htmlspecialchars($pgp_email) ?>)</label>
+        <textarea id="server_pgp_box" class="out" rows="4" readonly><?= htmlspecialchars($server_pgp_pub) ?></textarea>
+        <button type="button" class="btn-sm" onclick="dlText('server_pgp_box', 'server-pgp.asc')">Download Server PGP (.asc)</button>
+        <form method="post" style="margin-top:10px;">
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+          <label>Paste Client PGP Public Key (.asc) to Mutually Sign</label>
+          <textarea name="client_pgp_asc" rows="4" placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"></textarea>
+          <label>Server PGP Passphrase (optional)</label>
+          <input type="password" name="pgp_pass_in" placeholder="Blank if passwordless demo key">
+          <button type="submit" name="sign_client_pgp">Import &amp; Sign Client PGP Key</button>
+        </form>
+        <?php if (!empty($pgp_out)): ?>
+          <label>Server-Signed Client PGP Key</label>
+          <textarea id="signed_pgp_box" class="out" rows="4" readonly><?= htmlspecialchars($pgp_out) ?></textarea>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('signed_pgp_box', 'client-pgp-signed.asc')">Download Signed (.asc)</button>
+          <pre><?= htmlspecialchars($pgp_sigs) ?></pre>
+        <?php endif; ?>
       </div>
-      <?php if (!empty($pgp_out)): ?>
-        <label>Server-Signed Client PGP Public Key</label>
-        <textarea id="signed_pgp_box" class="out" rows="6" readonly><?= htmlspecialchars($pgp_out) ?></textarea>
-        <button type="button" class="btn-green btn-sm" onclick="dlText('signed_pgp_box', 'client-pgp-signed.asc')">Download Signed PGP Key (.asc)</button>
-        <pre><?= htmlspecialchars($pgp_sigs) ?></pre>
-      <?php endif; ?>
-    </div>
 
-    <div class="card">
-      <h2>5. Security Telemetry: Expiry Warnings, Policy Alerts &amp; Audit Logs</h2>
-      <div class="grid-2">
-        <div>
-          <label>Certificate Expiry Warnings (&le; 14 Days Remaining)</label>
-          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/expiry_warnings.log') ?: 'No certificates expiring within 14 days.') ?></pre>
-          <label>Out-of-Policy &amp; AI-Impersonation Alerts</label>
-          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/alerts.log') ?: 'No policy alerts recorded yet.') ?></pre>
-        </div>
-        <div>
-          <label>Append-Only SHA-256 Chained Issuance Audit Log (<code>chattr +a</code>)</label>
-          <pre><?= htmlspecialchars(@file_get_contents('/var/log/pki-audit/issuance.log') ?: 'Audit log initialized.') ?></pre>
-          <?php if (!empty($audit_rows)): ?>
-            <label>Recent Portal Audit Trail (SQLite)</label>
-            <table>
-              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
-              <tbody>
-                <?php foreach ($audit_rows as $ar): ?>
-                  <tr><td><?= htmlspecialchars($ar['created_at']) ?></td><td><?= htmlspecialchars($ar['actor']) ?></td><td><code><?= htmlspecialchars($ar['action']) ?></code></td><td><code><?= htmlspecialchars($ar['target_serial']) ?></code></td></tr>
-                <?php endforeach; ?>
-              </tbody>
-            </table>
-          <?php endif; ?>
-        </div>
+      <div class="card">
+        <h2>Security Telemetry &amp; Append-Only Audit Trail</h2>
+        <label>Expiry Warnings (&le; 14 Days Remaining)</label>
+        <pre><?= htmlspecialchars($exp_raw ?: 'No certificates expiring within 14 days.') ?></pre>
+        <label>Out-of-Policy &amp; AI-Impersonation Alerts</label>
+        <pre><?= htmlspecialchars(pki_tail_lines('/var/log/pki-audit/alerts.log', 20) ?: 'No policy alerts recorded yet.') ?></pre>
+        <label>Latest Append-Only Issuance Audit Log (Last 20 Lines, <code>chattr +a</code>)</label>
+        <pre><?= htmlspecialchars(pki_tail_lines('/var/log/pki-audit/issuance.log', 20) ?: 'Audit log initialized.') ?></pre>
+        <?php if (!empty($audit_rows)): ?>
+          <label>Recent Portal Audit Trail (SQLite)</label>
+          <table>
+            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+            <tbody>
+              <?php foreach ($audit_rows as $ar): ?>
+                <tr><td><?= htmlspecialchars($ar['created_at']) ?></td><td><?= htmlspecialchars($ar['actor']) ?></td><td><code><?= htmlspecialchars($ar['action']) ?></code></td><td><code><?= htmlspecialchars($ar['target_serial']) ?></code></td></tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
       </div>
     </div>
+    </section>
   <?php endif; ?>
 </main>
 </body>
