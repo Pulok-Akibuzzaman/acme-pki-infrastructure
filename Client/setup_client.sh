@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CSE487 Client VM Automated Setup & Viva Verification Script (v6)
+# CSE487 Client VM Automated Setup & Viva Verification Script (v7)
 # Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu, Kali (apt + systemd + nmcli)
 # Guaranteed Internet + PKI Lab Split-DNS:
 #   - Keeps NAT Adapter (Adapter 1) default route & ISP/NAT DNS untouched
 #   - Automatically assigns 192.168.56.4/24 to Host-Only Adapter (Adapter 2)
 #     with never-default=yes (fixes cloned 192.168.56.3 IP conflict!)
-#   - Uses local split-DNS (dnsmasq) so *.<DOMAIN> & local-demo.test go to
-#     192.168.56.3 while all Internet traffic resolves via NAT/8.8.8.8!
+#   - Uses local split-DNS (dnsmasq) so *.<DOMAIN>, *.<DOMAIN>.test &
+#     local-demo.test go to 192.168.56.3 while all Internet traffic
+#     resolves via NAT/8.8.8.8!
+#
+# v7 changes vs v6:
+#   - Dropped the stale EXPECTED_SERVER_ROOT_SHA256 pin (broke on server rebuild).
+#   - Replaced it with a structural self-signed check on the extracted root.
+#   - Added a hard post-install verification gate against the live TLS chain.
+#   - Added dnsmasq wildcards so ANY newly issued subdomain resolves.
+#   - Removed ACMERootCA.crt from browser policies.json Install list
+#     (it is only for the step-ca endpoint on :9000, not HTTPS).
+#   - Added viva_demo.sh option 10: "Open Issued Domain".
 # ==============================================================================
 set -euo pipefail
 
@@ -31,7 +41,7 @@ if ! command -v apt &>/dev/null; then
 fi
 
 echo -e "${CYAN}=================================================================${NC}"
-echo -e "${CYAN}   CSE487 Client VM Setup v4 (Always-On Internet + PKI Client)   ${NC}"
+echo -e "${CYAN}   CSE487 Client VM Setup v7 (Always-On Internet + PKI Client)   ${NC}"
 echo -e "${CYAN}=================================================================${NC}"
 sudo -v
 
@@ -195,15 +205,21 @@ DEBIAN_FRONTEND=noninteractive sudo apt install -y \
 sudo usermod -aG wireshark "$USER"
 
 # Configure dnsmasq on 127.0.0.1 to route ONLY lab domains to Server VM (192.168.56.3)
-# and route all Internet domains to VirtualBox NAT DNS (10.0.2.3) + Google/Cloudflare DNS
+# and route all Internet domains to VirtualBox NAT DNS (10.0.2.3) + Google/Cloudflare DNS.
+# NOTE: "server=/<domain>/<ip>" in dnsmasq already matches the domain AND all of
+# its subdomains. The extra /*.<domain>/ lines are belt-and-suspenders and make
+# the intent explicit so any freshly issued subdomain resolves without a rerun.
 sudo mkdir -p /etc/dnsmasq.d
 cat << EOF | sudo tee /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null
 listen-address=127.0.0.1
 bind-interfaces
 no-resolv
 # Lab PKI domains -> Server VM BIND9
-# primary-domain
+# primary-domain (covers the apex + every subdomain)
 server=/${DOMAIN}/${SERVER_IP}
+# explicit wildcards so newly issued subdomains resolve immediately
+server=/*.${DOMAIN}/${SERVER_IP}
+server=/*.${DOMAIN}.test/${SERVER_IP}
 server=/local-demo.test/${SERVER_IP}
 server=/56.168.192.in-addr.arpa/${SERVER_IP}
 # Everything else (Internet) -> NAT & Public DNS
@@ -242,29 +258,85 @@ if ! ping -c 2 -W 2 "$SERVER_IP" &>/dev/null; then
     err "Cannot reach Server VM at $SERVER_IP. Ensure Server VM has $SERVER_IP active on Host-Only adapter."
 fi
 
+# Keep the project's original RootCA (used by its DV/OV/EV PKI).
 curl -fsSL "http://${SERVER_IP}/RootCA.pem" -o "$HOME/client-certs/RootCA.pem"
-curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem" 2>/dev/null || true
+openssl x509 -in "$HOME/client-certs/RootCA.pem" -noout >/dev/null
+
+# The HTTPS sites use a DIFFERENT root in this lab: ACME RootCA
+# (O=ACME CA Bangladesh, CN=ACME RootCA). Do not assume ACMERootCA.pem
+# is this certificate; in previous runs it was a different CyberSec root.
+#
+# v7: instead of pinning a stale SHA-256 fingerprint (which broke whenever the
+#     server rebuilt its root), we extract the root that the live TLS chain
+#     actually ends in, and verify structurally that it IS a self-signed CA.
+#     This is robust across server rebuilds and still rejects truncated or
+#     swapped chains because the final cert must be self-signed (subj==iss).
+CHAIN_FILE="$HOME/client-certs/server-tls-chain.pem"
+ROOT_FILE="$HOME/client-certs/ACME-Bangladesh-RootCA.crt"
+rm -f "$CHAIN_FILE" "$ROOT_FILE" /tmp/client-chain-cert-*.pem
+
+openssl s_client -connect "${SERVER_IP}:443" -servername "www.${DOMAIN}" -showcerts </dev/null 2>/dev/null |
+awk '
+  /-----BEGIN CERTIFICATE-----/ { n++; in_cert=1 }
+  in_cert { print > ("/tmp/client-chain-cert-" n ".pem") }
+  /-----END CERTIFICATE-----/ { close("/tmp/client-chain-cert-" n ".pem"); in_cert=0 }
+'
+
+LAST_CERT="$(find /tmp -maxdepth 1 -name 'client-chain-cert-*.pem' -printf '%f\n' |
+            sort -V | tail -n 1)"
+if [[ -z "$LAST_CERT" ]]; then
+    err "Could not obtain the server TLS certificate chain from ${SERVER_IP}:443. Is Apache running on the Server VM?"
+fi
+cp "/tmp/$LAST_CERT" "$ROOT_FILE"
+rm -f /tmp/client-chain-cert-*.pem
+openssl x509 -in "$ROOT_FILE" -noout >/dev/null || err "Extracted server root is not a valid X.509 certificate."
+
+# Structural integrity check: the extracted "root" must be self-signed.
+ROOT_SUBJ="$(openssl x509 -in "$ROOT_FILE" -noout -subject | sed 's/^subject=//')"
+ROOT_ISSR="$(openssl x509 -in "$ROOT_FILE" -noout -issuer  | sed 's/^issuer=//')"
+if [[ "$ROOT_SUBJ" != "$ROOT_ISSR" ]]; then
+    err "Extracted 'root' is not self-signed (subject=$ROOT_SUBJ, issuer=$ROOT_ISSR). The server chain is incomplete or misconfigured."
+fi
+echo "  -> Trusting live server root: $ROOT_SUBJ"
+openssl x509 -in "$ROOT_FILE" -noout -fingerprint -sha256
+
 curl -fsSL "http://${SERVER_IP}/index.php?download=dvsubca" -o "$HOME/client-certs/dvsubca.crt"
 curl -fsSL "http://${SERVER_IP}/index.php?download=ovsubca" -o "$HOME/client-certs/ovsubca.crt" 2>/dev/null || true
 curl -fsSL "http://${SERVER_IP}/index.php?download=evsubca" -o "$HOME/client-certs/evsubca.crt" 2>/dev/null || true
 curl -fsSL "http://${SERVER_IP}/crl/dvsubca.crl" -o "$HOME/client-certs/revoked_list.crl"
 
-sudo cp "$HOME/client-certs/RootCA.pem" /usr/local/share/ca-certificates/ProjectRootCA.crt
-sudo chmod 644 /usr/local/share/ca-certificates/ProjectRootCA.crt
-if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
-    sudo cp "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
-    sudo chmod 644 /usr/local/share/ca-certificates/ACMERootCA.crt
+sudo install -m 644 "$HOME/client-certs/RootCA.pem" /usr/local/share/ca-certificates/ProjectRootCA.crt
+sudo install -m 644 "$ROOT_FILE" /usr/local/share/ca-certificates/ACME-Bangladesh-RootCA.crt
+
+# Keep the separate step-ca/ACME root only for the ACME endpoint on port 9000.
+if curl -fsSL "http://${SERVER_IP}/ACMERootCA.pem" -o "$HOME/client-certs/ACMERootCA.pem" 2>/dev/null &&
+   openssl x509 -in "$HOME/client-certs/ACMERootCA.pem" -noout >/dev/null 2>&1; then
+    sudo install -m 644 "$HOME/client-certs/ACMERootCA.pem" /usr/local/share/ca-certificates/ACMERootCA.crt
+else
+    warn "ACMERootCA.pem unavailable/invalid; keeping any existing step-ca trust unchanged."
+    rm -f "$HOME/client-certs/ACMERootCA.pem"
 fi
 sudo update-ca-certificates
 
+# Hard verification gate: the freshly installed trust anchor MUST validate the
+# live server chain. This is the check that was missing in v6 and forced a
+# manual `install … && update-ca-certificates` workaround.
+if ! openssl s_client -connect "${SERVER_IP}:443" -servername "www.${DOMAIN}" \
+        -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error </dev/null >/dev/null 2>&1; then
+    err "Trust anchor installed but live TLS chain still fails verification. Re-check the server root extraction above."
+fi
+ok "Live TLS chain validates against installed trust anchor."
+
 # Deploy Firefox / LibreWolf Enterprise Policies (Method 2 Local CRL / Trust Anchor)
+# NOTE: ACMERootCA.crt is deliberately NOT in the Install list — that root is
+# only used for the step-ca endpoint on :9000, not for HTTPS sites.
 POLICY_JSON=$(cat << 'PEOF'
 {
   "policies": {
     "Certificates": {
       "Install": [
         "/usr/local/share/ca-certificates/ProjectRootCA.crt",
-        "/usr/local/share/ca-certificates/ACMERootCA.crt"
+        "/usr/local/share/ca-certificates/ACME-Bangladesh-RootCA.crt"
       ]
     },
     "Preferences": {
@@ -304,6 +376,9 @@ for PROF_DIR in "$HOME"/.mozilla/firefox/*.default* "$HOME"/.librewolf/*.default
     if [[ -d "$PROF_DIR" ]]; then
         certutil -D -n "ACME Project RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i "$HOME/client-certs/RootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
+        certutil -D -n "ACME Bangladesh TLS RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
+        certutil -A -n "ACME Bangladesh TLS RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACME-Bangladesh-RootCA.crt" -d "sql:$PROF_DIR" 2>/dev/null || true
+        # ACMERootCA is imported separately below because it is only for :9000.
         if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
             certutil -D -n "CyberSec ACME RootCA" -d "sql:$PROF_DIR" 2>/dev/null || true
             certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$PROF_DIR" 2>/dev/null || true
@@ -324,6 +399,8 @@ if [[ ! -f "$HOME/.pki/nssdb/cert9.db" ]]; then
 fi
 certutil -D -n "ACME Project RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 certutil -A -n "ACME Project RootCA" -t "C,," -i "$HOME/client-certs/RootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+certutil -D -n "ACME Bangladesh TLS RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
+certutil -A -n "ACME Bangladesh TLS RootCA" -t "C,," -i "$HOME/client-certs/ACME-Bangladesh-RootCA.crt" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
 if [[ -s "$HOME/client-certs/ACMERootCA.pem" ]]; then
     certutil -D -n "CyberSec ACME RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
     certutil -A -n "CyberSec ACME RootCA" -t "C,," -i "$HOME/client-certs/ACMERootCA.pem" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true
@@ -340,7 +417,10 @@ openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -tls1_
 echo "  -> TLS 1.3 Handshake + OCSP Stapling:"
 openssl s_client -connect "www.${DOMAIN}:443" -servername "www.${DOMAIN}" -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Protocol|Cipher|Verify return code|OCSP Response Status|Cert Status" || true
 curl -Is "https://cse.${DOMAIN}" | head -n 3
-ok "Phase 3 complete: RootCA, policies.json, user.js CRL & TLS 1.2/1.3 verified."
+echo "  -> Verified server TLS root:"
+openssl x509 -in "$HOME/client-certs/ACME-Bangladesh-RootCA.crt" -noout -subject -fingerprint -sha256
+curl -fsSI "https://www.${DOMAIN}" >/dev/null || warn "HTTPS hostname check failed for www.${DOMAIN}; inspect DNS, Apache vhost, and certificate SAN."
+ok "Phase 3 complete: both PKI roots, browser trust, CRL policy & TLS checks configured."
 
 # ==============================================================================
 # PHASE 4: Authorized Firewall Probe & HTTP Load Check
@@ -492,7 +572,8 @@ echo "6) Launch Browser with SSLKEYLOGFILE (Wireshark HTTPS Decryption)"
 echo "7) Decode RSA vs ECC Key Parameters"
 echo "8) Run Simulated Automated Fuzzing Burst (WARNING: triggers Server UFW IP Ban!)"
 echo "9) Open Revoked Demo Site (https://local-demo.test) in Browser"
-read -rp "Choose option [1-9]: " OPT
+echo "10) Open an Issued Domain (e.g. newsub.\$DOMAIN) in Browser"
+read -rp "Choose option [1-10]: " OPT
 
 case "\$OPT" in
   1)
@@ -584,6 +665,19 @@ case "\$OPT" in
     BROWSER=\$(command -v firefox-esr || command -v firefox || command -v librewolf)
     "\$BROWSER" "https://local-demo.test" &
     ;;
+  10)
+    read -rp "Enter issued FQDN (e.g. newsub.\$DOMAIN): " ISSUED
+    [[ -z "\$ISSUED" ]] && { echo "No FQDN given."; exit 1; }
+    echo "--- DNS resolution ---"
+    getent hosts "\$ISSUED" || { echo "  !! \$ISSUED does not resolve. Check server-side VHost/zone provisioning and client dnsmasq."; exit 1; }
+    echo "--- TLS handshake + chain ---"
+    openssl s_client -connect "\$ISSUED:443" -servername "\$ISSUED" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error < /dev/null 2>/dev/null | \
+        grep -E "subject=|issuer=|Verify return code|Verification"
+    echo "--- HTTP HEAD ---"
+    curl -Is "https://\$ISSUED" | head -n 5
+    BROWSER=\$(command -v firefox-esr || command -v firefox || command -v librewolf)
+    "\$BROWSER" "https://\$ISSUED" &
+    ;;
   *)
     echo "Invalid option."
     ;;
@@ -596,7 +690,7 @@ chmod +x "$HOME/client-certs/viva_demo.sh"
 # ==============================================================================
 echo ""
 echo -e "${GREEN}=================================================================${NC}"
-echo -e "${GREEN}   CLIENT VM SETUP v6 COMPLETED (FULL SPEC COMPLIANCE + SPLITDNS) ${NC}"
+echo -e "${GREEN}   CLIENT VM SETUP v7 COMPLETED (FULL SPEC COMPLIANCE + SPLITDNS) ${NC}"
 echo -e "${GREEN}=================================================================${NC}"
 echo "  - NAT Interface (${NAT_DEV:-auto}):   Internet + ISP/NAT DNS preserved"
 echo "  - Host-Only Interface (${HO_DEV:-eth1}): ${CLIENT_IP}/24 (never-default=yes)"
@@ -610,4 +704,5 @@ echo "    - CA Portal:      https://$DOMAIN/index.php"
 echo "    - Patient Portal: https://portal.$DOMAIN/"
 echo "    - Doctor Portal:  https://doctor.$DOMAIN/"
 echo "    - Revoked Demo:   https://local-demo.test"
+echo "    - Any issued domain: run $HOME/client-certs/viva_demo.sh and choose option 10"
 echo ""

@@ -1,9 +1,40 @@
 #!/usr/bin/env bash
+# Unified PKI installer and upgrader.
+# This is one self-contained shell script; it embeds both complete scripts below.
+set -euo pipefail
+
+if [[ "${EUID}" -eq 0 ]]; then
+  echo "Run this script as your normal sudo user, not directly as root." >&2
+  exit 1
+fi
+
+if [[ -f /var/www/html/index.php && -d "$HOME/pki" ]]; then
+  echo "Existing PKI installation detected."
+  echo "1) Upgrade existing server (preserves existing CA keys and database)"
+  echo "2) Fresh installation (may replace system configuration)"
+  read -rp "Choose [1/2] (default 1): " CHOICE
+  CHOICE="${CHOICE:-1}"
+  case "$CHOICE" in
+    1) MODE=upgrade ;;
+    2) MODE=fresh ;;
+    *) echo "Invalid choice." >&2; exit 2 ;;
+  esac
+else
+  echo "No complete existing PKI installation detected; starting fresh installation."
+  MODE=fresh
+fi
+
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+cat > "$TMP_DIR/fresh.sh" <<'__FRESH_SCRIPT__'
+#!/usr/bin/env bash
 # ==============================================================================
 # CSE487 Server VM Automated Setup & Persistent Deployment Script (v8)
 # Target OS: Peppermint OS, Debian 12/13, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd), Ubuntu 22.04/24.04, Kali (apt + systemd + nmcli)
 # Aligned with CSE487 Fall 2026 Track 2 (Dhrubotara Diagnostics) + 1 Server / 1 Client:
 #  - Two-Tier OpenSSL PKI: Offline Root CA + Online DV/OV/EV Issuing Sub-CAs
+#  - Admin website deployment: issue server certificate + matching key -> lab DNS zone + HTTPS index.php site
 #  - Strict EKU separation (serverAuth vs clientAuth vs doc_sign)
 #  - Strict TLS 1.2/1.3 + strong ciphers + HSTS + HTTP->HTTPS redirect
 #  - Dummy Portals for the chosen domain:
@@ -1045,8 +1076,120 @@ done
 EOF
 sudo chmod 755 /usr/local/bin/check_cert_expiry.sh
 
+sudo tee /usr/local/sbin/pki_deploy_site.sh > /dev/null << EOF
+#!/usr/bin/env bash
+# Root-only deployment helper called by the CA portal after admin approval.
+set -euo pipefail
+DOMAIN="\${1:?domain required}"
+TIER="\${2:?tier required}"
+SERIAL="\${3:?serial required}"
+KEY_TMP="\${4:?temporary private-key file required}"
+PKI_HOME="$HOME/pki"
+SERVER_IP="$SERVER_IP"
+
+# Accept ordinary DNS names only (no wildcard, URL, path, or IP address).
+[[ "\$DOMAIN" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$ ]] || { echo "Invalid DNS domain: \$DOMAIN" >&2; exit 2; }
+[[ "\$TIER" =~ ^(DV|OV|EV)$ ]] || { echo "Invalid certificate tier." >&2; exit 2; }
+[[ "\$SERIAL" =~ ^[0-9A-Fa-f]+$ ]] || { echo "Invalid certificate serial." >&2; exit 2; }
+[[ -s "\$KEY_TMP" ]] || { echo "Private key upload is empty." >&2; exit 2; }
+[[ "\$KEY_TMP" == /tmp/pki-deploy-key-* && -f "\$KEY_TMP" && ! -L "\$KEY_TMP" ]] || { echo "Invalid temporary key-file path." >&2; exit 2; }
+[[ "\$(stat -c %U "\$KEY_TMP")" == www-data ]] || { echo "Temporary key file must be owned by www-data." >&2; exit 2; }
+
+TIER_L=\$(echo "\$TIER" | tr '[:upper:]' '[:lower:]')
+CERT="\$PKI_HOME/\${TIER_L}subca/newcerts/\${SERIAL}.pem"
+SUBCA="\$PKI_HOME/\${TIER_L}subca/certs/\${TIER_L}subca.crt"
+ROOT="\$PKI_HOME/rootca/certs/rootca.crt"
+[[ -s "\$CERT" && -s "\$SUBCA" && -s "\$ROOT" ]] || { echo "Issued certificate chain files not found." >&2; exit 3; }
+
+# Confirm the issued certificate is valid for this hostname and matches the supplied key.
+openssl x509 -in "\$CERT" -checkhost "\$DOMAIN" -noout >/dev/null 2>&1 || { echo "Certificate SAN/CN does not cover \$DOMAIN." >&2; exit 4; }
+CERT_PUB=\$(openssl x509 -in "\$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
+KEY_PUB=\$(openssl pkey -in "\$KEY_TMP" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
+[[ -n "\$CERT_PUB" && "\$CERT_PUB" == "\$KEY_PUB" ]] || { echo "The uploaded private key does not match the issued certificate (or is encrypted/invalid)." >&2; exit 5; }
+
+SITE_ROOT="/var/www/issued-sites/\$DOMAIN"
+KEY_DEST="/etc/ssl/private/issued-\$DOMAIN.key"
+CHAIN_DEST="/etc/ssl/certs/issued-\$DOMAIN-chain.pem"
+VHOST="/etc/apache2/sites-available/000-issued-\$DOMAIN-ssl.conf"
+ZONE_FILE="/etc/bind/db.issued-\$DOMAIN"
+
+install -d -o root -g root -m 755 "\$SITE_ROOT"
+cat "\$CERT" "\$SUBCA" "\$ROOT" > "\$CHAIN_DEST"
+chmod 644 "\$CHAIN_DEST"
+install -o root -g root -m 600 "\$KEY_TMP" "\$KEY_DEST"
+
+cat > "\$SITE_ROOT/index.php" << PHP
+<?php
+\$host = htmlspecialchars(\$_SERVER['HTTP_HOST'] ?? '$DOMAIN', ENT_QUOTES, 'UTF-8');
+?>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><?php echo \$host; ?></title>
+<style>body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;padding:48px;color:#1f2937}.card{max-width:760px;margin:auto;background:white;padding:32px;border-radius:12px;box-shadow:0 8px 30px #0001}h1{color:#1d4ed8}code{background:#eef2ff;padding:3px 7px;border-radius:5px}</style></head>
+<body><main class="card"><h1>Welcome to <?php echo \$host; ?></h1>
+<p>This website was automatically deployed by the ACME CA Admin Portal.</p>
+<p>Domain: <code><?php echo \$host; ?></code></p>
+<p>HTTPS certificate: issued and installed successfully.</p></main></body></html>
+PHP
+chown -R root:www-data "\$SITE_ROOT"
+chmod 755 "\$SITE_ROOT"
+chmod 644 "\$SITE_ROOT/index.php"
+
+# Create a dedicated authoritative lab DNS zone for this issued hostname.
+if ! grep -Fq "zone \"\$DOMAIN\"" /etc/bind/named.conf.local; then
+    cat >> /etc/bind/named.conf.local << ZONE
+
+zone "\$DOMAIN" {
+    type master;
+    file "\$ZONE_FILE";
+};
+ZONE
+fi
+ZONE_SERIAL=\$(date -u +%s)
+cat > "\$ZONE_FILE" << ZONE
+\$TTL 300
+@ IN SOA ns1.\$DOMAIN. admin.\$DOMAIN. (\$ZONE_SERIAL 3600 900 604800 300)
+@ IN NS ns1.\$DOMAIN.
+ns1 IN A \$SERVER_IP
+@ IN A \$SERVER_IP
+* IN A \$SERVER_IP
+ZONE
+named-checkconf
+named-checkzone "\$DOMAIN" "\$ZONE_FILE" >/dev/null
+
+cat > "\$VHOST" << APACHE
+<VirtualHost *:80>
+    ServerName \$DOMAIN
+    DocumentRoot \$SITE_ROOT
+    Redirect permanent / https://\$DOMAIN/
+</VirtualHost>
+<VirtualHost *:443>
+    ServerName \$DOMAIN
+    DocumentRoot \$SITE_ROOT
+    SSLEngine on
+    SSLCertificateFile \$CHAIN_DEST
+    SSLCertificateKeyFile \$KEY_DEST
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    <Directory \$SITE_ROOT>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+APACHE
+
+a2enmod ssl >/dev/null
+a2ensite "000-issued-\$DOMAIN-ssl.conf" >/dev/null
+systemctl reload named
+apache2ctl configtest
+systemctl reload apache2
+rm -f "\$KEY_TMP"
+echo "DEPLOYED https://\$DOMAIN/index.php (DNS zone \$DOMAIN -> \$SERVER_IP)"
+EOF
+sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
+
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh
 EOF
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 
@@ -1239,6 +1382,13 @@ $db->exec("CREATE TABLE IF NOT EXISTS user_certs (
     created_at TEXT NOT NULL,
     UNIQUE(tier, serial)
 )");
+$db->exec("CREATE TABLE IF NOT EXISTS hosted_domains (
+    tier TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(tier, serial)
+)");
 
 $stmt = $db->prepare("SELECT COUNT(*) FROM users WHERE username = ?");
 $stmt->execute([$seed_admin_u]);
@@ -1259,6 +1409,7 @@ $util_label    = "";
 $decoded_info  = "";
 $issued_cn     = "cert";
 $issued_tier   = "";
+$deployed_domain = "";
 $pgp_out       = "";
 $pgp_sigs      = "";
 
@@ -1558,6 +1709,38 @@ if ($logged_in && isset($_POST['submit_csr'])) {
                 shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
             }
             $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
+
+            // Optional automatic website deployment: admin only, serverAuth profile only.
+            $deploy_key = trim($_POST['deploy_key'] ?? '');
+            if ($deploy_key !== '') {
+                if ($urole !== 'admin') {
+                    $msg .= "\nWebsite deployment skipped: only an administrator can deploy hosted domains.";
+                } elseif ($cert_type !== 'server_cert') {
+                    $msg .= "\nWebsite deployment skipped: only server TLS certificates can host websites.";
+                } elseif (!preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $csr_cn) || strpos($csr_cn, '*') !== false) {
+                    $msg .= "\nWebsite deployment skipped: CSR Common Name must be a normal DNS hostname such as domain.test (not a wildcard or IP).";
+                } elseif (strpos($deploy_key, 'PRIVATE KEY-----') === false) {
+                    $msg .= "\nWebsite deployment skipped: the uploaded value is not a PEM private key.";
+                } else {
+                    $key_tmp = tempnam(sys_get_temp_dir(), 'pki-deploy-key-');
+                    file_put_contents($key_tmp, $deploy_key . "\n");
+                    chmod($key_tmp, 0600);
+                    $deploy_out = shell_exec("sudo /usr/local/sbin/pki_deploy_site.sh "
+                        . escapeshellarg(strtolower($csr_cn)) . " "
+                        . escapeshellarg($tier) . " "
+                        . escapeshellarg($serial_hex) . " "
+                        . escapeshellarg($key_tmp) . " 2>&1");
+                    if (is_file($key_tmp)) @unlink($key_tmp);
+                    if (strpos((string)$deploy_out, 'DEPLOYED https://') !== false) {
+                        $deployed_domain = strtolower($csr_cn);
+                        $host_ins = $db->prepare("INSERT OR REPLACE INTO hosted_domains (tier, serial, domain, created_at) VALUES (?, ?, ?, ?)");
+                        $host_ins->execute([$tier, $serial_hex, $deployed_domain, gmdate('Y-m-d H:i:s') . ' UTC']);
+                        $msg .= "\nWebsite deployed: https://$deployed_domain/index.php";
+                    } else {
+                        $msg .= "\nCertificate issued, but website deployment failed:\n" . trim((string)$deploy_out);
+                    }
+                }
+            }
         } else {
             $msg = "Signing failed:\n" . htmlspecialchars((string)$out);
         }
@@ -1707,6 +1890,11 @@ foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $owners[$r['tier'] . ':' . strtoupper($r['serial'])] = $r['username'];
 }
 
+$hosted = [];
+foreach ($db->query("SELECT tier, serial, domain FROM hosted_domains")->fetchAll(PDO::FETCH_ASSOC) as $h) {
+    $hosted[$h['tier'] . ':' . strtoupper($h['serial'])] = $h['domain'];
+}
+
 $records = [];
 if ($logged_in) {
     foreach ($tiers as $tname => $tcfg) {
@@ -1724,7 +1912,8 @@ if ($logged_in) {
                             'serial'  => $ser,
                             'subject' => $parts[5],
                             'owner'   => $owner_user,
-                            'tier'    => $tname
+                            'tier'    => $tname,
+                            'domain'  => $hosted["$tname:$ser"] ?? ''
                         ];
                     }
                 }
@@ -1971,8 +2160,14 @@ openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
                         <input type="password" name="dual_pin" placeholder="2nd Officer Dual-Approval PIN (if urgent or &gt;365d)">
                     </div>
                     <label>PEM Certificate Signing Request (CSR)</label>
+                    <div class="warn">For automatic hosting, set the CSR Common Name to the exact website hostname (for example, <code>domain.test</code>) and make sure the issued certificate covers that same hostname in its SAN.</div>
                     <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
-                    <button type="submit" name="submit_csr">Sign Certificate</button>
+                    <?php if ($urole === 'admin'): ?>
+                        <label>Optional: Matching PEM Private Key (for automatic website deployment)</label>
+                        <div class="warn">Only paste the key if you want this server to host the website. The matching private key will be stored on this server with root-only permissions. Use an unencrypted PEM key for unattended Apache startup. Do not paste a key you do not control.</div>
+                        <textarea name="deploy_key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----&#10;Paste the private key that generated the CSR"></textarea>
+                    <?php endif; ?>
+                    <button type="submit" name="submit_csr">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Website (if key provided)' : '' ?></button>
                 </form>
 
                 <?php if (!empty($chain_out)): ?>
@@ -1986,6 +2181,10 @@ openssl pkey -in site.key -aes256 -out site-encrypted.key</pre>
         <?php if (!empty($chain_out)): ?>
             <div class="card guide-box">
                 <h2>Post-Issuance Server Installation &amp; Verification Guide</h2>
+                <?php if (!empty($deployed_domain)): ?>
+                    <p>Website deployed successfully: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener">https://<?= htmlspecialchars($deployed_domain) ?>/index.php</a></p>
+                    <p>DNS and the Apache HTTPS VirtualHost were configured automatically. The matching private key is stored with root-only permissions.</p>
+                <?php else: ?>
                 <div>
                     <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
                     <span class="flow-step">2. Copy to /etc/ssl/</span> &rarr;
@@ -2022,6 +2221,7 @@ openssl s_client -connect www.<?= htmlspecialchars($lab_domain) ?>:443 -tls1_3 -
 <strong># Step D — Verify in Wireshark:</strong>
 Filter: ip.addr == <?= htmlspecialchars($server_ip) ?> &amp;&amp; tls  (inspect Client Hello, Server Hello, Certificate, and Encrypted Data)</pre>
                 <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
 
@@ -2043,12 +2243,13 @@ Filter: ip.addr == <?= htmlspecialchars($server_ip) ?> &amp;&amp; tls  (inspect 
                         <th>Tier</th>
                         <th>Expiration (UTC)</th>
                         <th>Subject DN</th>
+                        <th>Website</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($records)): ?>
-                        <tr><td colspan="7">No certificates issued under your account yet.</td></tr>
+                        <tr><td colspan="8">No certificates issued under your account yet.</td></tr>
                     <?php else: ?>
                         <?php foreach (array_reverse($records) as $r): ?>
                             <tr>
@@ -2058,6 +2259,7 @@ Filter: ip.addr == <?= htmlspecialchars($server_ip) ?> &amp;&amp; tls  (inspect 
                                 <td><?= htmlspecialchars($r['tier']) ?></td>
                                 <td><?= htmlspecialchars($r['expiry']) ?></td>
                                 <td><?= htmlspecialchars($r['subject']) ?></td>
+                                <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:#c53030;">Disabled (revoked)</span><?php else: ?><span style="color:#718096;">Not deployed</span><?php endif; ?></td>
                                 <td style="white-space:nowrap;">
                                     <?php if ($r['status'] === 'V'): ?>
                                         <form method="post" style="display:inline;margin:0;">
@@ -2495,3 +2697,265 @@ echo "  - OCSP Responders:  http://$SERVER_IP:{8888,8889,8890}"
 echo "  - Server PGP Key:   http://$SERVER_IP/server-pgp.asc"
 echo "  - Install PDF:      https://$DOMAIN/instructions.pdf"
 echo ""
+
+__FRESH_SCRIPT__
+
+cat > "$TMP_DIR/upgrade.sh" <<'__UPGRADE_SCRIPT__'
+#!/usr/bin/env bash
+# Upgrade an already-installed Dhrubotara PKI server without rebuilding its CA.
+set -euo pipefail
+
+if [[ "$EUID" -eq 0 ]]; then
+  echo "Run as your normal sudo user, not directly as root." >&2
+  exit 1
+fi
+if [[ ! -f /var/www/html/index.php || ! -d "$HOME/pki" ]]; then
+  echo "Could not find /var/www/html/index.php or $HOME/pki. Run this on the existing PKI server." >&2
+  exit 1
+fi
+sudo -v
+HOSTONLY_IP=$(hostname -I | tr ' ' '\n' | grep -E '^192\.168\.56\.' | head -n 1 || true)
+SERVER_IP="${HOSTONLY_IP:-$(hostname -I | awk '{print $1}')}"
+[[ -n "$SERVER_IP" ]] || { echo "Could not detect the server IP." >&2; exit 1; }
+
+BACKUP="/var/www/html/index.php.backup-$(date +%Y%m%d-%H%M%S)"
+sudo cp -a /var/www/html/index.php "$BACKUP"
+echo "Backed up portal to $BACKUP"
+
+sudo python3 - /var/www/html/index.php <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+def once(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Could not patch portal: expected {label} was not found. Backup is available.")
+    s = s.replace(old, new, 1)
+
+once('''$db->exec("CREATE TABLE IF NOT EXISTS user_certs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    serial TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    tier TEXT NOT NULL,
+    cn TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(tier, serial)
+)");
+''', '''$db->exec("CREATE TABLE IF NOT EXISTS user_certs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    serial TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    tier TEXT NOT NULL,
+    cn TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(tier, serial)
+)");
+$db->exec("CREATE TABLE IF NOT EXISTS hosted_domains (
+    tier TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(tier, serial)
+)");
+''', 'certificate database schema')
+once('$issued_tier   = "";\n', '$issued_tier   = "";\n$deployed_domain = "";\n', 'issued-domain state')
+once('''            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
+''', '''            $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA and recorded in append-only audit log.";
+
+            // Optional automatic website deployment: admin only, serverAuth profile only.
+            $deploy_key = trim($_POST['deploy_key'] ?? '');
+            if ($deploy_key !== '') {
+                if ($urole !== 'admin') {
+                    $msg .= "\\nWebsite deployment skipped: only an administrator can deploy hosted domains.";
+                } elseif ($cert_type !== 'server_cert') {
+                    $msg .= "\\nWebsite deployment skipped: only server TLS certificates can host websites.";
+                } elseif (!preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$/', $csr_cn) || strpos($csr_cn, '*') !== false) {
+                    $msg .= "\\nWebsite deployment skipped: CSR Common Name must be a normal DNS hostname such as domain.test (not a wildcard or IP).";
+                } elseif (strpos($deploy_key, 'PRIVATE KEY-----') === false) {
+                    $msg .= "\\nWebsite deployment skipped: the uploaded value is not a PEM private key.";
+                } else {
+                    $key_tmp = tempnam(sys_get_temp_dir(), 'pki-deploy-key-');
+                    file_put_contents($key_tmp, $deploy_key . "\\n");
+                    chmod($key_tmp, 0600);
+                    $deploy_out = shell_exec("sudo /usr/local/sbin/pki_deploy_site.sh "
+                        . escapeshellarg(strtolower($csr_cn)) . " "
+                        . escapeshellarg($tier) . " "
+                        . escapeshellarg($serial_hex) . " "
+                        . escapeshellarg($key_tmp) . " 2>&1");
+                    if (is_file($key_tmp)) @unlink($key_tmp);
+                    if (strpos((string)$deploy_out, 'DEPLOYED https://') !== false) {
+                        $deployed_domain = strtolower($csr_cn);
+                        $host_ins = $db->prepare("INSERT OR REPLACE INTO hosted_domains (tier, serial, domain, created_at) VALUES (?, ?, ?, ?)");
+                        $host_ins->execute([$tier, $serial_hex, $deployed_domain, gmdate('Y-m-d H:i:s') . ' UTC']);
+                        $msg .= "\\nWebsite deployed: https://$deployed_domain/index.php";
+                    } else {
+                        $msg .= "\\nCertificate issued, but website deployment failed:\\n" . trim((string)$deploy_out);
+                    }
+                }
+            }
+''', 'post-issuance deployment handler')
+once('''$records = [];
+if ($logged_in) {
+''', '''$hosted = [];
+foreach ($db->query("SELECT tier, serial, domain FROM hosted_domains")->fetchAll(PDO::FETCH_ASSOC) as $h) {
+    $hosted[$h['tier'] . ':' . strtoupper($h['serial'])] = $h['domain'];
+}
+
+$records = [];
+if ($logged_in) {
+''', 'hosted-domain lookup')
+once("'tier'    => $tname\n", "'tier'    => $tname,\n                            'domain'  => $hosted[\"$tname:$ser\"] ?? ''\n", 'certificate row domain field')
+once('''                    <label>PEM Certificate Signing Request (CSR)</label>
+                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
+                    <button type="submit" name="submit_csr">Sign Certificate</button>
+''', '''                    <label>PEM Certificate Signing Request (CSR)</label>
+                    <div class="warn">For automatic hosting, set the CSR Common Name to the exact website hostname (for example, <code>domain.test</code>) and make sure the issued certificate covers that same hostname in its SAN.</div>
+                    <textarea name="csr_pem" rows="8" placeholder="Paste any PEM CSR here or generate one on the left..."><?= htmlspecialchars($gen_csr) ?></textarea>
+                    <?php if ($urole === 'admin'): ?>
+                        <label>Optional: Matching PEM Private Key (for automatic website deployment)</label>
+                        <div class="warn">Only paste the key if you want this server to host the website. The matching private key will be stored on this server with root-only permissions. Use an unencrypted PEM key for unattended Apache startup. Do not paste a key you do not control.</div>
+                        <textarea name="deploy_key" rows="6" placeholder="-----BEGIN PRIVATE KEY-----&#10;Paste the private key that generated the CSR"></textarea>
+                    <?php endif; ?>
+                    <button type="submit" name="submit_csr">Sign Certificate<?= $urole === 'admin' ? ' &amp; Deploy Website (if key provided)' : '' ?></button>
+''', 'CSR form key field')
+once('''                        <th>Subject DN</th>
+                        <th>Actions</th>
+''', '''                        <th>Subject DN</th>
+                        <th>Website</th>
+                        <th>Actions</th>
+''', 'certificate table header')
+once('''                        <tr><td colspan="7">No certificates issued under your account yet.</td></tr>
+''', '''                        <tr><td colspan="8">No certificates issued under your account yet.</td></tr>
+''', 'empty certificate table')
+once('''                                <td><?= htmlspecialchars($r['subject']) ?></td>
+                                <td style="white-space:nowrap;">
+''', '''                                <td><?= htmlspecialchars($r['subject']) ?></td>
+                                <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:#c53030;">Disabled (revoked)</span><?php else: ?><span style="color:#718096;">Not deployed</span><?php endif; ?></td>
+                                <td style="white-space:nowrap;">
+''', 'website link cell')
+# Replace the old manual instructions with a success note when deployment happened.
+once('''                <div>
+                    <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
+''', '''                <?php if (!empty($deployed_domain)): ?>
+                    <p>Website deployed successfully: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener">https://<?= htmlspecialchars($deployed_domain) ?>/index.php</a></p>
+                    <p>DNS and the Apache HTTPS VirtualHost were configured automatically. The matching private key is stored with root-only permissions.</p>
+                <?php else: ?>
+                <div>
+                    <span class="flow-step">1. Save .key &amp; -chain.pem</span> &rarr;
+''', 'post-issuance guide start')
+once('''                <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
+            </div>
+        <?php endif; ?>
+''', '''                <a class="btn" href="/instructions.pdf">Download Full Instructions PDF</a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+''', 'post-issuance guide end')
+p.write_text(s)
+PY
+
+# Install the root-only deployment helper. It accepts only a DNS hostname, a CA-issued
+# serial, and a temporary key file created by the PHP portal.
+sudo tee /usr/local/sbin/pki_deploy_site.sh > /dev/null << EOF
+#!/usr/bin/env bash
+set -euo pipefail
+DOMAIN="\${1:?domain required}"
+TIER="\${2:?tier required}"
+SERIAL="\${3:?serial required}"
+KEY_TMP="\${4:?temporary private-key file required}"
+PKI_HOME="$HOME/pki"
+SERVER_IP="$SERVER_IP"
+[[ "\$DOMAIN" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$ ]] || { echo "Invalid DNS domain." >&2; exit 2; }
+[[ "\$TIER" =~ ^(DV|OV|EV)$ ]] || { echo "Invalid certificate tier." >&2; exit 2; }
+[[ "\$SERIAL" =~ ^[0-9A-Fa-f]+$ ]] || { echo "Invalid certificate serial." >&2; exit 2; }
+[[ -s "\$KEY_TMP" && "\$KEY_TMP" == /tmp/pki-deploy-key-* && -f "\$KEY_TMP" && ! -L "\$KEY_TMP" ]] || { echo "Invalid temporary key file." >&2; exit 2; }
+[[ "\$(stat -c %U "\$KEY_TMP")" == www-data ]] || { echo "Temporary key file must be owned by www-data." >&2; exit 2; }
+TIER_L=\$(echo "\$TIER" | tr '[:upper:]' '[:lower:]')
+CERT="\$PKI_HOME/\${TIER_L}subca/newcerts/\${SERIAL}.pem"
+SUBCA="\$PKI_HOME/\${TIER_L}subca/certs/\${TIER_L}subca.crt"
+ROOT="\$PKI_HOME/rootca/certs/rootca.crt"
+[[ -s "\$CERT" && -s "\$SUBCA" && -s "\$ROOT" ]] || { echo "Issued certificate chain files not found." >&2; exit 3; }
+openssl x509 -in "\$CERT" -checkhost "\$DOMAIN" -noout >/dev/null 2>&1 || { echo "Certificate does not cover \$DOMAIN." >&2; exit 4; }
+CERT_PUB=\$(openssl x509 -in "\$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
+KEY_PUB=\$(openssl pkey -in "\$KEY_TMP" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print \$1}')
+[[ -n "\$CERT_PUB" && "\$CERT_PUB" == "\$KEY_PUB" ]] || { echo "Private key does not match the issued certificate, or is encrypted/invalid." >&2; exit 5; }
+SITE_ROOT="/var/www/issued-sites/\$DOMAIN"
+KEY_DEST="/etc/ssl/private/issued-\$DOMAIN.key"
+CHAIN_DEST="/etc/ssl/certs/issued-\$DOMAIN-chain.pem"
+VHOST="/etc/apache2/sites-available/000-issued-\$DOMAIN-ssl.conf"
+ZONE_FILE="/etc/bind/db.issued-\$DOMAIN"
+install -d -o root -g root -m 755 "\$SITE_ROOT"
+cat "\$CERT" "\$SUBCA" "\$ROOT" > "\$CHAIN_DEST"
+chmod 644 "\$CHAIN_DEST"
+install -o root -g root -m 600 "\$KEY_TMP" "\$KEY_DEST"
+cat > "\$SITE_ROOT/index.php" << 'PHP'
+<?php
+\$host = htmlspecialchars(\$_SERVER['HTTP_HOST'] ?? 'issued-domain', ENT_QUOTES, 'UTF-8');
+?>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?php echo \$host; ?></title>
+<style>body{font-family:Arial,sans-serif;background:#f4f7fb;margin:0;padding:48px;color:#1f2937}.card{max-width:760px;margin:auto;background:white;padding:32px;border-radius:12px;box-shadow:0 8px 30px #0001}h1{color:#1d4ed8}code{background:#eef2ff;padding:3px 7px;border-radius:5px}</style></head>
+<body><main class="card"><h1>Welcome to <?php echo \$host; ?></h1><p>This website was automatically deployed by the ACME CA Admin Portal.</p><p>Domain: <code><?php echo \$host; ?></code></p><p>HTTPS certificate: issued and installed successfully.</p></main></body></html>
+PHP
+chown -R root:www-data "\$SITE_ROOT"
+chmod 755 "\$SITE_ROOT" && chmod 644 "\$SITE_ROOT/index.php"
+if ! grep -Fq "zone \"\$DOMAIN\"" /etc/bind/named.conf.local; then
+cat >> /etc/bind/named.conf.local << ZONE
+
+zone "\$DOMAIN" { type master; file "\$ZONE_FILE"; };
+ZONE
+fi
+ZONE_SERIAL=\$(date -u +%s)
+printf '\$TTL 300\\n@ IN SOA ns1.%s. admin.%s. (%s 3600 900 604800 300)\\n@ IN NS ns1.%s.\\nns1 IN A %s\\n@ IN A %s\\n* IN A %s\\n' "\$DOMAIN" "\$DOMAIN" "\$ZONE_SERIAL" "\$DOMAIN" "\$SERVER_IP" "\$SERVER_IP" "\$SERVER_IP" > "\$ZONE_FILE"
+named-checkconf
+named-checkzone "\$DOMAIN" "\$ZONE_FILE" >/dev/null
+cat > "\$VHOST" << APACHE
+<VirtualHost *:80>
+ ServerName \$DOMAIN
+ DocumentRoot \$SITE_ROOT
+ Redirect permanent / https://\$DOMAIN/
+</VirtualHost>
+<VirtualHost *:443>
+ ServerName \$DOMAIN
+ DocumentRoot \$SITE_ROOT
+ SSLEngine on
+ SSLCertificateFile \$CHAIN_DEST
+ SSLCertificateKeyFile \$KEY_DEST
+ SSLProtocol -all +TLSv1.2 +TLSv1.3
+ <Directory \$SITE_ROOT>
+  Options -Indexes +FollowSymLinks
+  AllowOverride None
+  Require all granted
+ </Directory>
+</VirtualHost>
+APACHE
+a2enmod ssl >/dev/null
+a2ensite "000-issued-\$DOMAIN-ssl.conf" >/dev/null
+systemctl reload named
+apache2ctl configtest
+systemctl reload apache2
+rm -f "\$KEY_TMP"
+echo "DEPLOYED https://\$DOMAIN/index.php"
+EOF
+sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
+
+sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null <<'SUDOERS'
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh
+SUDOERS
+sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
+sudo visudo -cf /etc/sudoers.d/dhrubotara-pki
+sudo php -l /var/www/html/index.php
+sudo apache2ctl configtest
+sudo systemctl reload apache2 named
+
+echo "Upgrade complete. Existing CA keys, certificates, and database were preserved."
+echo "Log in as admin, issue a server TLS certificate, and paste its matching PEM private key in the new deployment field."
+
+__UPGRADE_SCRIPT__
+
+chmod 700 "$TMP_DIR/fresh.sh" "$TMP_DIR/upgrade.sh"
+if [[ "$MODE" == "upgrade" ]]; then
+  bash "$TMP_DIR/upgrade.sh" "$@"
+else
+  bash "$TMP_DIR/fresh.sh" "$@"
+fi
