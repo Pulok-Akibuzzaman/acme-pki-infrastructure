@@ -103,10 +103,12 @@ Append-only SHA-256 audit log (\texttt{chattr +a}) + AI Dual-Approval PIN (\text
 \end{tabularx}
 \end{table}
 
-Four real engineering bugs surfaced during integration and shaped our final code:
+Six real engineering bugs surfaced during integration and sandbox testing and shaped our final code:
 \begin{itemize}[leftmargin=1.4em]
-  \item \textbf{Cloned VM Network Deadlock:} Cloning a VM caused Adapter 2 to grab the default route and break internet DNS. \textit{Fix:} Scripts detect \texttt{NAT\_DEV} vs.\ \texttt{HO\_DEV} at runtime, set \texttt{never-default=yes}, and isolate lab DNS through \texttt{dnsmasq}.
+  \item \textbf{Cloned VM Network Deadlock:} Cloning a VM caused Adapter 2 to grab the default route and break internet DNS. \textit{Fix:} Scripts detect \texttt{NAT\_DEV} vs.\ \texttt{HO\_DEV} at runtime, set \texttt{never-default=yes}, and isolate lab DNS through \texttt{dnsmasq} (removing an unintended duplicate \texttt{.test} suffix rule).
+  \item \textbf{UFW ICMP Protocol Rejection on Debian/Peppermint:} Passing \texttt{proto icmp} to \texttt{ufw allow} raises \texttt{ERROR: Unsupported protocol 'icmp'} on UFW 0.36.x and aborts installation under \texttt{set -e}. \textit{Fix:} Patched \texttt{/etc/ufw/before.rules} idempotently to scope \texttt{echo-request} rules directly to \texttt{LAB\_SUBNET} prior to \texttt{ufw --force enable}.
+  \item \textbf{GNU \texttt{grep -E} Tab Mismatch in Expiry Scanner:} GNU extended regex matched \texttt{\textbackslash t} as a literal \texttt{t} instead of ASCII TAB in OpenSSL's \texttt{index.txt}, causing \texttt{check\_cert\_expiry.sh} to skip all valid certificates. \textit{Fix:} Replaced the lookup with \texttt{awk -F'\textbackslash t'} matching exact status and serial columns.
+  \item \textbf{Apache Access Log Routing for Active Defense:} Default Apache HTTPS vhosts logged to \texttt{other\_vhosts\_access.log} and HTTP probes returned 302 redirects, bypassing \texttt{auto\_defense.sh}. \textit{Fix:} Added explicit \texttt{CustomLog /var/log/apache2/access.log combined} to \texttt{000-default.conf} and the primary SSL VirtualHost, and targeted HTTPS 404 probes in Client/E2E verification scripts.
   \item \textbf{Single-CRL Limit in Apache mTLS:} Pointing \texttt{SSLCARevocationFile} solely at \texttt{dvsubca.crl} missed OV/EV revocations. \textit{Fix:} \texttt{rebuild\_combined\_crl.sh} merges all Sub-CA CRLs on every issue/revoke, and \texttt{revoke\_and\_disable\_https.sh} restarts the matching OCSP responder.
-  \item \textbf{Systemd \texttt{ssh.socket} Overriding \texttt{Port 3000}:} On Ubuntu 24.04+/26.04, socket activation kept port 22 alive despite \texttt{sshd\_config}. \textit{Fix:} Explicitly run \texttt{systemctl disable --now ssh.socket} before restarting \texttt{ssh}.
-  \item \textbf{PEM vs.\ DER CRL Parsing:} \texttt{openssl ca -gencrl} outputs PEM CRLs by default; passing \texttt{-inform DER} broke Client CRL parsing until we aligned both client checks and the audit script to PEM.
+  \item \textbf{Systemd \texttt{ssh.socket} \& PEM/DER CRL Alignment:} Socket activation kept port 22 alive despite \texttt{sshd\_config} (\textit{Fix:} \texttt{systemctl disable --now ssh.socket}), and OpenSSL's PEM-encoded CRLs failed \texttt{-inform DER} checks until Client and E2E verifiers aligned on PEM.
 \end{itemize}

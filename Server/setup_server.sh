@@ -82,8 +82,10 @@ echo -e "${CYAN}   CSE487 Server VM Automated Installer v9 (PKI + Web + Defense)
 echo -e "${CYAN}=================================================================${NC}"
 sudo -v
 
-# Keep sudo alive while script runs
-while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
+# Keep sudo alive while script runs (closed stdin/stdout + EXIT cleanup prevents subshell/pipe hangs)
+while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done </dev/null >/dev/null 2>&1 &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 
 # ==============================================================================
 # DYNAMIC NETWORK DETECTION & INTERACTIVE PROMPTS
@@ -1306,6 +1308,7 @@ sudo tee /etc/apache2/sites-available/000-default.conf > /dev/null << EOF
     ServerName $DOMAIN
     ServerAlias *.$DOMAIN local-demo.test www.local-demo.test
     DocumentRoot /var/www/html
+    CustomLog /var/log/apache2/access.log combined
 
     <Directory /var/www/html>
         Options -Indexes +FollowSymLinks
@@ -1328,6 +1331,7 @@ sudo tee "/etc/apache2/sites-available/$DOMAIN-ssl.conf" > /dev/null << EOF
     ServerName $DOMAIN
     ServerAlias www.$DOMAIN ca.$DOMAIN
     DocumentRoot /var/www/html
+    CustomLog /var/log/apache2/access.log combined
     SSLEngine on
     SSLCertificateFile /etc/ssl/certs/wildcard-$DOMAIN-chain.pem
     SSLCertificateKeyFile /etc/ssl/private/wildcard-$DOMAIN.key
@@ -1472,11 +1476,13 @@ cp "\$CRL_OUT" "$HOME/pki/\${TIER_L}subca/crl/\${TIER_L}subca.crl"
 /usr/local/bin/rebuild_combined_crl.sh
 
 CN=\$(openssl x509 -in "\$CERT_FILE" -subject -noout | sed -n 's/.*CN *= *//p' | cut -d',' -f1 | tr -d ' ')
+CN_ESC="\${CN//./\\\\.}"
+CN_ESC="\${CN_ESC//\\*/\\\\*}"
 REMOVED_VHOSTS=""
 for SITE in /etc/apache2/sites-enabled/*-ssl.conf; do
     [[ -f "\$SITE" ]] || continue
     BASE=\$(basename "\$SITE" -ssl.conf)
-    if [[ -n "\$CN" ]] && { [[ "\$BASE" == "\$CN" ]] || grep -qE "ServerName[[:space:]]+\${CN//./\\\\.}\\b" "\$SITE"; }; then
+    if [[ -n "\$CN" ]] && { [[ "\$BASE" == "\$CN" ]] || grep -qE "ServerName[[:space:]]+\${CN_ESC}(\\s|\$)" "\$SITE"; }; then
         a2dissite "\$(basename "\$SITE")" >/dev/null 2>&1 || true
         SAFE_CN=\$(echo "\$CN" | tr -cd 'a-zA-Z0-9._-')
         cat > "/etc/apache2/sites-available/revoked-\${SAFE_CN}-block.conf" << BEOF
@@ -1517,7 +1523,7 @@ for TIER in dv ov ev; do
     for CRT in "$HOME/pki/\${TIER}subca/newcerts"/*.pem; do
         [[ -f "\$CRT" ]] || continue
         SER=\$(basename "\$CRT" .pem)
-        grep -qE "^V\t.*\t\${SER}\t" "$HOME/pki/\${TIER}subca/index.txt" || continue
+        awk -F'\t' -v s="\$SER" '\$1=="V" && \$4==s {ok=1} END{exit !ok}' "$HOME/pki/\${TIER}subca/index.txt" || continue
         END_STR=\$(openssl x509 -in "\$CRT" -enddate -noout | cut -d= -f2)
         END_TS=\$(date -u -d "\$END_STR" +%s 2>/dev/null || echo 0)
         REM_DAYS=\$(( (END_TS - NOW) / 86400 ))
@@ -3270,8 +3276,23 @@ sudo ufw allow 8888/tcp
 sudo ufw allow 8889/tcp
 sudo ufw allow 8890/tcp
 sudo ufw allow 9000/tcp
-# Restrict ICMP ping to the isolated Host-Only lab subnet (Demo PDF Section 8)
-sudo ufw allow from "$LAB_SUBNET" to any proto icmp
+# Restrict ICMP ping (echo-request) to the isolated Host-Only lab subnet in before.rules (ufw CLI does not accept 'proto icmp')
+if [[ -f /etc/ufw/before.rules ]]; then
+    sudo python3 - "$LAB_SUBNET" << 'PYEOF'
+import sys, re
+from pathlib import Path
+subnet = sys.argv[1]
+p = Path("/etc/ufw/before.rules")
+txt = p.read_text()
+txt_new = re.sub(
+    r'^-A ufw-before-input -p icmp --icmp-type echo-request(?:\s+-s\s+\S+)? -j ACCEPT$',
+    f'-A ufw-before-input -p icmp --icmp-type echo-request -s {subnet} -j ACCEPT',
+    txt, count=1, flags=re.M
+)
+if txt_new != txt:
+    p.write_text(txt_new)
+PYEOF
+fi
 sudo ufw logging medium
 sudo ufw --force enable
 

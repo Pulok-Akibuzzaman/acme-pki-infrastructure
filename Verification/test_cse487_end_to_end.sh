@@ -336,14 +336,14 @@ else
 fi
 
 if [[ "$RUN_BAN_TEST" =~ ^[Yy]$ ]]; then
-    echo "--- Triggering Automated Fuzzing Burst (25x 404 probes) ---"
+    echo "--- Triggering Automated Fuzzing Burst (25x HTTPS 404 probes) ---"
     for i in $(seq 1 25); do
-        curl -s -o /dev/null -w "%{http_code} " "http://${SERVER_IP}/e2e-fuzz-$i" || true
+        curl -sk -o /dev/null -w "%{http_code} " "https://${SERVER_IP}/e2e-fuzz-$i" || true
     done
     echo ""
     sleep 4
-    if ! ping -c 1 -W 2 "$SERVER_IP" &>/dev/null; then
-        pass "Active Defense confirmed! Server UFW automatically banned $CLIENT_IP."
+    if ! nc -zv -w 2 "$SERVER_IP" 443 &>/dev/null; then
+        pass "Active Defense confirmed! Server UFW automatically banned $CLIENT_IP (port 443 blocked)."
         echo -e "${YELLOW}To unban Client VM, run on Server VM:${NC} sudo ufw delete deny from $CLIENT_IP"
     else
         warn "Client IP was not blocked yet."

@@ -37,7 +37,9 @@ echo -e "${CYAN}   CSE487 Client VM Setup v8 (Always-On Internet + PKI Client)  
 echo -e "${CYAN}=================================================================${NC}"
 sudo -v
 
-while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
+while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done </dev/null >/dev/null 2>&1 &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true' EXIT
 
 # ==============================================================================
 # DYNAMIC DETECTION & INTERACTIVE PROMPTS
@@ -238,7 +240,7 @@ DEBIAN_FRONTEND=noninteractive sudo apt install -y \
     curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq
 # Install Nmap & hping3 (used for firewall & IDS verification tests)
 DEBIAN_FRONTEND=noninteractive sudo apt install -y nmap hping3 2>/dev/null || warn "nmap or hping3 unavailable in apt repo; skipping optional packet tools."
-sudo usermod -aG wireshark "$USER"
+sudo usermod -aG wireshark "$USER" 2>/dev/null || warn "Could not add $USER to wireshark group (capture as root or run dpkg-reconfigure wireshark-common later)."
 
 REV_ZONE="${SO3}.${SO2}.${SO1}.in-addr.arpa"
 
@@ -250,8 +252,6 @@ bind-interfaces
 no-resolv
 # Lab PKI domains -> Server VM BIND9
 server=/${DOMAIN}/${SERVER_IP}
-server=/*.${DOMAIN}/${SERVER_IP}
-server=/*.${DOMAIN}.test/${SERVER_IP}
 server=/local-demo.test/${SERVER_IP}
 server=/${REV_ZONE}/${SERVER_IP}
 # Everything else (Internet) -> NAT & Public DNS
@@ -440,7 +440,9 @@ nc -zv -w 2 "$SERVER_IP" 23 || echo "  -> Port 23 blocked as expected (logged in
 if [[ "$SSH_PORT" != "22" ]]; then
     nc -zv -w 2 "$SERVER_IP" 22 || echo "  -> Port 22 closed/blocked as expected (SSH migrated to $SSH_PORT)."
 fi
-ab -n 50 -c 5 "http://${SERVER_IP}/RootCA.pem" | grep -E "Complete requests|Requests per second" || true
+if command -v ab &>/dev/null; then
+    ab -n 50 -c 5 "http://${SERVER_IP}/RootCA.pem" | grep -E "Complete requests|Requests per second" || true
+fi
 ok "Phase 4 complete."
 
 # ==============================================================================
@@ -670,7 +672,7 @@ case "\$OPT" in
   8)
     echo "Sending 25 rapid 404 probes to \$SERVER_IP (check Server UFW status after)..."
     for i in \$(seq 1 25); do
-      curl -s -o /dev/null -w "%{http_code} " "http://\$SERVER_IP/probe-\$i"
+      curl -sk -o /dev/null -w "%{http_code} " "https://\$SERVER_IP/probe-\$i"
     done
     echo ""
     ;;
