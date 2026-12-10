@@ -821,6 +821,14 @@ details.compact summary { cursor: pointer; font-weight: 700; font-size: 12.5px; 
 .flow-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
 .flow-step { background: var(--surface-2); border: 1px solid var(--border); padding: 5px 10px; border-radius: 5px; font-size: 12px; font-weight: 600; color: #e2e8f0; }
 .foot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pki-modal-backdrop { position: fixed; inset: 0; background: rgba(4, 8, 18, 0.78); backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
+.pki-modal-backdrop.open { display: flex; }
+.pki-modal { width: 100%; max-width: 780px; max-height: 90vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+.pki-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
+.pki-modal-head h2 { margin: 0; font-size: 17px; color: #fff; }
+.path-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.path-item { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; word-break: break-all; }
+.path-item strong { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; margin-bottom: 2px; }
 EOF
 
 # Helper to install portal pages consistently (used by both fresh.sh and upgrade.sh)
@@ -1845,6 +1853,33 @@ function verify_csrf(): bool {
     return is_string($tok) && hash_equals($_SESSION['csrf_token'] ?? '', $tok);
 }
 
+function pki_portal_secret(): string {
+    $path = '/var/lib/ca-portal/portal.secret';
+    if (is_readable($path)) {
+        $s = trim((string)@file_get_contents($path));
+        if (strlen($s) >= 32) return $s;
+    }
+    $s = bin2hex(random_bytes(32));
+    @file_put_contents($path, $s . "\n");
+    @chmod($path, 0600);
+    return $s;
+}
+
+function pki_make_dl_token(string $tier, string $serial, int $ttl = 1800): string {
+    $exp = time() + $ttl;
+    $sig = hash_hmac('sha256', strtoupper($tier) . ':' . strtoupper($serial) . ':' . $exp, pki_portal_secret());
+    return $sig . '.' . $exp;
+}
+
+function pki_verify_dl_token(string $tok, string $tier, string $serial): bool {
+    $parts = explode('.', $tok, 2);
+    if (count($parts) !== 2 || !ctype_digit($parts[1])) return false;
+    $exp = (int)$parts[1];
+    if ($exp < time()) return false;
+    $expected = hash_hmac('sha256', strtoupper($tier) . ':' . strtoupper($serial) . ':' . $exp, pki_portal_secret());
+    return hash_equals($expected, $parts[0]);
+}
+
 // Public CA / CRL downloads
 if (isset($_GET['download'])) {
     $dl = $_GET['download'];
@@ -1862,6 +1897,27 @@ if (isset($_GET['download'])) {
             exit;
         }
     }
+}
+
+// Short-lived HMAC-authenticated certificate bundle download (for pki-client-install terminal tool)
+if (isset($_GET['dl_tok'], $_GET['serial'], $_GET['tier'])) {
+    $dl_ser  = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $_GET['serial']));
+    $dl_tier = strtoupper($_GET['tier']);
+    $dl_tok  = trim((string)$_GET['dl_tok']);
+    if (!isset($tiers[$dl_tier]) || $dl_ser === '' || !pki_verify_dl_token($dl_tok, $dl_tier, $dl_ser)) {
+        http_response_code(403);
+        exit("Invalid or expired download token.");
+    }
+    $leaf_path = "{$tiers[$dl_tier]['newcerts']}/{$dl_ser}.pem";
+    if (!file_exists($leaf_path)) {
+        http_response_code(404);
+        exit("Certificate not found.");
+    }
+    $leaf_txt = file_get_contents($leaf_path);
+    header('Content-Type: application/x-pem-file');
+    header("Content-Disposition: attachment; filename=\"{$dl_tier}_{$dl_ser}_bundle.pem\"");
+    echo trim($leaf_txt) . "\n" . trim($tiers[$dl_tier]['subca']) . "\n" . trim($rootca_crt) . "\n";
+    exit;
 }
 
 $db = new PDO('sqlite:/var/lib/ca-portal/portal.db');
@@ -1899,9 +1955,12 @@ $db->exec("CREATE TABLE IF NOT EXISTS user_certs (
     user_id INTEGER NOT NULL,
     tier TEXT NOT NULL,
     cn TEXT NOT NULL,
+    cert_type TEXT DEFAULT 'server_cert',
     created_at TEXT NOT NULL,
     UNIQUE(tier, serial)
 )");
+$ucols = array_column($db->query("PRAGMA table_info(user_certs)")->fetchAll(PDO::FETCH_ASSOC), 'name');
+if (!in_array('cert_type', $ucols, true)) $db->exec("ALTER TABLE user_certs ADD COLUMN cert_type TEXT DEFAULT 'server_cert'");
 $db->exec("CREATE TABLE IF NOT EXISTS hosted_domains (
     tier TEXT NOT NULL,
     serial TEXT NOT NULL,
@@ -1942,6 +2001,9 @@ $util_label      = "";
 $decoded_info    = "";
 $issued_cn       = "cert";
 $issued_tier     = "";
+$issued_serial   = "";
+$issued_cert_type = "";
+$issued_domain   = "";
 $deployed_domain = "";
 $pgp_out         = "";
 $pgp_sigs        = "";
@@ -2380,12 +2442,17 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
                 $subj_raw   = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
 
                 if (!empty($serial_hex)) {
-                    $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)")
-                       ->execute([$serial_hex, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
+                    $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, cert_type, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+                       ->execute([$serial_hex, $uid, $tier, $subj_raw, $cert_type, gmdate('Y-m-d H:i:s') . ' UTC']);
                     $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'ISSUED', ?, ?)")
                        ->execute([$uname, "$tier:$serial_hex", "Issued $cert_type for CN=$csr_cn ({$days_req}d)"]);
                     shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type days=$days_req user=$uname cn=$csr_cn"));
                     shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
+                }
+                $issued_serial    = $serial_hex;
+                $issued_cert_type = $cert_type;
+                if ($cert_type === 'server_cert' && preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $csr_cn) && strpos($csr_cn, '*') === false) {
+                    $issued_domain = strtolower($csr_cn);
                 }
                 $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA."; $msg_cls = "ok";
 
@@ -2518,7 +2585,7 @@ if ($logged_in && isset($_POST['renew_serial']) && verify_csrf()) {
             $subj_raw    = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
 
             if (!empty($new_serial)) {
-                $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, created_at) VALUES (?, ?, ?, ?, ?)")
+                $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, cert_type, created_at) VALUES (?, ?, ?, ?, 'server_cert', ?)")
                    ->execute([$new_serial, $uid, $tier, $subj_raw, gmdate('Y-m-d H:i:s') . ' UTC']);
             }
             shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -revoke " . escapeshellarg($old_cert_file) . " 2>&1");
@@ -2565,8 +2632,11 @@ if ($logged_in && isset($_POST['sign_client_pgp']) && verify_csrf()) {
 
 $server_pgp_pub = @file_get_contents("/var/www/html/server-pgp.asc") ?: "";
 $owners = [];
-foreach ($db->query("SELECT uc.tier, uc.serial, u.username FROM user_certs uc JOIN users u ON uc.user_id = u.id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-    $owners[$r['tier'] . ':' . strtoupper($r['serial'])] = $r['username'];
+$ctypes = [];
+foreach ($db->query("SELECT uc.tier, uc.serial, uc.cert_type, u.username FROM user_certs uc JOIN users u ON uc.user_id = u.id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+    $k = $r['tier'] . ':' . strtoupper($r['serial']);
+    $owners[$k] = $r['username'];
+    $ctypes[$k] = $r['cert_type'] ?: 'server_cert';
 }
 $hosted = [];
 foreach ($db->query("SELECT tier, serial, domain FROM hosted_domains")->fetchAll(PDO::FETCH_ASSOC) as $h) {
@@ -2583,16 +2653,27 @@ if ($logged_in) {
                     $ser = strtoupper($parts[3]);
                     $owner_user = $owners["$tname:$ser"] ?? 'system/cli';
                     if ($urole === 'admin' || $owner_user === $uname) {
+                        $cn_host = '';
+                        if (preg_match('/\/CN=([^\/\n]+)/', $parts[5], $cnm)) {
+                            $cand = strtolower(trim($cnm[1]));
+                            if (preg_match('/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $cand)) {
+                                $cn_host = $cand;
+                            }
+                        }
+                        $ctype = $ctypes["$tname:$ser"] ?? 'server_cert';
                         $records[] = [
-                            'status'  => $parts[0],
-                            'expiry'  => $parts[1],
-                            'revoked' => $parts[2],
-                            'serial'  => $ser,
-                            'owner'   => $owner_user,
-                            'tier'    => $tname,
-                            'subject' => $parts[5],
-                            'domain'  => $hosted["$tname:$ser"] ?? '',
-                            'can_dl'  => ($owner_user !== 'system/cli' || $urole === 'admin')
+                            'status'    => $parts[0],
+                            'expiry'    => $parts[1],
+                            'revoked'   => $parts[2],
+                            'serial'    => $ser,
+                            'owner'     => $owner_user,
+                            'tier'      => $tname,
+                            'subject'   => $parts[5],
+                            'domain'    => $hosted["$tname:$ser"] ?? '',
+                            'cn_host'   => $cn_host,
+                            'cert_type' => $ctype,
+                            'dl_tok'    => pki_make_dl_token($tname, $ser),
+                            'can_dl'    => ($owner_user !== 'system/cli' || $urole === 'admin')
                         ];
                     }
                 }
@@ -2788,6 +2869,123 @@ $csrf = csrf_token();
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+
+  const installState = { domain: '', tier: 'DV', serial: '', tok: '', chainText: '' };
+  function openInstallModal(domain, tier, serial, tok, chainElId) {
+    installState.domain = domain;
+    installState.tier = tier || 'DV';
+    installState.serial = serial || 'LOCAL';
+    installState.tok = tok || '';
+    const cel = chainElId ? document.getElementById(chainElId) : null;
+    installState.chainText = cel ? cel.value : '';
+    document.getElementById('im_domain_title').textContent = domain;
+    document.getElementById('im_meta').textContent = installState.tier + ' Sub-CA  |  Serial: ' + installState.serial;
+    updateInstallPaths();
+    document.getElementById('install-modal').classList.add('open');
+  }
+  function closeInstallModal() {
+    document.getElementById('install-modal').classList.remove('open');
+  }
+  function updateInstallPaths() {
+    const d = installState.domain || 'example.test';
+    const tpl = (document.getElementById('im_tpl')?.value) || 'modern-portal';
+    const indexFile = (tpl === 'static-html') ? 'index.html' : 'index.php';
+    document.getElementById('im_p_cert').textContent  = '/etc/ssl/certs/client-' + d + '-chain.pem';
+    document.getElementById('im_p_key').textContent   = '/etc/ssl/private/client-' + d + '.key';
+    document.getElementById('im_p_root').textContent  = '/var/www/client-sites/' + d + '/' + indexFile;
+    document.getElementById('im_p_vhost').textContent = '/etc/apache2/sites-available/client-' + d + '-ssl.conf';
+    document.getElementById('im_p_dns').textContent   = '/etc/dnsmasq.d/client-sites.conf  (-> 127.0.0.1)';
+    document.getElementById('im_open_site_link').href = 'https://' + d + '/';
+
+    const caOrigin = window.location.origin;
+    const dlUrl = caOrigin + '/index.php?dl_tok=' + encodeURIComponent(installState.tok)
+                + '&serial=' + encodeURIComponent(installState.serial)
+                + '&tier=' + encodeURIComponent(installState.tier);
+    const manualCmds = [
+      '# 1. Download full certificate chain (or use the Full Chain button) and locate your .key:',
+      'curl -fsSL "' + dlUrl + '" -o ~/Downloads/' + d + '-chain.pem',
+      '',
+      '# 2. Install automatically with universal template "' + tpl + '" (asks confirmation):',
+      'pki-client-install --domain ' + d + ' --tier ' + installState.tier + ' --serial ' + installState.serial + ' --tpl ' + tpl + ' --cert ~/Downloads/' + d + '-chain.pem',
+      '',
+      '# --- OR Follow Pure Manual Steps Below ---',
+      'sudo mkdir -p /var/www/client-sites/' + d + ' /etc/ssl/certs /etc/ssl/private',
+      'sudo cp ~/Downloads/' + d + '-chain.pem /etc/ssl/certs/client-' + d + '-chain.pem',
+      'sudo cp ~/Downloads/' + d + '.key /etc/ssl/private/client-' + d + '.key',
+      'sudo chmod 644 /etc/ssl/certs/client-' + d + '-chain.pem && sudo chmod 600 /etc/ssl/private/client-' + d + '.key',
+      'sudo cp -r /usr/local/share/pki-templates/' + tpl + '/. /var/www/client-sites/' + d + '/',
+      'echo "address=/' + d + '/127.0.0.1" | sudo tee -a /etc/dnsmasq.d/client-sites.conf && sudo systemctl restart dnsmasq',
+      '# Then enable Apache2 SSL vhost on 127.0.0.1:443 & reload apache2:',
+      'sudo a2ensite client-' + d + '-ssl.conf && sudo apache2ctl configtest && sudo systemctl reload apache2',
+      '# Verify TLS:',
+      'openssl s_client -connect ' + d + ':443 -servername ' + d + ' -CAfile /etc/ssl/certs/ca-certificates.crt < /dev/null'
+    ].join('\n');
+    document.getElementById('im_manual_cmds').textContent = manualCmds;
+  }
+  function launchTerminalInstall() {
+    const d = installState.domain;
+    if (!d) return;
+    const tpl = (document.getElementById('im_tpl')?.value) || 'modern-portal';
+    const msg = 'Are you sure you want to install the certificate and host https://' + d + '/ on your Client VM?\n\n'
+              + 'Files to be installed:\n'
+              + '  • Cert:  /etc/ssl/certs/client-' + d + '-chain.pem\n'
+              + '  • Key:   /etc/ssl/private/client-' + d + '.key\n'
+              + '  • Site:  /var/www/client-sites/' + d + '/ (' + tpl + ')\n'
+              + '  • VHost: /etc/apache2/sites-available/client-' + d + '-ssl.conf\n'
+              + '  • DNS:   /etc/dnsmasq.d/client-sites.conf\n\n'
+              + 'A terminal window will open to confirm and execute the installation.';
+    if (!window.confirm(msg)) return;
+    if (wcState.privPem && wcState.cn === d.replace(/[^a-zA-Z0-9._-]/g, '_')) {
+      downloadBrowserPrivKey();
+    }
+    const uri = 'pki-install://install?domain=' + encodeURIComponent(d)
+              + '&tier=' + encodeURIComponent(installState.tier)
+              + '&serial=' + encodeURIComponent(installState.serial)
+              + '&ca=' + encodeURIComponent(window.location.origin)
+              + '&tok=' + encodeURIComponent(installState.tok)
+              + '&tpl=' + encodeURIComponent(tpl);
+    window.location.href = uri;
+  }
+  function downloadInstallerScript() {
+    const d = installState.domain;
+    if (!d) return;
+    const tpl = (document.getElementById('im_tpl')?.value) || 'modern-portal';
+    const caOrigin = window.location.origin;
+    if (wcState.privPem && wcState.cn === d.replace(/[^a-zA-Z0-9._-]/g, '_')) {
+      downloadBrowserPrivKey();
+    }
+    const chainBlock = installState.chainText
+      ? "CERT_TMP=$(mktemp /tmp/pki-cert-XXXXXX.pem)\ncat << 'PEM_EOF' > \"$CERT_TMP\"\n" + installState.chainText.trim() + "\nPEM_EOF\nCERT_ARG=\"--cert $CERT_TMP\"\n"
+      : "CERT_ARG=\"\"\n";
+    const script = [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      chainBlock,
+      'if command -v pki-client-install >/dev/null 2>&1; then',
+      '  pki-client-install --domain ' + JSON.stringify(d)
+        + ' --tier ' + JSON.stringify(installState.tier)
+        + ' --serial ' + JSON.stringify(installState.serial)
+        + ' --ca ' + JSON.stringify(caOrigin)
+        + ' --tok ' + JSON.stringify(installState.tok)
+        + ' --tpl ' + JSON.stringify(tpl)
+        + ' $CERT_ARG',
+      'else',
+      '  echo "pki-client-install not found. Re-run Client/setup_client.sh on your Client VM first."',
+      '  exit 1',
+      'fi',
+      '[[ -n "${CERT_TMP:-}" ]] && rm -f "$CERT_TMP"'
+    ].join('\n') + '\n';
+    const blob = new Blob([script], { type: 'text/x-shellscript' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'install-' + d + '.sh';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function copyManualCmds() {
+    const txt = document.getElementById('im_manual_cmds')?.textContent || '';
+    if (navigator.clipboard && txt) navigator.clipboard.writeText(txt);
+  }
   </script>
 </head>
 <body>
@@ -2960,6 +3158,10 @@ $csrf = csrf_token();
           <button type="button" class="btn-sm" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
           <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
           <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
+          <?php if ($issued_cert_type === 'server_cert' && $issued_domain !== '' && $issued_serial !== ''): ?>
+            <button type="button" class="btn-amber btn-sm" onclick="openInstallModal('<?= htmlspecialchars($issued_domain, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_tier, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_serial, ENT_QUOTES) ?>','<?= htmlspecialchars(pki_make_dl_token($issued_tier, $issued_serial), ENT_QUOTES) ?>','chain_box')">Install Cert &amp; Host Site (<?= htmlspecialchars($issued_domain) ?>)</button>
+            <a class="btn btn-sm btn-ghost" href="https://<?= htmlspecialchars($issued_domain, ENT_QUOTES) ?>/" target="_blank" rel="noopener">Visit https://<?= htmlspecialchars($issued_domain) ?>/ &rarr;</a>
+          <?php endif; ?>
         </div>
         <?php if (!empty($decoded_info)): ?>
           <details class="compact"><summary>Inspect Decoded X.509 Output</summary><pre><?= htmlspecialchars($decoded_info) ?></pre></details>
@@ -3169,11 +3371,14 @@ $csrf = csrf_token();
                   <td><?= htmlspecialchars($r['owner']) ?></td>
                   <td><?= htmlspecialchars($r['expiry']) ?></td>
                   <td style="font-size:12px;"><code><?= htmlspecialchars($r['subject']) ?></code></td>
-                  <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
+                  <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['cn_host']) && $r['status'] === 'V' && $r['cert_type'] === 'server_cert'): ?><a href="https://<?= htmlspecialchars($r['cn_host'], ENT_QUOTES) ?>/" target="_blank" rel="noopener"><?= htmlspecialchars($r['cn_host']) ?></a> <span class="badge badge-info">Client</span><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
                   <td style="white-space:nowrap;">
                     <?php if ($r['can_dl']): ?>
                       <a class="btn btn-sm btn-ghost" href="?dl_cert=<?= urlencode($r['serial']) ?>&tier=<?= urlencode($r['tier']) ?>&part=leaf">Leaf</a>
                       <a class="btn btn-sm btn-ghost" href="?dl_cert=<?= urlencode($r['serial']) ?>&tier=<?= urlencode($r['tier']) ?>&part=bundle">Bundle</a>
+                      <?php if ($r['status'] === 'V' && !empty($r['cn_host']) && $r['cert_type'] === 'server_cert'): ?>
+                        <button type="button" class="btn-sm" onclick="openInstallModal('<?= htmlspecialchars($r['cn_host'], ENT_QUOTES) ?>','<?= htmlspecialchars($r['tier'], ENT_QUOTES) ?>','<?= htmlspecialchars($r['serial'], ENT_QUOTES) ?>','<?= htmlspecialchars($r['dl_tok'], ENT_QUOTES) ?>','')">Install / Host</button>
+                      <?php endif; ?>
                     <?php endif; ?>
                     <?php if ($r['status'] === 'V'): ?>
                       <form method="post" style="display:inline;">
@@ -3247,6 +3452,55 @@ $csrf = csrf_token();
       </div>
     </div>
     </section>
+
+    <!-- INSTALL CERTIFICATE & UNIVERSAL SITE MODAL -->
+    <div id="install-modal" class="pki-modal-backdrop" onclick="if(event.target===this) closeInstallModal()">
+      <div class="pki-modal">
+        <div class="pki-modal-head">
+          <div>
+            <h2>Install Certificate &amp; Host <code id="im_domain_title">domain.test</code></h2>
+            <div id="im_meta" style="font-size:12px;color:var(--muted);margin-top:2px;"></div>
+          </div>
+          <button type="button" class="btn-ghost btn-sm" onclick="closeInstallModal()">Close &times;</button>
+        </div>
+
+        <label for="im_tpl">Choose Universal Website Template (pre-installed on Client VM)</label>
+        <select id="im_tpl" onchange="updateInstallPaths()">
+          <option value="modern-portal">Modern PKI Portal (index.php — Dark TLS Dashboard)</option>
+          <option value="diagnostic-clinic">Diagnostic Clinic Portal (index.php — Healthcare Branch)</option>
+          <option value="business-app">Business / SaaS App (index.php — Light Corporate UI)</option>
+          <option value="static-html">Static HTML5 Landing (index.html — Pure HTML/CSS)</option>
+        </select>
+
+        <div class="path-grid">
+          <div class="path-item"><strong>Certificate Chain Location</strong><code id="im_p_cert"></code></div>
+          <div class="path-item"><strong>Private Key Location</strong><code id="im_p_key"></code></div>
+          <div class="path-item"><strong>Universal Template Root</strong><code id="im_p_root"></code></div>
+          <div class="path-item"><strong>Apache2 HTTPS VirtualHost</strong><code id="im_p_vhost"></code></div>
+          <div class="path-item" style="grid-column:1/-1;"><strong>Client Split-DNS (dnsmasq)</strong><code id="im_p_dns"></code></div>
+        </div>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn active" data-btn-group="im" onclick="switchTab('im','im-pane-auto',this)">Automatic Terminal Install</button>
+          <button type="button" class="tab-btn" data-btn-group="im" onclick="switchTab('im','im-pane-manual',this)">Manual Step-by-Step Guide</button>
+        </div>
+
+        <div id="im-pane-auto" class="tab-pane active" data-tab-group="im">
+          <div class="alert info" style="margin-bottom:10px;">Clicking <strong>Auto-Install in Terminal</strong> asks for your approval, saves your WebCrypto private key (if still in browser memory), and opens a terminal window on your Client VM asking <code>Are you sure? [y/N]</code> before installing everything and showing all paths.</div>
+          <div>
+            <button type="button" class="btn-green" onclick="launchTerminalInstall()">Auto-Install in Terminal (Open Terminal)</button>
+            <button type="button" onclick="downloadInstallerScript()">Download Auto-Installer (.sh)</button>
+            <a id="im_open_site_link" class="btn btn-ghost" href="#" target="_blank" rel="noopener">Open Website &rarr;</a>
+          </div>
+        </div>
+
+        <div id="im-pane-manual" class="tab-pane" data-tab-group="im">
+          <p style="color:var(--muted);margin-top:0;">Follow these exact commands in your Client VM terminal to install manually:</p>
+          <pre id="im_manual_cmds"></pre>
+          <button type="button" class="btn-sm" onclick="copyManualCmds()">Copy Manual Commands</button>
+        </div>
+      </div>
+    </div>
   <?php endif; ?>
 </main>
 </body>

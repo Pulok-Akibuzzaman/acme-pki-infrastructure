@@ -237,7 +237,8 @@ log "Phase 2: Installing client tools & local split-DNS (dnsmasq)..."
 sudo apt update
 echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections
 DEBIAN_FRONTEND=noninteractive sudo apt install -y \
-    curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq
+    curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq \
+    apache2 libapache2-mod-php php
 # Install Nmap & hping3 (used for firewall & IDS verification tests)
 DEBIAN_FRONTEND=noninteractive sudo apt install -y nmap hping3 2>/dev/null || warn "nmap or hping3 unavailable in apt repo; skipping optional packet tools."
 sudo usermod -aG wireshark "$USER" 2>/dev/null || warn "Could not add $USER to wireshark group (capture as root or run dpkg-reconfigure wireshark-common later)."
@@ -567,6 +568,679 @@ if [[ "$SETUP_SSH" =~ ^[Yy]$ ]]; then
 fi
 
 # ==============================================================================
+# PHASE 5: Client Universal HTML/PHP Templates, Loopback HTTPS & URI Handler
+# ==============================================================================
+log "Phase 5: Creating universal HTML/PHP site templates, local HTTPS host (127.0.0.1:443) & pki-install:// terminal handler..."
+
+# Ensure any leftover Server Apache vhosts (from cloned VM) are disabled and port 80 stays free for ACME --standalone
+for SITE_CONF in /etc/apache2/sites-enabled/*.conf; do
+    [[ -e "$SITE_CONF" ]] && sudo a2dissite "$(basename "$SITE_CONF")" >/dev/null 2>&1 || true
+done
+for CONF_ITEM in tls-hardening ocsp-stapling 000-default; do
+    sudo a2disconf "$CONF_ITEM" >/dev/null 2>&1 || true
+done
+
+sudo tee /etc/apache2/ports.conf > /dev/null << 'EOF'
+# Client VM listens ONLY on loopback 127.0.0.1:443 so port 80 remains free for ACME HTTP-01 (--standalone)
+Listen 127.0.0.1:443
+EOF
+
+sudo tee /etc/apache2/conf-available/client-servername.conf > /dev/null << 'EOF'
+ServerName localhost
+EOF
+
+sudo a2enmod ssl headers >/dev/null
+sudo a2enconf client-servername >/dev/null
+
+sudo mkdir -p /var/www/client-sites/default /etc/ssl/certs /etc/ssl/private /usr/local/share/pki-templates/{modern-portal,diagnostic-clinic,business-app,static-html}
+
+if [[ ! -f /etc/ssl/certs/client-loopback-default.crt || ! -f /etc/ssl/private/client-loopback-default.key ]]; then
+    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+        -keyout /etc/ssl/private/client-loopback-default.key \
+        -out /etc/ssl/certs/client-loopback-default.crt \
+        -subj "/CN=localhost" >/dev/null 2>&1
+    sudo chmod 600 /etc/ssl/private/client-loopback-default.key
+    sudo chmod 644 /etc/ssl/certs/client-loopback-default.crt
+fi
+
+cat << 'PHP' | sudo tee /var/www/client-sites/default/index.php > /dev/null
+<?php
+$sites = [];
+foreach (glob('/var/www/client-sites/*', GLOB_ONLYDIR) ?: [] as $dir) {
+    $name = basename($dir);
+    if ($name !== 'default') $sites[] = $name;
+}
+?>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client Local PKI Sites</title>
+<style>
+  body{margin:0;padding:32px 18px;background:#0b1120;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif}
+  .card{max-width:760px;margin:auto;background:#111827;border:1px solid #263248;border-radius:12px;padding:24px}
+  a{color:#38bdf8;text-decoration:none}a:hover{text-decoration:underline}
+  code{background:#050811;color:#34d399;padding:2px 7px;border-radius:5px;border:1px solid #1e293b}
+</style></head><body><div class="card">
+  <h2>Client VM Local HTTPS Host (<code>127.0.0.1:443</code>)</h2>
+  <p>Domains installed via <code>pki-client-install</code> or the CA Portal appear below:</p>
+  <?php if (empty($sites)): ?>
+    <p style="color:#94a3b8;">No custom subscriber domains installed yet. Sign a certificate in the CA Portal and click <strong>Install / Host</strong>.</p>
+  <?php else: ?>
+    <ul><?php foreach ($sites as $s): ?><li><a href="https://<?= htmlspecialchars($s) ?>/">https://<?= htmlspecialchars($s) ?>/</a></li><?php endforeach; ?></ul>
+  <?php endif; ?>
+</div></body></html>
+PHP
+
+sudo tee /etc/apache2/sites-available/000-client-default-ssl.conf > /dev/null << 'EOF'
+<VirtualHost 127.0.0.1:443>
+    ServerName localhost
+    DocumentRoot /var/www/client-sites/default
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/client-loopback-default.crt
+    SSLCertificateKeyFile /etc/ssl/private/client-loopback-default.key
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    <Directory /var/www/client-sites/default>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+EOF
+sudo a2ensite 000-client-default-ssl.conf >/dev/null
+sudo apache2ctl configtest
+sudo systemctl enable apache2 >/dev/null
+sudo systemctl restart apache2
+
+# Template 1: Modern PKI Portal (PHP)
+sudo tee /usr/local/share/pki-templates/modern-portal/index.php > /dev/null << 'PHP'
+<?php
+$host = htmlspecialchars($_SERVER['HTTP_HOST'] ?? '{{DOMAIN}}', ENT_QUOTES, 'UTF-8');
+$tlsProto = htmlspecialchars($_SERVER['SSL_PROTOCOL'] ?? 'TLSv1.2/1.3', ENT_QUOTES, 'UTF-8');
+$tlsCipher = htmlspecialchars($_SERVER['SSL_CIPHER'] ?? 'Verified AEAD', ENT_QUOTES, 'UTF-8');
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><?php echo $host; ?> — Secured by Dhrubotara PKI</title>
+  <style>
+    :root{--bg:#0b1120;--card:#111827;--card2:#1a2335;--bd:#263248;--txt:#e5e7eb;--mut:#94a3b8;--acc:#38bdf8;--grn:#34d399;}
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,sans-serif;line-height:1.55}
+    .top{background:var(--card);border-bottom:1px solid var(--bd);padding:12px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+    .brand{font-weight:800;font-size:16px;color:#fff}.pill{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(52,211,153,.15);color:var(--grn);border:1px solid rgba(52,211,153,.35);margin-left:8px}
+    .wrap{max-width:920px;margin:28px auto;padding:0 18px}
+    .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:24px;margin-bottom:16px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:16px}
+    .box{background:var(--card2);border:1px solid var(--bd);border-radius:8px;padding:12px}
+    .lbl{font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+    .val{font-size:13px;font-weight:600;margin-top:4px;word-break:break-all}
+    code{background:#050811;color:var(--acc);padding:2px 6px;border-radius:5px;border:1px solid #1e293b;font-size:12px}
+    a.btn{display:inline-block;margin-top:12px;padding:8px 14px;border-radius:6px;background:var(--acc);color:#081221;font-weight:700;text-decoration:none;font-size:13px}
+    a.btn:hover{background:#7dd3fc}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><?php echo $host; ?><span class="pill">HTTPS Verified &bull; {{TIER}} Sub-CA</span></div>
+    <nav><a href="https://{{CA_DOMAIN}}/index.php" style="color:var(--acc);text-decoration:none;font-weight:600;">CA Portal &rarr;</a></nav>
+  </header>
+  <main class="wrap">
+    <div class="card">
+      <h1 style="margin:0 0 8px;color:#fff;">Welcome to <?php echo $host; ?></h1>
+      <p style="margin:0;color:var(--mut);">This website is hosted on the Client VM (<code>127.0.0.1:443</code>) using a signed X.509 certificate issued by the Dhrubotara Two-Tier PKI and the <code>modern-portal</code> universal template.</p>
+      <div class="grid">
+        <div class="box"><div class="lbl">TLS Session</div><div class="val"><code><?php echo $tlsProto; ?></code> / <code><?php echo $tlsCipher; ?></code></div></div>
+        <div class="box"><div class="lbl">Issuing Sub-CA &amp; Serial</div><div class="val"><code>{{TIER}}</code> &bull; <code>{{SERIAL}}</code></div></div>
+        <div class="box"><div class="lbl">Certificate Chain Path</div><div class="val"><code>{{CERT_PATH}}</code></div></div>
+        <div class="box"><div class="lbl">Private Key Path</div><div class="val"><code>{{KEY_PATH}}</code></div></div>
+        <div class="box"><div class="lbl">Web Root Path</div><div class="val"><code>{{SITE_ROOT}}</code></div></div>
+        <div class="box"><div class="lbl">Installed At (UTC)</div><div class="val"><code>{{INSTALLED_AT}}</code></div></div>
+      </div>
+      <a class="btn" href="https://{{CA_DOMAIN}}/index.php">Return to CA Portal</a>
+    </div>
+  </main>
+</body>
+</html>
+PHP
+
+# Template 2: Diagnostic Clinic Portal (PHP)
+sudo tee /usr/local/share/pki-templates/diagnostic-clinic/index.php > /dev/null << 'PHP'
+<?php
+$host = htmlspecialchars($_SERVER['HTTP_HOST'] ?? '{{DOMAIN}}', ENT_QUOTES, 'UTF-8');
+$tlsProto = htmlspecialchars($_SERVER['SSL_PROTOCOL'] ?? 'TLSv1.3', ENT_QUOTES, 'UTF-8');
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><?php echo $host; ?> — Clinical Health Portal</title>
+  <style>
+    body{margin:0;background:#0b1120;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif;line-height:1.55}
+    .bar{background:#0f172a;border-bottom:1px solid #1e293b;padding:14px 22px;display:flex;justify-content:space-between;align-items:center}
+    .wrap{max-width:940px;margin:26px auto;padding:0 18px}
+    .hero{background:linear-gradient(135deg,#0f172a,#132a3e);border:1px solid #263248;border-radius:12px;padding:24px;margin-bottom:16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+    .card{background:#111827;border:1px solid #263248;border-radius:10px;padding:18px}
+    .tag{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:rgba(52,211,153,.15);color:#34d399;border:1px solid rgba(52,211,153,.35)}
+    code{background:#050811;color:#38bdf8;padding:2px 6px;border-radius:4px;font-size:12px}
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <strong><?php echo $host; ?> &bull; Clinical Diagnostics Branch</strong>
+    <span class="tag">Verified <?php echo $tlsProto; ?> ({{TIER}} Sub-CA)</span>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <h1 style="margin:0 0 8px;color:#fff;">Secure Patient &amp; Diagnostic Node: <?php echo $host; ?></h1>
+      <p style="margin:0;color:#94a3b8;">Encrypted communications verified via serial <code>{{SERIAL}}</code>. Universal <code>diagnostic-clinic</code> PHP template deployed at <code>{{SITE_ROOT}}</code>.</p>
+    </section>
+    <div class="grid">
+      <div class="card"><h3 style="margin-top:0;color:#fff;">Patient Records</h3><p style="color:#94a3b8;margin-bottom:0;">Protected by strict TLS 1.2/1.3 transport encryption with verified X.509 certificate chain.</p></div>
+      <div class="card"><h3 style="margin-top:0;color:#fff;">Lab Telemetry</h3><p style="color:#94a3b8;margin-bottom:0;">Certificate Path: <code>{{CERT_PATH}}</code><br>Apache VHost: <code>{{VHOST_PATH}}</code></p></div>
+      <div class="card"><h3 style="margin-top:0;color:#fff;">CA Governance</h3><p style="color:#94a3b8;margin-bottom:0;">Issued by <code>{{CA_DOMAIN}}</code> on <code>{{INSTALLED_AT}}</code>.</p></div>
+    </div>
+  </main>
+</body>
+</html>
+PHP
+
+# Template 3: Business / SaaS App (PHP)
+sudo tee /usr/local/share/pki-templates/business-app/index.php > /dev/null << 'PHP'
+<?php
+$host = htmlspecialchars($_SERVER['HTTP_HOST'] ?? '{{DOMAIN}}', ENT_QUOTES, 'UTF-8');
+$tlsProto = htmlspecialchars($_SERVER['SSL_PROTOCOL'] ?? 'TLSv1.3', ENT_QUOTES, 'UTF-8');
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><?php echo $host; ?> — Secure Web Application</title>
+  <style>
+    body{margin:0;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;line-height:1.6}
+    .nav{background:#ffffff;border-bottom:1px solid #e2e8f0;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+    .wrap{max-width:900px;margin:32px auto;padding:0 18px}
+    .hero{background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:28px;box-shadow:0 6px 20px rgba(15,23,42,.06);margin-bottom:18px}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#dcfce7;color:#166534}
+    .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:18px}
+    .tile{background:#f1f5f9;border-radius:8px;padding:12px;font-size:13px}
+    code{background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:12px}
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <strong><?php echo $host; ?></strong>
+    <span class="pill">HTTPS Trusted (<?php echo $tlsProto; ?>)</span>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <h1 style="margin:0 0 8px;">Welcome to <?php echo $host; ?></h1>
+      <p style="margin:0;color:#475569;">This application is live over HTTPS using a signed certificate (<code>{{TIER}}</code> Sub-CA, Serial <code>{{SERIAL}}</code>) installed on the Client system.</p>
+      <div class="meta">
+        <div class="tile"><strong>Document Root</strong><br><code>{{SITE_ROOT}}</code></div>
+        <div class="tile"><strong>Certificate File</strong><br><code>{{CERT_PATH}}</code></div>
+        <div class="tile"><strong>Private Key File</strong><br><code>{{KEY_PATH}}</code></div>
+        <div class="tile"><strong>Provisioned (UTC)</strong><br><code>{{INSTALLED_AT}}</code></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
+PHP
+
+# Template 4: Pure Static HTML5 (No PHP)
+sudo tee /usr/local/share/pki-templates/static-html/index.html > /dev/null << 'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{DOMAIN}} — Static HTTPS Site</title>
+  <style>
+    body{margin:0;padding:36px 18px;background:#0b1120;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif}
+    .card{max-width:780px;margin:auto;background:#111827;border:1px solid #263248;border-radius:12px;padding:28px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+    .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(52,211,153,.15);color:#34d399;border:1px solid rgba(52,211,153,.35)}
+    code{background:#050811;color:#38bdf8;padding:2px 6px;border-radius:5px;border:1px solid #1e293b;font-size:12px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+    .box{background:#1a2335;border:1px solid #263248;border-radius:8px;padding:12px;font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">Static HTML5 &bull; TLS Verified ({{TIER}} Sub-CA)</span>
+    <h1 style="margin:12px 0 8px;color:#fff;">Welcome to {{DOMAIN}}</h1>
+    <p style="color:#94a3b8;">This static <code>index.html</code> website was provisioned automatically from the Client VM universal template library.</p>
+    <div class="grid">
+      <div class="box"><strong>Certificate Serial</strong><br><code>{{SERIAL}}</code></div>
+      <div class="box"><strong>Installed (UTC)</strong><br><code>{{INSTALLED_AT}}</code></div>
+      <div class="box"><strong>Certificate Chain</strong><br><code>{{CERT_PATH}}</code></div>
+      <div class="box"><strong>Web Root</strong><br><code>{{SITE_ROOT}}/index.html</code></div>
+    </div>
+  </div>
+</body>
+</html>
+HTML
+
+ln -sfn /usr/local/share/pki-templates "$HOME/client-certs/templates"
+
+# Client-side config defaults so pki-client-install always knows the Lab Domain & Server IP
+sudo mkdir -p /etc/dhrubotara-client
+cat << EOF | sudo tee /etc/dhrubotara-client/config.env > /dev/null
+LAB_DOMAIN="$DOMAIN"
+SERVER_IP="$SERVER_IP"
+CLIENT_IP="$CLIENT_IP"
+EOF
+
+# Universal Client Certificate & Website Installer CLI
+sudo tee /usr/local/bin/pki-client-install > /dev/null << 'INSTALLER_EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+DOMAIN_IN=""
+TIER_IN=""
+SERIAL_IN=""
+CA_URL_IN=""
+TOK_IN=""
+TPL_IN="modern-portal"
+CERT_PATH_IN=""
+KEY_PATH_IN=""
+AUTO_YES=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --domain) DOMAIN_IN="${2:-}"; shift 2 ;;
+        --tier)   TIER_IN="${2:-}"; shift 2 ;;
+        --serial) SERIAL_IN="${2:-}"; shift 2 ;;
+        --ca)     CA_URL_IN="${2:-}"; shift 2 ;;
+        --tok)    TOK_IN="${2:-}"; shift 2 ;;
+        --tpl)    TPL_IN="${2:-}"; shift 2 ;;
+        --cert)   CERT_PATH_IN="${2:-}"; shift 2 ;;
+        --key)    KEY_PATH_IN="${2:-}"; shift 2 ;;
+        -y|--yes) AUTO_YES=1; shift ;;
+        *) echo "Unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+LAB_DOMAIN="dhrubotara.test"
+SERVER_IP="192.168.56.3"
+[[ -f /etc/dhrubotara-client/config.env ]] && source /etc/dhrubotara-client/config.env
+
+echo -e "${CYAN}=================================================================${NC}"
+echo -e "${BOLD}${CYAN}   Dhrubotara PKI — Client Certificate & Website Installer       ${NC}"
+echo -e "${CYAN}=================================================================${NC}"
+
+if [[ -z "$DOMAIN_IN" ]]; then
+    read -rp "Enter domain name (e.g., myshop.test): " DOMAIN_IN
+fi
+DOMAIN_IN="${DOMAIN_IN,,}"
+if [[ ! "$DOMAIN_IN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; then
+    echo -e "${RED}[ERROR] Invalid domain name: '$DOMAIN_IN'${NC}" >&2
+    exit 2
+fi
+
+for RESERVED in "$LAB_DOMAIN" "www.$LAB_DOMAIN" "ca.$LAB_DOMAIN" "portal.$LAB_DOMAIN" "doctor.$LAB_DOMAIN" "upload.$LAB_DOMAIN" "revoke-demo.$LAB_DOMAIN" "client.$LAB_DOMAIN" "e2e-test.$LAB_DOMAIN" "local-demo.test" "www.local-demo.test"; do
+    if [[ "$DOMAIN_IN" == "$RESERVED" ]]; then
+        echo -e "${RED}[ERROR] '$DOMAIN_IN' is a core Server VM lab domain and cannot be overridden locally.${NC}" >&2
+        exit 2
+    fi
+done
+
+TIER_IN="${TIER_IN^^}"
+[[ "$TIER_IN" =~ ^(DV|OV|EV)$ ]] || TIER_IN="DV"
+SERIAL_IN="${SERIAL_IN^^}"
+[[ -z "$SERIAL_IN" ]] && SERIAL_IN="LOCAL"
+[[ "$TPL_IN" =~ ^(modern-portal|diagnostic-clinic|business-app|static-html)$ ]] || TPL_IN="modern-portal"
+
+CERT_DEST="/etc/ssl/certs/client-${DOMAIN_IN}-chain.pem"
+KEY_DEST="/etc/ssl/private/client-${DOMAIN_IN}.key"
+SITE_ROOT="/var/www/client-sites/${DOMAIN_IN}"
+VHOST_PATH="/etc/apache2/sites-available/client-${DOMAIN_IN}-ssl.conf"
+DNS_CONF="/etc/dnsmasq.d/client-sites.conf"
+BACKUP_DIR="$HOME/client-certs/issued/${DOMAIN_IN}"
+
+echo ""
+echo -e "${BOLD}Installation Plan & Target File Locations:${NC}"
+echo -e "  Domain URL:         ${CYAN}https://${DOMAIN_IN}/${NC}"
+echo -e "  Sub-CA / Serial:    ${CYAN}${TIER_IN} / ${SERIAL_IN}${NC}"
+echo -e "  Universal Template: ${CYAN}${TPL_IN}${NC} (from /usr/local/share/pki-templates/${TPL_IN})"
+echo -e "  Certificate Chain:  ${YELLOW}${CERT_DEST}${NC}"
+echo -e "  Private Key:        ${YELLOW}${KEY_DEST}${NC}"
+echo -e "  Website Root:       ${YELLOW}${SITE_ROOT}/${NC}"
+echo -e "  Apache2 HTTPS Site: ${YELLOW}${VHOST_PATH}${NC} (bound to 127.0.0.1:443)"
+echo -e "  Local Split-DNS:    ${YELLOW}${DNS_CONF}${NC} (address=/${DOMAIN_IN}/127.0.0.1)"
+echo -e "  User Backup Copy:   ${YELLOW}${BACKUP_DIR}/${NC}"
+echo ""
+
+if [[ "$AUTO_YES" -ne 1 ]]; then
+    read -rp "Are you sure you want to install this certificate and provision https://${DOMAIN_IN}? [y/N]: " CONFIRM
+    if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}Cancelled by user. No files were modified.${NC}"
+        exit 0
+    fi
+fi
+
+# Template choice if interactive
+if [[ "$AUTO_YES" -ne 1 ]]; then
+    echo ""
+    echo "Select Universal Website Template [current: $TPL_IN]:"
+    echo "  1) modern-portal      (Dark PKI Portal - index.php)"
+    echo "  2) diagnostic-clinic  (Clinical Health Node - index.php)"
+    echo "  3) business-app       (Corporate / SaaS Light UI - index.php)"
+    echo "  4) static-html        (Pure Static HTML5 - index.html)"
+    read -rp "Choice [1-4, Enter to keep $TPL_IN]: " TPL_CH
+    case "$TPL_CH" in
+        1) TPL_IN="modern-portal" ;;
+        2) TPL_IN="diagnostic-clinic" ;;
+        3) TPL_IN="business-app" ;;
+        4) TPL_IN="static-html" ;;
+    esac
+fi
+
+TMP_WORK=$(mktemp -d)
+trap 'rm -rf "$TMP_WORK"' EXIT
+CERT_SRC=""
+
+# 1. Locate or fetch Certificate Chain (.pem)
+if [[ -n "$CERT_PATH_IN" && -f "$CERT_PATH_IN" ]]; then
+    CERT_SRC="$CERT_PATH_IN"
+else
+    for CAND in \
+        "$HOME/Downloads/${DOMAIN_IN}-chain.pem" \
+        "$HOME/Downloads/${TIER_IN}_${SERIAL_IN}_bundle.pem" \
+        "$HOME/Downloads/${DOMAIN_IN}.crt" \
+        "$HOME/client-certs/${DOMAIN_IN}-chain.pem" \
+        "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"; do
+        if [[ -s "$CAND" ]] && openssl x509 -in "$CAND" -noout >/dev/null 2>&1; then
+            CERT_SRC="$CAND"
+            break
+        fi
+    done
+fi
+
+if [[ -z "$CERT_SRC" && -n "$TOK_IN" ]]; then
+    FETCH_HOST="${CA_URL_IN:-https://${LAB_DOMAIN}}"
+    FETCH_URL="${FETCH_HOST%/}/index.php?dl_tok=${TOK_IN}&serial=${SERIAL_IN}&tier=${TIER_IN}"
+    echo -e "\n${CYAN}[STEP]${NC} Downloading signed certificate bundle from CA Portal..."
+    if curl -fsSL "$FETCH_URL" -o "$TMP_WORK/fetched-chain.pem" 2>/dev/null || \
+       curl -fsSLk "$FETCH_URL" -o "$TMP_WORK/fetched-chain.pem" 2>/dev/null; then
+        if openssl x509 -in "$TMP_WORK/fetched-chain.pem" -noout >/dev/null 2>&1; then
+            CERT_SRC="$TMP_WORK/fetched-chain.pem"
+            echo -e "${GREEN}[OK]${NC} Certificate chain downloaded and verified."
+        fi
+    fi
+fi
+
+while [[ -z "$CERT_SRC" ]]; do
+    read -rp "Enter path to full-chain certificate (.pem/.crt): " USER_CERT
+    USER_CERT="${USER_CERT/#\~/$HOME}"
+    if [[ -s "$USER_CERT" ]] && openssl x509 -in "$USER_CERT" -noout >/dev/null 2>&1; then
+        CERT_SRC="$USER_CERT"
+    else
+        echo -e "${RED}Invalid or unreadable X.509 certificate file.${NC}"
+    fi
+done
+
+CERT_PUB_HASH=$(openssl x509 -in "$CERT_SRC" -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
+ACTUAL_SERIAL=$(openssl x509 -in "$CERT_SRC" -serial -noout 2>/dev/null | sed 's/^serial=//' | tr '[:lower:]' '[:upper:]')
+[[ -n "$ACTUAL_SERIAL" ]] && SERIAL_IN="$ACTUAL_SERIAL"
+
+# 2. Locate & cryptographically match Private Key (.key)
+KEY_SRC=""
+match_key() {
+    local kfile="$1"
+    [[ -s "$kfile" ]] || return 1
+    local khash
+    khash=$(openssl pkey -in "$kfile" -pubout -outform DER 2>/dev/null | sha256sum | awk '{print $1}' || true)
+    [[ -n "$khash" && "$khash" == "$CERT_PUB_HASH" ]]
+}
+
+if [[ -n "$KEY_PATH_IN" ]] && match_key "$KEY_PATH_IN"; then
+    KEY_SRC="$KEY_PATH_IN"
+else
+    shopt -s nullglob
+    for K in "$HOME/Downloads"/*.key "$HOME/client-certs"/*.key "$BACKUP_DIR"/*.key "./"*.key; do
+        if match_key "$K"; then
+            KEY_SRC="$K"
+            echo -e "${GREEN}[OK]${NC} Auto-matched private key (pubkey SHA-256 verified): $KEY_SRC"
+            break
+        fi
+    done
+    shopt -u nullglob
+fi
+
+while [[ -z "$KEY_SRC" ]]; do
+    echo -e "${YELLOW}[INFO]${NC} Private key for ${DOMAIN_IN} was not found automatically in ~/Downloads or ~/client-certs."
+    read -rp "Enter path to matching unencrypted private key (.key): " USER_KEY
+    USER_KEY="${USER_KEY/#\~/$HOME}"
+    if match_key "$USER_KEY"; then
+        KEY_SRC="$USER_KEY"
+        echo -e "${GREEN}[OK]${NC} Private key matches certificate public key!"
+    else
+        echo -e "${RED}Key file missing, encrypted, or does not match the certificate's public key.${NC}"
+    fi
+done
+
+# 3. Install Cert, Key, Universal Template, Apache VHost & dnsmasq
+echo -e "\n${CYAN}[STEP]${NC} Installing certificate, private key, template, Apache HTTPS & DNS (sudo)..."
+sudo -v
+sudo install -d -o root -g root -m 755 "$SITE_ROOT" /etc/ssl/certs /etc/ssl/private
+sudo install -m 644 -o root -g root "$CERT_SRC" "$CERT_DEST"
+sudo install -m 600 -o root -g root "$KEY_SRC" "$KEY_DEST"
+
+mkdir -p "$BACKUP_DIR"
+cp "$CERT_SRC" "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"
+cp "$KEY_SRC" "$BACKUP_DIR/${DOMAIN_IN}.key"
+chmod 600 "$BACKUP_DIR/${DOMAIN_IN}.key"
+
+TPL_DIR="/usr/local/share/pki-templates/${TPL_IN}"
+sudo cp -r "$TPL_DIR"/. "$SITE_ROOT"/
+NOW_UTC=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+
+sudo python3 - "$SITE_ROOT" "$DOMAIN_IN" "$TIER_IN" "$SERIAL_IN" "$LAB_DOMAIN" "$NOW_UTC" "$CERT_DEST" "$KEY_DEST" "$VHOST_PATH" << 'PYEOF'
+import sys
+from pathlib import Path
+
+site_root, domain, tier, serial, ca_dom, now_utc, cert_dest, key_dest, vhost_path = sys.argv[1:10]
+repls = {
+    "{{DOMAIN}}": domain,
+    "{{TIER}}": tier,
+    "{{SERIAL}}": serial,
+    "{{CA_DOMAIN}}": ca_dom,
+    "{{INSTALLED_AT}}": now_utc,
+    "{{CERT_PATH}}": cert_dest,
+    "{{KEY_PATH}}": key_dest,
+    "{{SITE_ROOT}}": site_root,
+    "{{VHOST_PATH}}": vhost_path,
+}
+for p in Path(site_root).rglob("*"):
+    if p.is_file() and p.suffix in (".php", ".html", ".htm", ".css"):
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        for k, v in repls.items():
+            txt = txt.replace(k, v)
+        p.write_text(txt, encoding="utf-8")
+PYEOF
+
+sudo chown -R root:www-data "$SITE_ROOT"
+sudo chmod 755 "$SITE_ROOT"
+sudo find "$SITE_ROOT" -type f -exec chmod 644 {} +
+
+sudo tee "$VHOST_PATH" > /dev/null << APACHE
+<VirtualHost 127.0.0.1:443>
+    ServerName ${DOMAIN_IN}
+    ServerAlias www.${DOMAIN_IN}
+    DocumentRoot ${SITE_ROOT}
+    SSLEngine on
+    SSLCertificateFile ${CERT_DEST}
+    SSLCertificateKeyFile ${KEY_DEST}
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLOptions +StdEnvVars
+    Header always set Strict-Transport-Security "max-age=31536000"
+    <Directory ${SITE_ROOT}>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+APACHE
+
+sudo a2ensite "$(basename "$VHOST_PATH")" >/dev/null
+sudo apache2ctl configtest
+sudo systemctl enable --now apache2 >/dev/null
+sudo systemctl reload apache2
+
+# Local split-DNS entry (127.0.0.1) so https://<domain> resolves cleanly in browser
+sudo touch "$DNS_CONF"
+sudo python3 - "$DNS_CONF" "$DOMAIN_IN" << 'PYEOF'
+import sys
+from pathlib import Path
+conf, dom = Path(sys.argv[1]), sys.argv[2]
+lines = [l for l in conf.read_text().splitlines() if l.strip() and f"/{dom}/" not in l and f"/www.{dom}/" not in l]
+lines.append(f"address=/{dom}/127.0.0.1")
+lines.append(f"address=/www.{dom}/127.0.0.1")
+conf.write_text("\n".join(lines) + "\n")
+PYEOF
+sudo systemctl restart dnsmasq
+
+echo -e "\n${CYAN}[STEP]${NC} Verifying DNS & live TLS handshake..."
+echo "  -> DNS (${DOMAIN_IN}): $(dig +short "${DOMAIN_IN}" 2>/dev/null | head -n 1 || true)"
+openssl s_client -connect "${DOMAIN_IN}:443" -servername "${DOMAIN_IN}" \
+    -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error </dev/null 2>/dev/null \
+    | grep -E "Protocol|Cipher|Verify return code" || true
+
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "https://${DOMAIN_IN}/" || echo "000")
+echo -e "  -> HTTPS GET https://${DOMAIN_IN}/ -> HTTP ${HTTP_CODE}"
+
+echo ""
+echo -e "${GREEN}=================================================================${NC}"
+echo -e "${GREEN}   INSTALLATION COMPLETE: https://${DOMAIN_IN}/                  ${NC}"
+echo -e "${GREEN}=================================================================${NC}"
+echo -e "  Website URL:        ${CYAN}https://${DOMAIN_IN}/${NC}"
+echo -e "  Template Used:      ${TPL_IN}"
+echo -e "  Document Root:      ${SITE_ROOT}"
+echo -e "  Certificate Chain:  ${CERT_DEST}"
+echo -e "  Private Key:        ${KEY_DEST}"
+echo -e "  Apache2 VHost:      ${VHOST_PATH}"
+echo -e "  dnsmasq Mapping:    ${DNS_CONF}"
+echo -e "  Backup Copy:        ${BACKUP_DIR}"
+echo ""
+
+if [[ "$AUTO_YES" -ne 1 ]]; then
+    read -rp "Open https://${DOMAIN_IN}/ in your browser now? [Y/n]: " OPEN_BR
+    OPEN_BR="${OPEN_BR:-Y}"
+    if [[ "$OPEN_BR" =~ ^[Yy]$ ]]; then
+        BROWSER=$(command -v firefox-esr || command -v firefox || command -v librewolf || command -v chromium || command -v xdg-open || true)
+        [[ -n "$BROWSER" ]] && nohup "$BROWSER" "https://${DOMAIN_IN}/" >/dev/null 2>&1 &
+    fi
+fi
+INSTALLER_EOF
+sudo chmod 755 /usr/local/bin/pki-client-install
+
+# Safe URI handler launcher for pki-install://install?domain=...&tier=...&serial=...&ca=...&tok=...&tpl=...
+sudo tee /usr/local/bin/pki-terminal-launcher > /dev/null << 'LAUNCHER_EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+RAW_URI="${1:-}"
+PARSED_ENV=$(python3 - "$RAW_URI" << 'PYEOF'
+import sys, re, urllib.parse
+
+raw = sys.argv[1] if len(sys.argv) > 1 else ""
+u = urllib.parse.urlparse(raw)
+if u.scheme != "pki-install":
+    sys.exit(2)
+q = urllib.parse.parse_qs(u.query, keep_blank_values=False)
+
+def get1(k, pat, default=""):
+    v = (q.get(k) or [default])[0].strip()
+    if v and not re.fullmatch(pat, v):
+        sys.exit(3)
+    return v
+
+domain = get1("domain", r"([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}")
+tier   = get1("tier", r"(DV|OV|EV|dv|ov|ev)", "DV").upper()
+serial = get1("serial", r"[0-9A-Fa-f]{1,64}", "LOCAL").upper()
+ca     = get1("ca", r"https?://[a-zA-Z0-9._:-]+", "")
+tok    = get1("tok", r"[0-9a-fA-F]{32,128}\.[0-9]{1,12}", "")
+tpl    = get1("tpl", r"(modern-portal|diagnostic-clinic|business-app|static-html)", "modern-portal")
+
+if not domain:
+    sys.exit(4)
+
+print(f"DOMAIN={domain}")
+print(f"TIER={tier}")
+print(f"SERIAL={serial}")
+print(f"CA={ca}")
+print(f"TOK={tok}")
+print(f"TPL={tpl}")
+PYEOF
+)
+
+eval "$PARSED_ENV"
+
+WRAPPER=$(mktemp /tmp/pki-run-XXXXXX.sh)
+cat << EOF > "$WRAPPER"
+#!/usr/bin/env bash
+/usr/local/bin/pki-client-install --domain '$DOMAIN' --tier '$TIER' --serial '$SERIAL' --ca '$CA' --tok '$TOK' --tpl '$TPL' || true
+echo ""
+read -rp "Press Enter to close this window..." _
+rm -f '$WRAPPER'
+EOF
+chmod 755 "$WRAPPER"
+
+for TERM_BIN in x-terminal-emulator xfce4-terminal lxterminal qterminal mate-terminal gnome-terminal konsole terminator tilix xterm; do
+    if command -v "$TERM_BIN" &>/dev/null; then
+        case "$TERM_BIN" in
+            gnome-terminal|tilix)
+                exec "$TERM_BIN" -- "$WRAPPER"
+                ;;
+            *)
+                exec "$TERM_BIN" -e "$WRAPPER"
+                ;;
+        esac
+    fi
+done
+
+echo "No graphical terminal emulator found; running in current shell."
+exec bash "$WRAPPER"
+LAUNCHER_EOF
+sudo chmod 755 /usr/local/bin/pki-terminal-launcher
+
+sudo tee /usr/share/applications/pki-client-install.desktop > /dev/null << 'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Dhrubotara PKI Certificate Installer
+Comment=Confirm and install signed TLS certificates and universal web templates
+Exec=/usr/local/bin/pki-terminal-launcher %u
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/pki-install;
+EOF
+
+sudo update-desktop-database /usr/share/applications 2>/dev/null || true
+xdg-mime default pki-client-install.desktop x-scheme-handler/pki-install 2>/dev/null || true
+mkdir -p "$HOME/.config"
+touch "$HOME/.config/mimeapps.list"
+python3 - "$HOME/.config/mimeapps.list" << 'PYEOF'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+txt = p.read_text() if p.exists() else ""
+entry = "x-scheme-handler/pki-install=pki-client-install.desktop"
+if "[Default Applications]" not in txt:
+    txt = txt.rstrip() + ("\n\n" if txt.strip() else "") + "[Default Applications]\n" + entry + "\n"
+elif "x-scheme-handler/pki-install=" not in txt:
+    txt = txt.replace("[Default Applications]\n", "[Default Applications]\n" + entry + "\n", 1)
+p.write_text(txt)
+PYEOF
+ok "Phase 5 complete: Universal templates, local 127.0.0.1:443 HTTPS host & pki-install:// launcher ready."
+
+# ==============================================================================
 # CREATE VIVA QUICK-DEMO HELPER SCRIPT (~/client-certs/viva_demo.sh)
 # ==============================================================================
 log "Creating interactive Viva Quick-Demo Helper at $HOME/client-certs/viva_demo.sh..."
@@ -591,7 +1265,8 @@ echo "9)  Open Revoked Demo Site (https://local-demo.test) in Browser"
 echo "10) Open an Issued Domain (e.g. newsub.\$DOMAIN) in Browser"
 echo "11) Verify SSH Port Migration (22 refused / \$SSH_PORT open) & Run Nmap Audit"
 echo "12) Safe Rate-Limited IDS Trigger Test (hping3 SYN/ICMP — no --flood)"
-read -rp "Choose option [1-12]: " OPT
+echo "13) Install Signed Cert & Universal Website Locally (pki-client-install)"
+read -rp "Choose option [1-13]: " OPT
 
 case "\$OPT" in
   1)
@@ -713,6 +1388,9 @@ case "\$OPT" in
       echo "hping3 not installed. Install with: sudo apt install -y hping3"
     fi
     ;;
+  13)
+    /usr/local/bin/pki-client-install
+    ;;
   *)
     echo "Invalid option."
     ;;
@@ -728,5 +1406,7 @@ echo "  - NAT Interface (${NAT_DEV:-auto}):   Internet + upstream DNS preserved"
 echo "  - Host-Only Interface (${HO_DEV:-eth1}): ${CLIENT_IP}/24 (never-default=yes)"
 echo "  - Split-DNS (dnsmasq):          *.${DOMAIN} -> ${SERVER_IP} | Internet -> upstream/8.8.8.8"
 echo "  - Server Hardened SSH Port:     ${SSH_PORT}"
+echo "  - Universal Site Templates:     $HOME/client-certs/templates -> /usr/local/share/pki-templates"
+echo "  - Client Cert & Site Installer: /usr/local/bin/pki-client-install (pki-install:// URI active)"
 echo "  - Live Viva Demo Helper Menu:   $HOME/client-certs/viva_demo.sh"
 echo ""
