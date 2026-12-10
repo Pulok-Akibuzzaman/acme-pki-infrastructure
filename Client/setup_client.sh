@@ -133,6 +133,12 @@ done
 sudo pkill -f "openssl ocsp" 2>/dev/null || true
 sudo pkill -f "auto_defense.sh" 2>/dev/null || true
 
+if [[ -d /etc/apache2/sites-enabled ]]; then
+    for SITE_CONF in /etc/apache2/sites-enabled/*.conf; do
+        [[ -e "$SITE_CONF" ]] && sudo a2dissite "$(basename "$SITE_CONF")" >/dev/null 2>&1 || true
+    done
+fi
+
 if command -v ufw &>/dev/null; then
     sudo ufw --force disable 2>/dev/null || true
     echo "  -> Disabled Server UFW rules on Client VM"
@@ -239,6 +245,8 @@ echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debc
 DEBIAN_FRONTEND=noninteractive sudo apt install -y \
     curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq \
     apache2 libapache2-mod-php php
+# Stop apache2 right after apt postinst so port 80 remains free for step-cli ACME --standalone; Phase 5 starts it on 127.0.0.1:443 only
+sudo systemctl stop apache2 2>/dev/null || true
 # Install Nmap & hping3 (used for firewall & IDS verification tests)
 DEBIAN_FRONTEND=noninteractive sudo apt install -y nmap hping3 2>/dev/null || warn "nmap or hping3 unavailable in apt repo; skipping optional packet tools."
 sudo usermod -aG wireshark "$USER" 2>/dev/null || warn "Could not add $USER to wireshark group (capture as root or run dpkg-reconfigure wireshark-common later)."

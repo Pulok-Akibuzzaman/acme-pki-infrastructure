@@ -1478,9 +1478,27 @@ sudo tee /etc/apache2/sites-available/local-demo.test-ssl.conf > /dev/null << 'E
 </VirtualHost>
 EOF
 
+# Helper to combine all Sub-CA PEM CRLs for Apache mTLS SSLCARevocationFile (must exist before enabling upload vhost)
+sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
+  > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
+chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
+EOF
+sudo chmod 755 /usr/local/bin/rebuild_combined_crl.sh
+
+for TIER in dv ov ev; do
+    openssl ca -config "$HOME/pki/${TIER}subca/openssl.cnf" -gencrl -out "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl"
+    sudo cp "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl" "/var/www/html/crl/${TIER}subca.crl"
+done
+sudo /usr/local/bin/rebuild_combined_crl.sh
+
+sudo apt install -y php libapache2-mod-php php-sqlite3 php-mbstring
 sudo a2ensite "$DOMAIN-ssl.conf" "portal.$DOMAIN-ssl.conf" "doctor.$DOMAIN-ssl.conf" "upload.$DOMAIN-ssl.conf" "revoke-demo.$DOMAIN-ssl.conf" local-demo.test-ssl.conf
 sudo apache2ctl configtest
-sudo systemctl enable --now apache2 2>/dev/null || sudo systemctl restart apache2
+sudo systemctl enable apache2 >/dev/null 2>&1 || true
+sudo systemctl restart apache2
 
 # Append-only SHA-256 Issuance Audit Log + Policy Alerts (Extension X4)
 sudo tee /usr/local/bin/pki_audit_log.sh > /dev/null << 'EOF'
@@ -1504,16 +1522,6 @@ if [[ "$EVENT" == "POLICY_ALERT" || "$EVENT" == "AI_THREAT_BLOCKED" ]]; then
 fi
 EOF
 sudo chmod 755 /usr/local/bin/pki_audit_log.sh
-
-# Helper to combine all Sub-CA PEM CRLs for Apache mTLS SSLCARevocationFile
-sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
-  > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
-chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
-EOF
-sudo chmod 755 /usr/local/bin/rebuild_combined_crl.sh
 
 # Revoke System Helper: revokes cert, updates CRL, restarts matching tier OCSP, removes HTTPS vhost!
 sudo tee /usr/local/bin/revoke_and_disable_https.sh > /dev/null << EOF
@@ -1739,8 +1747,6 @@ sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
 www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
 EOF
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
-
-sudo apt install -y php libapache2-mod-php php-sqlite3 php-mbstring
 
 # Generate a real, valid PDF file for /var/www/html/instructions.pdf
 sudo python3 - "$DOMAIN" "$SERVER_IP" << 'PYEOF'
@@ -3716,7 +3722,10 @@ EOF
 
 write_portal_index_php
 php -l /var/www/html/index.php
+php -l /var/www/doctor/index.php
+php -l /var/www/upload/index.php
 sudo apache2ctl configtest
+sudo systemctl reload apache2
 ok "Apache2 HTTPS, OCSP Stapling, local-demo.test & Modernized CA Portal deployed."
 
 # ==============================================================================
