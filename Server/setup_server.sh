@@ -241,7 +241,7 @@ fi
 # ==============================================================================
 log "Phase 3: Installing and configuring Apache2, BIND9 DNS, and Hardened OpenSSH (Port $SSH_PORT)..."
 sudo apt install -y apache2 curl bind9 bind9-utils bind9-doc bind9-dnsutils openssh-server libnss3-tools python3 sqlite3
-sudo systemctl enable --now apache2
+sudo systemctl enable apache2 >/dev/null 2>&1 || true
 sudo systemctl enable --now named 2>/dev/null || sudo systemctl start named
 
 # Harden OpenSSH (migrate off port 22 -> $SSH_PORT, PermitRootLogin no, AllowUsers $USER)
@@ -660,6 +660,28 @@ ok "Wildcard certificate (with Must-Staple) & revoked local-demo.test certificat
 # PHASE 6: Apache2 Strict TLS 1.2/1.3, HSTS, mTLS, Modern UI Portals & Helpers
 # ==============================================================================
 log "Phase 6: Configuring Apache2 TLS 1.2/1.3, HSTS, OCSP Stapling, mTLS & Modern Web Portals..."
+# Reset ports.conf and stale VirtualHosts from any prior/cloned installation
+sudo tee /etc/apache2/ports.conf > /dev/null << 'EOF'
+Listen 80
+
+<IfModule ssl_module>
+	Listen 443
+</IfModule>
+
+<IfModule mod_gnutls.c>
+	Listen 443
+</IfModule>
+EOF
+for OLD_SITE in /etc/apache2/sites-enabled/*.conf; do
+    [[ -e "$OLD_SITE" ]] || continue
+    BASE_S=$(basename "$OLD_SITE")
+    [[ "$BASE_S" == "000-default.conf" ]] || sudo a2dissite "$BASE_S" >/dev/null 2>&1 || true
+done
+sudo a2ensite 000-default.conf >/dev/null 2>&1 || true
+sudo tee /etc/apache2/conf-available/servername.conf > /dev/null << EOF
+ServerName $DOMAIN
+EOF
+sudo a2enconf servername >/dev/null 2>&1 || true
 sudo cp "$HOME/pki/wildcard-$DOMAIN-chain.pem" "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
 sudo cp "$HOME/pki/wildcard-$DOMAIN.key" "/etc/ssl/private/wildcard-$DOMAIN.key"
 sudo chmod 644 "/etc/ssl/certs/wildcard-$DOMAIN-chain.pem"
@@ -798,6 +820,7 @@ th { background: var(--surface-2); color: #f8fafc; font-size: 12px; text-transfo
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
 .badge-v { background: var(--green-dim); color: var(--green); border: 1px solid rgba(52,211,153,0.35); }
 .badge-r { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248,113,113,0.35); }
+.badge-amber { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(251,191,36,0.35); }
 .badge-info { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
 .tab-btn { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; margin: 0; }
@@ -947,6 +970,9 @@ cat << EOF | sudo tee /var/www/portal/index.html > /dev/null
         <a href="https://$DOM/index.php">CA Portal</a>
         <a href="/" class="active">Patient Portal</a>
         <a href="https://doctor.$DOM/">Doctor Verifier</a>
+        <a href="https://upload.$DOM/">Branch mTLS</a>
+        <a href="https://revoke-demo.$DOM/">Revoke Demo</a>
+        <a href="https://local-demo.test/" class="danger-link">Pre-Revoked</a>
       </nav>
     </div>
   </header>
@@ -1018,6 +1044,11 @@ cat << EOF | sudo tee /var/www/revoke-demo/index.html > /dev/null
       <nav class="nav">
         <a href="https://$DOM/home.html">Lab Home</a>
         <a href="https://$DOM/index.php">CA Admin Portal</a>
+        <a href="https://portal.$DOM/">Patient Portal</a>
+        <a href="https://doctor.$DOM/">Doctor Verifier</a>
+        <a href="https://upload.$DOM/">Branch mTLS</a>
+        <a href="/" class="active">Revoke Demo</a>
+        <a href="https://local-demo.test/" class="danger-link">Pre-Revoked</a>
       </nav>
     </div>
   </header>
@@ -1048,6 +1079,11 @@ cat << EOF | sudo tee /var/www/local-demo/index.html > /dev/null
       <nav class="nav">
         <a href="https://$DOM/home.html">Lab Home</a>
         <a href="https://$DOM/index.php">CA Portal</a>
+        <a href="https://portal.$DOM/">Patient Portal</a>
+        <a href="https://doctor.$DOM/">Doctor Verifier</a>
+        <a href="https://upload.$DOM/">Branch mTLS</a>
+        <a href="https://revoke-demo.$DOM/">Revoke Demo</a>
+        <a href="/" class="danger-link active">Pre-Revoked</a>
       </nav>
     </div>
   </header>
@@ -1181,9 +1217,13 @@ if (isset(\$_POST['sample_case'])) {
       <div class="brand">Referring Doctor Verifier <span class="brand-pill">doctor.$DOMAIN</span></div>
       <nav class="nav">
         <a href="https://$DOMAIN/home.html">Lab Home</a>
+        <a href="https://$DOMAIN/index.php">CA Portal</a>
         <a href="https://portal.$DOMAIN/">Patient Portal</a>
         <a href="/" class="active">Doctor Verifier</a>
-        <a href="https://$DOMAIN/index.php">CA Portal</a>
+        <a href="https://$DOMAIN/index.php?tab=certs">Certificates</a>
+        <a href="https://upload.$DOMAIN/">Branch mTLS</a>
+        <a href="https://revoke-demo.$DOMAIN/">Revoke Demo</a>
+        <a href="https://local-demo.test/" class="danger-link">Pre-Revoked</a>
       </nav>
     </div>
   </header>
@@ -1280,7 +1320,11 @@ if (\$_SERVER['REQUEST_METHOD'] === 'POST') {
       <nav class="nav">
         <a href="https://$DOMAIN/home.html">Lab Home</a>
         <a href="https://$DOMAIN/index.php">CA Portal</a>
-        <a href="/" class="active">Branch Upload</a>
+        <a href="https://portal.$DOMAIN/">Patient Portal</a>
+        <a href="https://doctor.$DOMAIN/">Doctor Verifier</a>
+        <a href="/" class="active">Branch mTLS</a>
+        <a href="https://revoke-demo.$DOMAIN/">Revoke Demo</a>
+        <a href="https://local-demo.test/" class="danger-link">Pre-Revoked</a>
       </nav>
     </div>
   </header>
@@ -1303,6 +1347,14 @@ if (\$_SERVER['REQUEST_METHOD'] === 'POST') {
         <label>Synthetic Payload</label>
         <input type="text" name="payload" value="CBC sample batch (synthetic)" required>
         <button type="submit" class="btn-green">Upload Sample Registration</button>
+      </form>
+    </div>
+    <details class="compact">
+      <summary>How to Test mTLS Rejection Cases (Missing / Rogue CA / Revoked / Expired / Wrong EKU)</summary>
+      <p style="color:var(--muted);margin:8px 0 6px;">Run Option <code>3</code> in <code>~/client-certs/viva_demo.sh</code> on your Client VM, or test manually with curl:</p>
+      <pre>curl --cert ~/client-certs/mtls/branch1-valid.crt --key ~/client-certs/mtls/branch1-valid.key \
+  -X POST -d "sample_id=SMP-01&amp;payload=synthetic" https://upload.$DOMAIN/</pre>
+    </details>
       </form>
     </div>
   </main>
@@ -1427,6 +1479,8 @@ sudo tee /etc/apache2/sites-available/local-demo.test-ssl.conf > /dev/null << 'E
 EOF
 
 sudo a2ensite "$DOMAIN-ssl.conf" "portal.$DOMAIN-ssl.conf" "doctor.$DOMAIN-ssl.conf" "upload.$DOMAIN-ssl.conf" "revoke-demo.$DOMAIN-ssl.conf" local-demo.test-ssl.conf
+sudo apache2ctl configtest
+sudo systemctl enable --now apache2 2>/dev/null || sudo systemctl restart apache2
 
 # Append-only SHA-256 Issuance Audit Log + Policy Alerts (Extension X4)
 sudo tee /usr/local/bin/pki_audit_log.sh > /dev/null << 'EOF'
@@ -1534,10 +1588,19 @@ for TIER in dv ov ev; do
         awk -F'\t' -v s="\$SER" '\$1=="V" && \$4==s {ok=1} END{exit !ok}' "$HOME/pki/\${TIER}subca/index.txt" || continue
         END_STR=\$(openssl x509 -in "\$CRT" -enddate -noout | cut -d= -f2)
         END_TS=\$(date -u -d "\$END_STR" +%s 2>/dev/null || echo 0)
-        REM_DAYS=\$(( (END_TS - NOW) / 86400 ))
-        if [[ "\$REM_DAYS" -le "\$WARN_DAYS" ]]; then
+        REM_SECS=\$(( END_TS - NOW ))
+        REM_DAYS=\$(( REM_SECS / 86400 ))
+        if [[ "\$REM_SECS" -le 0 ]]; then
             SUBJ=\$(openssl x509 -in "\$CRT" -subject -noout | sed 's/subject=//')
-            echo "[EXPIRY-WARNING] tier=\${TIER^^} serial=\$SER days_left=\$REM_DAYS expires='\$END_STR' \$SUBJ" >> "\$OUT"
+            echo "[EXPIRED] tier=\${TIER^^} serial=\$SER expired='\$END_STR' \$SUBJ" >> "\$OUT"
+        elif [[ "\$REM_DAYS" -le "\$WARN_DAYS" ]]; then
+            SUBJ=\$(openssl x509 -in "\$CRT" -subject -noout | sed 's/subject=//')
+            if [[ "\$REM_DAYS" -eq 0 ]]; then
+                REM_MINS=\$(( (REM_SECS + 59) / 60 ))
+                echo "[EXPIRY-WARNING] tier=\${TIER^^} serial=\$SER time_left=\${REM_MINS}m expires='\$END_STR' \$SUBJ" >> "\$OUT"
+            else
+                echo "[EXPIRY-WARNING] tier=\${TIER^^} serial=\$SER days_left=\$REM_DAYS expires='\$END_STR' \$SUBJ" >> "\$OUT"
+            fi
         fi
     done
 done
@@ -2004,6 +2067,7 @@ $issued_tier     = "";
 $issued_serial   = "";
 $issued_cert_type = "";
 $issued_domain   = "";
+$issued_expiry_label = "";
 $deployed_domain = "";
 $pgp_out         = "";
 $pgp_sigs        = "";
@@ -2025,6 +2089,25 @@ function pki_tail_lines($path, $limit = 25) {
     if (!$lines) return '';
     if (count($lines) > $limit) $lines = array_slice($lines, -$limit);
     return implode("\n", $lines);
+}
+
+function pki_parse_openssl_time(string $raw): int {
+    $raw = trim($raw);
+    if (preg_match('/^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/', $raw, $m)) {
+        $yr = ((int)$m[1] >= 50 ? 1900 : 2000) + (int)$m[1];
+        return (int)gmmktime((int)$m[4], (int)$m[5], (int)$m[6], (int)$m[2], (int)$m[3], $yr);
+    }
+    if (preg_match('/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/', $raw, $m)) {
+        return (int)gmmktime((int)$m[4], (int)$m[5], (int)$m[6], (int)$m[2], (int)$m[3], (int)$m[1]);
+    }
+    return 0;
+}
+
+function pki_format_remaining(int $secs): string {
+    if ($secs <= 0) return 'Expired';
+    if ($secs < 3600) return max(1, (int)ceil($secs / 60)) . 'm left';
+    if ($secs < 86400) return max(1, (int)floor($secs / 3600)) . 'h left';
+    return max(1, (int)floor($secs / 86400)) . 'd left';
 }
 
 if (isset($_GET['logout'])) {
@@ -2354,13 +2437,19 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
     if (!isset($tiers[$tier])) $tier = 'DV';
     $tcfg = $tiers[$tier];
 
-    $cert_type   = $_POST['cert_type'] ?? 'server_cert';
-    $csr_pem     = trim($_POST['csr_pem'] ?? '');
-    $san_input   = trim($_POST['san'] ?? '');
-    $must_staple = !empty($_POST['must_staple']);
-    $days_req    = max(1, (int)($_POST['days_req'] ?? 365));
-    $urgent_req  = !empty($_POST['urgent_override']);
-    $dual_pin    = trim($_POST['dual_pin'] ?? '');
+    $cert_type     = $_POST['cert_type'] ?? 'server_cert';
+    $csr_pem       = trim($_POST['csr_pem'] ?? '');
+    $san_input     = trim($_POST['san'] ?? '');
+    $must_staple   = !empty($_POST['must_staple']);
+    $validity_unit = $_POST['validity_unit'] ?? 'days';
+    if (!in_array($validity_unit, ['minutes', 'hours', 'days'], true)) $validity_unit = 'days';
+    $validity_val  = max(1, (int)($_POST['validity_val'] ?? ($_POST['days_req'] ?? 365)));
+    $unit_mult     = ($validity_unit === 'minutes') ? 60 : (($validity_unit === 'hours') ? 3600 : 86400);
+    $total_secs    = $validity_val * $unit_mult;
+    $days_equiv    = (int)ceil($total_secs / 86400);
+    $dur_label     = $validity_val . ' ' . ($validity_val === 1 ? rtrim($validity_unit, 's') : $validity_unit);
+    $urgent_req    = !empty($_POST['urgent_override']);
+    $dual_pin      = trim($_POST['dual_pin'] ?? '');
 
     if (empty($csr_pem)) {
         $msg = "Error: Please paste a valid PEM CSR."; $msg_cls = "err";
@@ -2369,10 +2458,10 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
         $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'AI_THREAT_BLOCKED', '-', 'Urgent request blocked without dual-approval PIN')")->execute([$uname]);
         $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency certificate issuance requires 2nd IT Officer Dual-Approval PIN. Attempt logged!";
         $msg_cls = "err";
-    } elseif ($days_req > 365 && $dual_pin !== '2026') {
-        shell_exec("sudo /usr/local/bin/pki_audit_log.sh POLICY_ALERT " . escapeshellarg("user=$uname days_requested=$days_req exceeds_365d_policy"));
-        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'POLICY_ALERT', '-', ?)")->execute([$uname, "Requested {$days_req}d > 365d without PIN"]);
-        $msg = "POLICY ALERT (Extension X4): Requested validity ($days_req days) exceeds 365-day policy without Dual-Approval PIN. Blocked and logged!";
+    } elseif ($total_secs > (365 * 86400) && $dual_pin !== '2026') {
+        shell_exec("sudo /usr/local/bin/pki_audit_log.sh POLICY_ALERT " . escapeshellarg("user=$uname requested=$dur_label exceeds_365d_policy"));
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'POLICY_ALERT', '-', ?)")->execute([$uname, "Requested {$dur_label} > 365d without PIN"]);
+        $msg = "POLICY ALERT (Extension X4): Requested validity ($dur_label) exceeds 365-day policy without Dual-Approval PIN. Blocked and logged!";
         $msg_cls = "err";
     } else {
         // Verify CSR cryptographically via proc_open (no shell interpolation)
@@ -2424,7 +2513,16 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
             if ($san_str !== '' && $cert_type === 'server_cert') $ext_content .= "subjectAltName = $san_str\n";
             file_put_contents($tmp_ext, $ext_content);
 
-            $cmd = "openssl ca -batch -days $days_req -config " . escapeshellarg($tcfg['cnf'])
+            if ($validity_unit === 'minutes' || $validity_unit === 'hours') {
+                $now_ts    = time();
+                $start_utc = gmdate('YmdHis\Z', $now_ts - 30);
+                $end_utc   = gmdate('YmdHis\Z', $now_ts + $total_secs);
+                $val_flags = "-startdate " . escapeshellarg($start_utc) . " -enddate " . escapeshellarg($end_utc);
+            } else {
+                $val_flags = "-days " . min(3650, max(1, $validity_val));
+            }
+
+            $cmd = "openssl ca -batch $val_flags -config " . escapeshellarg($tcfg['cnf'])
                  . " -in " . escapeshellarg($tmp_csr)
                  . " -out " . escapeshellarg($tmp_crt)
                  . " -extfile " . escapeshellarg($tmp_ext) . " 2>&1";
@@ -2440,13 +2538,15 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
                 $serial_raw = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -serial -noout 2>/dev/null"));
                 $serial_hex = strtoupper(str_replace("serial=", "", $serial_raw));
                 $subj_raw   = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
+                $end_raw    = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -enddate -noout 2>/dev/null"));
+                $issued_expiry_label = str_replace("notAfter=", "", $end_raw);
 
                 if (!empty($serial_hex)) {
                     $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, cert_type, created_at) VALUES (?, ?, ?, ?, ?, ?)")
                        ->execute([$serial_hex, $uid, $tier, $subj_raw, $cert_type, gmdate('Y-m-d H:i:s') . ' UTC']);
                     $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'ISSUED', ?, ?)")
-                       ->execute([$uname, "$tier:$serial_hex", "Issued $cert_type for CN=$csr_cn ({$days_req}d)"]);
-                    shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type days=$days_req user=$uname cn=$csr_cn"));
+                       ->execute([$uname, "$tier:$serial_hex", "Issued $cert_type for CN=$csr_cn ($dur_label)"]);
+                    shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type validity=$dur_label user=$uname cn=$csr_cn"));
                     shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
                 }
                 $issued_serial    = $serial_hex;
@@ -2454,7 +2554,7 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
                 if ($cert_type === 'server_cert' && preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $csr_cn) && strpos($csr_cn, '*') === false) {
                     $issued_domain = strtolower($csr_cn);
                 }
-                $msg = "Certificate (Serial: $serial_hex, Profile: $cert_type) issued to '$uname' under $tier Sub-CA."; $msg_cls = "ok";
+                $msg = "Certificate (Serial: $serial_hex, Validity: $dur_label, Expires: $issued_expiry_label) issued to '$uname' under $tier Sub-CA."; $msg_cls = "ok";
 
                 // Optional automatic website deployment: admin only, serverAuth profile only.
                 $deploy_key = trim($_POST['deploy_key'] ?? '');
@@ -2660,20 +2760,27 @@ if ($logged_in) {
                                 $cn_host = $cand;
                             }
                         }
-                        $ctype = $ctypes["$tname:$ser"] ?? 'server_cert';
+                        $ctype   = $ctypes["$tname:$ser"] ?? 'server_cert';
+                        $exp_ts  = pki_parse_openssl_time($parts[1]);
+                        $rem_s   = $exp_ts > 0 ? ($exp_ts - time()) : 0;
+                        $is_exp  = ($parts[0] === 'V' && $exp_ts > 0 && $rem_s <= 14 * 86400);
                         $records[] = [
-                            'status'    => $parts[0],
-                            'expiry'    => $parts[1],
-                            'revoked'   => $parts[2],
-                            'serial'    => $ser,
-                            'owner'     => $owner_user,
-                            'tier'      => $tname,
-                            'subject'   => $parts[5],
-                            'domain'    => $hosted["$tname:$ser"] ?? '',
-                            'cn_host'   => $cn_host,
-                            'cert_type' => $ctype,
-                            'dl_tok'    => pki_make_dl_token($tname, $ser),
-                            'can_dl'    => ($owner_user !== 'system/cli' || $urole === 'admin')
+                            'status'     => $parts[0],
+                            'expiry'     => $parts[1],
+                            'exp_human'  => $exp_ts > 0 ? gmdate('Y-m-d H:i', $exp_ts) . ' UTC' : $parts[1],
+                            'exp_rem'    => $exp_ts > 0 ? pki_format_remaining($rem_s) : '',
+                            'is_expired' => ($exp_ts > 0 && $rem_s <= 0),
+                            'is_exp_soon'=> $is_exp,
+                            'revoked'    => $parts[2],
+                            'serial'     => $ser,
+                            'owner'      => $owner_user,
+                            'tier'       => $tname,
+                            'subject'    => $parts[5],
+                            'domain'     => $hosted["$tname:$ser"] ?? '',
+                            'cn_host'    => $cn_host,
+                            'cert_type'  => $ctype,
+                            'dl_tok'     => pki_make_dl_token($tname, $ser),
+                            'can_dl'     => ($owner_user !== 'system/cli' || $urole === 'admin')
                         ];
                     }
                 }
@@ -2684,12 +2791,17 @@ if ($logged_in) {
 $audit_rows = $logged_in ? $db->query("SELECT * FROM audit_log ORDER BY id DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC) : [];
 $cnt_valid = 0;
 $cnt_revoked = 0;
+$cnt_exp_records = 0;
 foreach ($records as $rec) {
-    if ($rec['status'] === 'V') $cnt_valid++;
-    else $cnt_revoked++;
+    if ($rec['status'] === 'V') {
+        $cnt_valid++;
+        if (!empty($rec['is_exp_soon'])) $cnt_exp_records++;
+    } else {
+        $cnt_revoked++;
+    }
 }
 $exp_raw = trim(pki_tail_lines('/var/log/pki-audit/expiry_warnings.log', 50));
-$cnt_expiring = $exp_raw !== '' ? count(array_filter(explode("\n", $exp_raw))) : 0;
+$cnt_expiring = max($cnt_exp_records, $exp_raw !== '' ? count(array_filter(explode("\n", $exp_raw))) : 0);
 $csrf = csrf_token();
 ?>
 <!DOCTYPE html>
@@ -2733,14 +2845,60 @@ $csrf = csrf_token();
     const tr = document.getElementById('cert-tr')?.value || 'ALL';
     document.querySelectorAll('#cert-tbody tr[data-status]').forEach(row => {
       const okQ = !q || row.textContent.toLowerCase().includes(q);
-      const okS = st === 'ALL' || row.dataset.status === st;
+      const okS = st === 'ALL' || (st === 'EXP' ? row.dataset.exp === '1' : row.dataset.status === st);
       const okT = tr === 'ALL' || row.dataset.tier === tr;
       row.style.display = (okQ && okS && okT) ? '' : 'none';
     });
   }
 
   // Pure Browser-Side WebCrypto API Keypair & PKCS#10 CSR Builder (Key NEVER leaves browser)
-  const wcState = { privPem: '', cn: 'site' };
+  const wcState = { privPem: '', cn: 'site', sanTouched: false };
+  try {
+    const savedPriv = sessionStorage.getItem('pki_wc_priv');
+    const savedCn   = sessionStorage.getItem('pki_wc_cn');
+    if (savedPriv && savedCn) {
+      wcState.privPem = savedPriv;
+      wcState.cn = savedCn;
+    }
+  } catch (_) {}
+
+  function syncWebCryptoSan() {
+    if (wcState.sanTouched) return;
+    const cnEl = document.getElementById('wc_cn');
+    const sanEl = document.getElementById('wc_san');
+    if (!cnEl || !sanEl) return;
+    const v = cnEl.value.trim();
+    if (!v) return;
+    sanEl.value = (v.startsWith('www.') || v.startsWith('*.')) ? v : (v + ', www.' + v);
+  }
+
+  function applyValidityPreset() {
+    const sel = document.getElementById('validity_preset');
+    const valEl = document.getElementById('validity_val');
+    const unitEl = document.getElementById('validity_unit');
+    const customRow = document.getElementById('custom_validity_row');
+    if (!sel || !valEl || !unitEl) return;
+    const v = sel.value;
+    if (v === 'custom') {
+      if (customRow) customRow.style.display = 'grid';
+      return;
+    }
+    if (customRow) customRow.style.display = 'none';
+    const m = v.match(/^(\d+)([mhd])$/);
+    if (m) {
+      valEl.value = m[1];
+      unitEl.value = m[2] === 'm' ? 'minutes' : (m[2] === 'h' ? 'hours' : 'days');
+    }
+  }
+
+  function openExpiryTestPreset() {
+    switchWorkspace('issue');
+    const sel = document.getElementById('validity_preset');
+    if (sel) {
+      sel.value = '5m';
+      applyValidityPreset();
+    }
+  }
   function derLen(n) {
     if (n < 0x80) return new Uint8Array([n]);
     const bytes = [];
@@ -2812,6 +2970,10 @@ $csrf = csrf_token();
       const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
       wcState.privPem = pemWrap('PRIVATE KEY', pkcs8);
       wcState.cn = cn.replace(/[^a-zA-Z0-9._-]/g, '_');
+      try {
+        sessionStorage.setItem('pki_wc_priv', wcState.privPem);
+        sessionStorage.setItem('pki_wc_cn', wcState.cn);
+      } catch (_) {}
 
       const subj = tlv(0x30, concatU8(
         rdn([0x55,0x04,0x06], c, 0x13),
@@ -3033,9 +3195,15 @@ $csrf = csrf_token();
       <div class="hero">
         <div>
           <h1>Dhrubotara CA &amp; Certificate Portal</h1>
-          <p>Sign in as administrator or subscriber to issue TLS/mTLS/CMS certificates, verify live portals, or inspect revocation status.</p>
+          <p>Sign in as administrator or subscriber to issue TLS/mTLS/CMS certificates (5 minutes to 365+ days), host websites with universal templates, or inspect revocation status.</p>
         </div>
         <span class="badge badge-v">TLS 1.2/1.3 &bull; Argon2id</span>
+      </div>
+      <div class="flow-strip" style="margin-bottom:14px;">
+        <span class="flow-step">1. Register or Sign In</span><span>&rarr;</span>
+        <span class="flow-step">2. Generate Key &amp; CSR (Browser WebCrypto)</span><span>&rarr;</span>
+        <span class="flow-step">3. Sign Cert (5m Test to 365d)</span><span>&rarr;</span>
+        <span class="flow-step">4. Click &ldquo;Install / Host&rdquo; to Launch HTTPS Site</span>
       </div>
       <div class="grid-2">
         <div class="card">
@@ -3073,9 +3241,9 @@ $csrf = csrf_token();
           </form>
         </div>
       </div>
-      <details class="compact">
-        <summary>Public Trust Anchors, CRLs &amp; Setup Guide</summary>
-        <div style="margin-top:10px;">
+      <div class="card">
+        <h2>Public Trust Anchors, CRLs &amp; Setup Guide</h2>
+        <div style="margin-top:6px;">
           <a class="btn btn-sm" href="?download=rootca">Root CA (.crt)</a>
           <a class="btn btn-sm btn-ghost" href="?download=dvsubca">DV Sub-CA</a>
           <a class="btn btn-sm btn-ghost" href="?download=ovsubca">OV Sub-CA</a>
@@ -3086,7 +3254,7 @@ $csrf = csrf_token();
           <a class="btn btn-sm btn-ghost" href="/server-pgp.asc">Server PGP</a>
           <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
         </div>
-      </details>
+      </div>
     <?php endif; ?>
   <?php else: ?>
     <div class="ws-bar" role="tablist">
@@ -3134,7 +3302,8 @@ $csrf = csrf_token();
             <a class="btn btn-sm btn-green" href="/instructions.pdf">Install Guide (.pdf)</a>
           </div>
           <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
-          <button type="button" onclick="switchWorkspace('issue')">Issue / WebCrypto CSR &rarr;</button>
+          <button type="button" onclick="switchWorkspace('issue')">Issue New Domain / CSR &rarr;</button>
+          <button type="button" class="btn-amber" onclick="openExpiryTestPreset()">Test 5-Min Expiry Cert &rarr;</button>
           <button type="button" class="btn-green" onclick="switchWorkspace('certs')">Manage &amp; Revoke Certs &rarr;</button>
           <button type="button" class="btn-ghost" onclick="switchWorkspace('logs')">PGP &amp; Audit Logs &rarr;</button>
         </div>
@@ -3145,7 +3314,7 @@ $csrf = csrf_token();
     <section id="ws-issue" class="ws-pane <?= $active_tab === 'issue' ? 'active' : '' ?>">
     <?php if (!empty($chain_out)): ?>
       <div class="card" style="border-color:var(--green);">
-        <h2>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA) <span class="badge badge-v">Ready to Download</span></h2>
+        <h2>Issued Full Chain Bundle (Leaf + <?= htmlspecialchars($issued_tier) ?>SubCA + RootCA) <span class="badge badge-v">Ready<?php if ($issued_expiry_label !== ''): ?> &bull; Expires <?= htmlspecialchars($issued_expiry_label) ?><?php endif; ?></span></h2>
         <?php if (!empty($deployed_domain)): ?>
           <div class="alert ok">Auto-Deployed BIND9 + Apache HTTPS: <a href="https://<?= htmlspecialchars($deployed_domain, ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><strong>https://<?= htmlspecialchars($deployed_domain) ?>/index.php</strong></a></div>
         <?php endif; ?>
@@ -3154,15 +3323,17 @@ $csrf = csrf_token();
         <textarea id="subca_box" style="display:none;" readonly><?= htmlspecialchars($subca_out) ?></textarea>
         <textarea id="root_box" style="display:none;" readonly><?= htmlspecialchars($rootca_crt) ?></textarea>
         <div>
-          <button type="button" class="btn-green btn-sm" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Full Chain (.pem)</button>
-          <button type="button" class="btn-sm" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
-          <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
-          <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
           <?php if ($issued_cert_type === 'server_cert' && $issued_domain !== '' && $issued_serial !== ''): ?>
             <button type="button" class="btn-amber btn-sm" onclick="openInstallModal('<?= htmlspecialchars($issued_domain, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_tier, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_serial, ENT_QUOTES) ?>','<?= htmlspecialchars(pki_make_dl_token($issued_tier, $issued_serial), ENT_QUOTES) ?>','chain_box')">Install Cert &amp; Host Site (<?= htmlspecialchars($issued_domain) ?>)</button>
             <a class="btn btn-sm btn-ghost" href="https://<?= htmlspecialchars($issued_domain, ENT_QUOTES) ?>/" target="_blank" rel="noopener">Visit https://<?= htmlspecialchars($issued_domain) ?>/ &rarr;</a>
           <?php endif; ?>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Full Chain (.pem)</button>
+          <button type="button" id="issued_dl_key_btn" class="btn-sm" style="display:none;" onclick="downloadBrowserPrivKey()">Download Private Key (.key)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('leaf_box', '<?= htmlspecialchars($issued_cn) ?>.crt')">Leaf Cert (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('subca_box', '<?= htmlspecialchars(strtolower($issued_tier)) ?>subca.crt')">Sub-CA (.crt)</button>
+          <button type="button" class="btn-sm btn-ghost" onclick="dlText('root_box', 'rootca.crt')">Root CA (.crt)</button>
         </div>
+        <script>if (wcState && wcState.privPem) { const b = document.getElementById('issued_dl_key_btn'); if (b) b.style.display = 'inline-flex'; }</script>
         <?php if (!empty($decoded_info)): ?>
           <details class="compact"><summary>Inspect Decoded X.509 Output</summary><pre><?= htmlspecialchars($decoded_info) ?></pre></details>
         <?php endif; ?>
@@ -3194,12 +3365,12 @@ $csrf = csrf_token();
               </select>
             </div>
             <div>
-              <label>Common Name (CN)</label>
-              <input type="text" id="wc_cn" value="app.<?= htmlspecialchars($lab_domain) ?>">
+              <label>Common Name / Domain (CN)</label>
+              <input type="text" id="wc_cn" value="app.<?= htmlspecialchars($lab_domain) ?>" oninput="syncWebCryptoSan()">
             </div>
           </div>
-          <label>Subject Alternative Names (comma-separated)</label>
-          <input type="text" id="wc_san" value="app.<?= htmlspecialchars($lab_domain) ?>, www.app.<?= htmlspecialchars($lab_domain) ?>">
+          <label>Subject Alternative Names (auto-synced with CN)</label>
+          <input type="text" id="wc_san" value="app.<?= htmlspecialchars($lab_domain) ?>, www.app.<?= htmlspecialchars($lab_domain) ?>" oninput="wcState.sanTouched=true;">
           <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;">
             <div><label>Organization (O)</label><input type="text" id="wc_org" value="Dhrubotara Diagnostics Ltd"></div>
             <div><label>State (ST)</label><input type="text" id="wc_st" value="Dhaka"></div>
@@ -3314,10 +3485,34 @@ $csrf = csrf_token();
               </select>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;">
-            <div><label>Days (&le;365)</label><input type="number" name="days_req" value="365" min="1" max="3650"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label>Validity / Expiry Window</label>
+              <select id="validity_preset" onchange="applyValidityPreset()">
+                <option value="365d">365 Days (Standard 1 Year)</option>
+                <option value="5m">5 Minutes (Live Expiry Test)</option>
+                <option value="1m">1 Minute (Instant Expiry Test)</option>
+                <option value="15m">15 Minutes (Short Test)</option>
+                <option value="1h">1 Hour</option>
+                <option value="1d">1 Day (Triggers &le;14d Warning)</option>
+                <option value="7d">7 Days (Triggers &le;14d Warning)</option>
+                <option value="custom">Custom (Minutes / Hours / Days)</option>
+              </select>
+            </div>
             <div><label>SANs</label><input type="text" id="submit_csr_san" name="san" placeholder="e.g., <?= htmlspecialchars($lab_domain) ?>, *.<?= htmlspecialchars($lab_domain) ?>"></div>
           </div>
+          <div id="custom_validity_row" style="display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+            <div><label>Duration Value</label><input type="number" id="validity_val" name="validity_val" value="365" min="1" max="525600"></div>
+            <div>
+              <label>Unit</label>
+              <select id="validity_unit" name="validity_unit">
+                <option value="days" selected>Days</option>
+                <option value="hours">Hours</option>
+                <option value="minutes">Minutes</option>
+              </select>
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">Tip: Pick <strong>5 Minutes</strong> or <strong>1 Minute</strong> to test certificate expiration immediately without waiting days.</div>
           <label style="font-weight:normal;margin-top:8px;"><input type="checkbox" name="must_staple" value="1"> Include OCSP Must-Staple (<code>tlsfeature=status_request</code>)</label>
           <label>PEM Certificate Signing Request (CSR)</label>
           <textarea id="submit_csr_pem" name="csr_pem" rows="4" placeholder="Paste CSR or click 'Generate Keypair & Fill CSR'..."><?= htmlspecialchars($gen_csr) ?></textarea>
@@ -3345,6 +3540,7 @@ $csrf = csrf_token();
         <select id="cert-st" onchange="filterCertTable()">
           <option value="ALL">All Status</option>
           <option value="V">Valid Only</option>
+          <option value="EXP">Expiring / Expired</option>
           <option value="R">Revoked Only</option>
         </select>
         <select id="cert-tr" onchange="filterCertTable()">
@@ -3364,12 +3560,22 @@ $csrf = csrf_token();
               <tr><td colspan="8" style="color:var(--muted);">No certificates issued under your account yet.</td></tr>
             <?php else: ?>
               <?php foreach (array_reverse($records) as $r): ?>
-                <tr data-status="<?= htmlspecialchars($r['status']) ?>" data-tier="<?= htmlspecialchars($r['tier']) ?>">
-                  <td><?= $r['status'] === 'V' ? '<span class="badge badge-v">Valid</span>' : '<span class="badge badge-r">Revoked</span>' ?></td>
+                <tr data-status="<?= htmlspecialchars($r['status']) ?>" data-tier="<?= htmlspecialchars($r['tier']) ?>" data-exp="<?= !empty($r['is_exp_soon']) ? '1' : '0' ?>">
+                  <td>
+                    <?php if ($r['status'] !== 'V'): ?>
+                      <span class="badge badge-r">Revoked</span>
+                    <?php elseif (!empty($r['is_expired'])): ?>
+                      <span class="badge badge-r">Expired</span>
+                    <?php elseif (!empty($r['is_exp_soon'])): ?>
+                      <span class="badge badge-amber"><?= htmlspecialchars($r['exp_rem']) ?></span>
+                    <?php else: ?>
+                      <span class="badge badge-v">Valid</span>
+                    <?php endif; ?>
+                  </td>
                   <td><code><?= htmlspecialchars($r['serial']) ?></code></td>
                   <td><?= htmlspecialchars($r['tier']) ?></td>
                   <td><?= htmlspecialchars($r['owner']) ?></td>
-                  <td><?= htmlspecialchars($r['expiry']) ?></td>
+                  <td><?= htmlspecialchars($r['exp_human']) ?><?php if ($r['status'] === 'V' && $r['exp_rem'] !== ''): ?><div style="font-size:11px;color:var(--muted);"><?= htmlspecialchars($r['exp_rem']) ?></div><?php endif; ?></td>
                   <td style="font-size:12px;"><code><?= htmlspecialchars($r['subject']) ?></code></td>
                   <td><?php if (!empty($r['domain']) && $r['status'] === 'V'): ?><a href="https://<?= htmlspecialchars($r['domain'], ENT_QUOTES) ?>/index.php" target="_blank" rel="noopener"><?= htmlspecialchars($r['domain']) ?></a><?php elseif (!empty($r['cn_host']) && $r['status'] === 'V' && $r['cert_type'] === 'server_cert'): ?><a href="https://<?= htmlspecialchars($r['cn_host'], ENT_QUOTES) ?>/" target="_blank" rel="noopener"><?= htmlspecialchars($r['cn_host']) ?></a> <span class="badge badge-info">Client</span><?php elseif (!empty($r['domain'])): ?><span style="color:var(--red);">Disabled</span><?php else: ?><span style="color:var(--muted);">—</span><?php endif; ?></td>
                   <td style="white-space:nowrap;">
@@ -3993,6 +4199,13 @@ if head and body:
                 .replace("$ADMIN_U_B64", u_b64)
                 .replace("$ADMIN_P_B64", p_b64))
     Path("/var/www/html/index.php").write_text(head + "\n" + body + "\n")
+
+# 5. Minute-aware Expiry Scanner
+exp_sh = extract_heredoc("sudo tee /usr/local/bin/check_cert_expiry.sh > /dev/null << EOF")
+if exp_sh:
+    exp_sh = exp_sh.replace(r"\$", "$").replace("$HOME", home)
+    Path("/usr/local/bin/check_cert_expiry.sh").write_text(exp_sh + "\n")
+    Path("/usr/local/bin/check_cert_expiry.sh").chmod(0o755)
 PYEOF
 
 sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
