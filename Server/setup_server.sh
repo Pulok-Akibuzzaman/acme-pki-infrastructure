@@ -1523,6 +1523,20 @@ fi
 EOF
 sudo chmod 755 /usr/local/bin/pki_audit_log.sh
 
+# Reload matching OpenSSL OCSP responder so newly issued/renewed certs are immediately known (prevents SEC_ERROR_OCSP_UNKNOWN_CERT)
+sudo tee /usr/local/bin/reload_ocsp.sh > /dev/null << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+TIER="${1:-all}"
+case "${TIER,,}" in
+    dv)  systemctl restart cse487-ocsp.service 2>/dev/null || true ;;
+    ov)  systemctl restart cse487-ocsp-ov.service 2>/dev/null || true ;;
+    ev)  systemctl restart cse487-ocsp-ev.service 2>/dev/null || true ;;
+    all) systemctl restart cse487-ocsp.service cse487-ocsp-ov.service cse487-ocsp-ev.service 2>/dev/null || true ;;
+esac
+EOF
+sudo chmod 755 /usr/local/bin/reload_ocsp.sh
+
 # Revoke System Helper: revokes cert, updates CRL, restarts matching tier OCSP, removes HTTPS vhost!
 sudo tee /usr/local/bin/revoke_and_disable_https.sh > /dev/null << EOF
 #!/usr/bin/env bash
@@ -1744,7 +1758,7 @@ EOF
 sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
 
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh
 EOF
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 
@@ -2554,6 +2568,7 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
                        ->execute([$uname, "$tier:$serial_hex", "Issued $cert_type for CN=$csr_cn ($dur_label)"]);
                     shell_exec("sudo /usr/local/bin/pki_audit_log.sh ISSUED " . escapeshellarg("serial=$serial_hex tier=$tier type=$cert_type validity=$dur_label user=$uname cn=$csr_cn"));
                     shell_exec("sudo /usr/local/bin/check_cert_expiry.sh 2>/dev/null");
+                    shell_exec("sudo /usr/local/bin/reload_ocsp.sh " . escapeshellarg($tier) . " 2>/dev/null");
                 }
                 $issued_serial    = $serial_hex;
                 $issued_cert_type = $cert_type;
@@ -2702,6 +2717,7 @@ if ($logged_in && isset($_POST['renew_serial']) && verify_csrf()) {
             shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -revoke " . escapeshellarg($old_cert_file) . " 2>&1");
             shell_exec("openssl ca -config " . escapeshellarg($tcfg['cnf']) . " -gencrl -out " . escapeshellarg($tcfg['crl_out']) . " 2>&1");
             shell_exec("sudo /usr/local/bin/rebuild_combined_crl.sh 2>/dev/null");
+            shell_exec("sudo /usr/local/bin/reload_ocsp.sh " . escapeshellarg($tier) . " 2>/dev/null");
             shell_exec("sudo /usr/local/bin/pki_audit_log.sh RENEWED " . escapeshellarg("old=$old_serial new=$new_serial tier=$tier user=$uname"));
             $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'RENEWED', ?, ?)")
                ->execute([$uname, "$tier:$old_serial->$new_serial", "Renewed CN=$safe_cn"]);
@@ -4261,8 +4277,22 @@ if [[ -f "/etc/apache2/sites-available/upload.${DOMAIN}-ssl.conf" ]]; then
     sudo sed -i 's|SSLCARevocationFile .*|SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem|' "/etc/apache2/sites-available/upload.${DOMAIN}-ssl.conf"
 fi
 
+sudo tee /usr/local/bin/reload_ocsp.sh > /dev/null << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+TIER="${1:-all}"
+case "${TIER,,}" in
+    dv)  systemctl restart cse487-ocsp.service 2>/dev/null || true ;;
+    ov)  systemctl restart cse487-ocsp-ov.service 2>/dev/null || true ;;
+    ev)  systemctl restart cse487-ocsp-ev.service 2>/dev/null || true ;;
+    all) systemctl restart cse487-ocsp.service cse487-ocsp-ov.service cse487-ocsp-ev.service 2>/dev/null || true ;;
+esac
+EOF
+sudo chmod 755 /usr/local/bin/reload_ocsp.sh
+sudo /usr/local/bin/reload_ocsp.sh all || true
+
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'SUDOERS'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh
 SUDOERS
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 sudo visudo -cf /etc/sudoers.d/dhrubotara-pki
