@@ -365,7 +365,7 @@ POLICY_JSON=$(cat << 'PEOF'
       ]
     },
     "Preferences": {
-      "security.OCSP.enabled": 0,
+      "security.OCSP.enabled": 1,
       "security.OCSP.require": false
     }
   }
