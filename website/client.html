@@ -26,7 +26,7 @@
     <div class="page-head">
       <div>
         <h1>Client VM Configuration &amp; Commands</h1>
-        <p>Configure your pure-client dual-adapter VM (always-on NAT internet + Host-Only lab network) and click <strong>Generate Commands</strong>.</p>
+        <p>Configure your Client VM (always-on NAT internet + Host-Only lab network), click <strong>Generate Commands</strong>, and choose <strong>One-Click Setup</strong>, <strong>Manual Step-by-Step</strong>, or <strong>Reset Commands</strong>.</p>
       </div>
       <span id="sys-badge" class="badge green">Checking requirements...</span>
     </div>
@@ -101,17 +101,18 @@
             <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
             <span id="gen-msg" class="status-toast"></span>
           </div>
-          <button type="button" id="btn-copy-all" class="btn-green">Copy All Commands</button>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy Visible Commands</button>
         </div>
       </form>
     </section>
 
     <div class="toolbar">
       <div class="tabs" id="filter-tabs">
-        <button type="button" class="tab active" data-mode="all">All Commands</button>
-        <button type="button" class="tab" data-mode="quick">Quick 1-Command Setup</button>
-        <button type="button" class="tab" data-mode="manual">Manual Phases (DNS / Trust / mTLS / ACME)</button>
-        <button type="button" class="tab" data-mode="ops">Wireshark &amp; Viva Helper</button>
+        <button type="button" class="tab active" data-mode="all">All Sections</button>
+        <button type="button" class="tab" data-mode="quick">One-Click Command Setup</button>
+        <button type="button" class="tab" data-mode="manual">Manual Commands (Step-by-Step)</button>
+        <button type="button" class="tab" data-mode="reset">Reset Commands</button>
+        <button type="button" class="tab" data-mode="ops">Live Ops &amp; Verify</button>
       </div>
     </div>
 
@@ -126,13 +127,23 @@
     const msgEl = document.getElementById('gen-msg');
     let currentFilter = 'all';
     let lastGroups = [];
+    let clientPgpEmailTouched = false;
+
+    document.getElementById('c-clientPgpEmail').addEventListener('input', () => {
+      clientPgpEmailTouched = true;
+    });
+    document.getElementById('c-domain').addEventListener('input', (e) => {
+      if (clientPgpEmailTouched) return;
+      const dom = e.target.value.trim();
+      if (dom) document.getElementById('c-clientPgpEmail').value = 'client@' + dom;
+    });
 
     function buildClientGroups(c) {
       const distro = PKIWeb.DISTROS[c.vmOs] || PKIWeb.DISTROS.peppermint;
       const rev = PKIWeb.ipv4ReverseParts(c.serverIp);
       const sshCmds = c.setupSsh === 'yes'
-        ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\nssh-copy-id -p ${c.sshPort} ${c.serverUser}@${c.serverIp}`
-        : `# SSH key setup skipped (copy mTLS certs manually when testing):`;
+        ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh\n[ ! -f ~/.ssh/id_ed25519 ] && ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519\ncat << 'EOF' >> ~/.ssh/config\nHost ${c.serverIp} server\n    HostName ${c.serverIp}\n    User ${c.serverUser}\n    Port ${c.sshPort}\nEOF\nchmod 600 ~/.ssh/config\nssh-copy-id -p ${c.sshPort} ${c.serverUser}@${c.serverIp}`
+        : `# Passwordless SSH disabled — copy Server mTLS certs manually later if needed:\n# scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ~/client-certs/mtls/`;
 
       const mtlsPull = `mkdir -p ~/client-certs/mtls && chmod 700 ~/client-certs/mtls\nscp -P ${c.sshPort} -O ${c.serverUser}@${c.serverIp}:~/pki/mtls-samples/* ${c.serverUser}@${c.serverIp}:~/pki/wildcard-${c.domain}.* ~/client-certs/mtls/`;
       const mxCheck = c.vmOs === 'mx_systemd'
@@ -141,158 +152,182 @@
 
       return [
         {
-          title: 'Phase 0 — Pre-Check & Automated One-Command Client Setup',
+          title: '1. One-Click Command Setup (Automated Client VM Installer)',
           subtitle: `OS: ${distro.label} (${distro.note})`,
           items: [
             {
               mode: 'quick',
-              label: `Verify ${distro.label} Requirements, systemd & Dual NICs`,
+              label: `Pre-Check ${distro.label} Requirements, systemd & Dual NICs`,
               note: `Min ${distro.minRam}MB RAM (rec ${distro.recRam}MB), ${distro.minDisk}GB+ Disk, Browser: ${distro.browser}`,
               cmd: `grep -E '^(PRETTY_NAME|ID)=' /etc/os-release && pidof systemd >/dev/null && echo "systemd OK" && command -v apt nmcli && free -m && df -h / && ip -4 -br addr${mxCheck}`
             },
             {
               mode: 'quick',
-              label: `Install Pre-Reqs (curl, ${distro.browser}, network-manager) & Run Client Script`,
-              note: `Enter Domain=${c.domain}, ServerIP=${c.serverIp}, ClientIP=${c.clientIp}, SSH=${c.setupSsh === 'yes' ? 'y' : 'N'}`,
+              label: `One-Click Setup: Install Prerequisites & Run Automated Client Script`,
+              note: 'Configures split-DNS, trust stores, ACME, mTLS, universal site templates, pki-install:// & revocation watcher',
               cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager ${distro.browser}\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)`
             },
             {
               mode: 'quick',
-              label: 'Important After Script Completes: Refresh Wireshark Group Permission',
-              note: 'Required once for non-root packet capture (or log out and back in)',
-              cmd: `newgrp wireshark`
+              label: 'Interactive Prompt Values to Enter During One-Click Setup',
+              note: 'Generated from your form inputs above (copy/reference only)',
+              cmd: `# 1. Server primary domain:         ${c.domain}\n# 2. Server VM Host-Only IP:      ${c.serverIp}\n# 3. Client VM Host-Only IP:      ${c.clientIp}\n# 4. Server SSH Port:               ${c.sshPort}\n# 5. Passwordless SSH (${c.serverUser}):     ${c.setupSsh === 'yes' ? 'y' : 'N'}\n# 6. Client PGP Name / Email:       ${c.clientPgpName} <${c.clientPgpEmail}>\n# 7. Run Bonus Demos Now:           Y`
+            },
+            {
+              mode: 'quick',
+              label: 'Alternative: Download & Run setup_client.sh Locally + Enable Non-Root Wireshark',
+              note: 'Saves ~/setup_client.sh locally; run newgrp wireshark (or re-login) after completion',
+              cmd: `curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh -o ~/setup_client.sh\nchmod +x ~/setup_client.sh && ~/setup_client.sh\nnewgrp wireshark`
             }
           ]
         },
         {
-          title: 'Phase 1 — Pure Client Cleanup & Dual-Adapter Network Isolation',
-          subtitle: 'Ensures Host-Only never breaks NAT Internet, even on a cloned VM',
+          title: '2. Manual Commands — Phase 0 & 1: Pure Client Cleanup & Dual-Adapter Networking',
+          subtitle: `Client User: ${c.clientUser} | Client IP: ${c.clientIp}/24 | Server SSH: ${c.serverUser}@${c.serverIp}:${c.sshPort}`,
           items: [
             {
               mode: 'manual',
-              label: 'Disable Any Cloned Server Services & Set Client Hostname',
-              note: 'Safe even on fresh Client VMs',
-              cmd: `for svc in apache2 named bind9 step-ca suricata cse487-ocsp cse487-defense; do sudo systemctl disable --now "$svc" 2>/dev/null || true; done\nsudo hostnamectl set-hostname client`
+              label: 'Step 1.1 — Stop/Disable Any Leftover Server Services & Set Hostname to "client"',
+              note: 'Safe on both fresh and cloned VMs; clears stale Apache sites before Phase 2 apt install',
+              cmd: `for svc in apache2 named bind9 step-ca suricata snort cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer dhrubotara-expiry.service cse487-client-revocation.service nginx; do\n  sudo systemctl disable --now "$svc" 2>/dev/null || true\ndone\nsudo pkill -f "openssl ocsp" 2>/dev/null || true\nsudo pkill -f "auto_defense.sh" 2>/dev/null || true\n[ -d /etc/apache2/sites-enabled ] && for S in /etc/apache2/sites-enabled/*.conf; do [ -e "$S" ] && sudo a2dissite "$(basename "$S")" >/dev/null || true; done\nsudo ufw --force disable 2>/dev/null || true\nsudo hostnamectl set-hostname client\ngrep -q "127.0.1.1.*client" /etc/hosts || echo "127.0.1.1 client" | sudo tee -a /etc/hosts > /dev/null`
             },
             {
               mode: 'manual',
-              label: 'Isolate Host-Only NIC (Assign Static IP With never-default=yes)',
-              note: `Assigns ${c.clientIp}/24 to Adapter 2 while keeping Adapter 1 NAT default route`,
-              cmd: `NAT_DEV=$(ip route show default | awk '/default/ {print $5; exit}')\nHO_DEV=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(en|eth)' | grep -v "^$NAT_DEV$" | head -n 1)\nHO_CONN=$(nmcli -t -f NAME,DEVICE connection show | awk -F: -v d="$HO_DEV" '$2==d {print $1; exit}')\nsudo nmcli connection modify "$HO_CONN" ipv4.addresses "${c.clientIp}/24" ipv4.method manual ipv4.gateway "" ipv4.never-default yes ipv4.ignore-auto-dns yes ipv4.dns ""\nsudo nmcli connection up "$HO_CONN"`
+              label: `Step 1.2 — Isolate Host-Only Adapter (${c.clientIp}/24, never-default=yes) & Verify NAT Internet`,
+              note: 'Keeps Adapter 1 NAT default gateway & DNS untouched while binding Host-Only IP on Adapter 2',
+              cmd: `NAT_DEV=$(ip route show default | awk '/default/ {print $5; exit}')\nHO_DEV=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(en|eth)' | grep -v "^$NAT_DEV$" | head -n 1)\nNAT_CONN=$(nmcli -t -f NAME,DEVICE connection show --active | awk -F: -v d="$NAT_DEV" '$2==d {print $1; exit}')\n[ -n "$NAT_CONN" ] && sudo nmcli connection modify "$NAT_CONN" ipv4.method auto ipv4.ignore-auto-dns no ipv4.dns "" ipv4.never-default no && sudo nmcli connection up "$NAT_CONN" || true\nHO_CONN=$(nmcli -t -f NAME,DEVICE connection show | awk -F: -v d="$HO_DEV" '$2==d {print $1; exit}')\n[ -z "$HO_CONN" ] && HO_CONN="HostOnly-Lab" && sudo nmcli connection add type ethernet ifname "$HO_DEV" con-name "$HO_CONN"\nsudo nmcli connection modify "$HO_CONN" ipv4.addresses "${c.clientIp}/24" ipv4.method manual ipv4.gateway "" ipv4.never-default yes ipv4.ignore-auto-dns yes ipv4.dns ""\nsudo nmcli connection up "$HO_CONN"\nping -c 2 -W 3 google.com && ip -4 -br addr`
             },
             {
               mode: 'manual',
-              label: 'Set Up Passwordless SSH Key to Server VM',
-              note: `Allows pulling mTLS certs and live server logs from ${c.serverUser}@${c.serverIp}`,
+              label: 'Step 1.3 — Configure Passwordless SSH to Server VM (Optional)',
+              note: `Uses hardened SSH port ${c.sshPort} for ${c.serverUser}@${c.serverIp}`,
               cmd: sshCmds
             }
           ]
         },
         {
-          title: 'Phase 2 — Client Tools & dnsmasq Split-DNS Configuration',
-          subtitle: `Resolves *.${c.domain} via ${c.serverIp} and Internet via 10.0.2.3 / 8.8.8.8`,
+          title: '3. Manual Commands — Phase 2 & 3: Tools, Split-DNS, Trust Anchors & Firefox OCSP Policy',
+          subtitle: `Resolves *.${c.domain} via ${c.serverIp} | Trusts RootCA + ACMERootCA + Live OCSP`,
           items: [
             {
               mode: 'manual',
-              label: 'Install OpenSSL, curl, dig, netcat, libnss3-tools, gpg, dnsmasq, Wireshark, Nmap & hping3',
-              note: 'Enables non-root dumpcap automatically',
-              cmd: `sudo apt update\necho "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections\nDEBIAN_FRONTEND=noninteractive sudo apt install -y curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq\nsudo apt install -y nmap hping3 2>/dev/null || true\nsudo usermod -aG wireshark "${c.clientUser}"`
+              label: 'Step 2.1 — Install Client PKI Tools, Wireshark, dnsmasq, Nmap, hping3 & Loopback Apache/PHP',
+              note: 'Immediately stops Apache2 after apt postinst so port 80 remains free for ACME --standalone',
+              cmd: `sudo apt update\necho "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections\nDEBIAN_FRONTEND=noninteractive sudo apt install -y curl wget dnsutils netcat-openbsd apache2-utils libnss3-tools gnupg openssl wireshark dnsmasq apache2 libapache2-mod-php php\nsudo systemctl stop apache2 2>/dev/null || true\nsudo apt install -y nmap hping3 2>/dev/null || true\nsudo usermod -aG wireshark "${c.clientUser}"`
             },
             {
               mode: 'manual',
-              label: 'Configure dnsmasq Split-DNS & Lock /etc/resolv.conf',
-              note: 'Simultaneous internet + local lab resolution',
-              cmd: `sudo tee /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null << 'EOF'\nlisten-address=127.0.0.1\nbind-interfaces\nno-resolv\n# primary-domain\nserver=/${c.domain}/${c.serverIp}\nserver=/local-demo.test/${c.serverIp}\nserver=/${rev.revZone}.in-addr.arpa/${c.serverIp}\nserver=10.0.2.3\nserver=8.8.8.8\nserver=1.1.1.1\nEOF\nsudo tee /etc/NetworkManager/conf.d/99-cse487-dns.conf > /dev/null << 'EOF'\n[main]\ndns=none\nEOF\necho -e "search ${c.domain}\\nnameserver 127.0.0.1\\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf > /dev/null\nsudo systemctl reload NetworkManager 2>/dev/null || true && sudo systemctl enable --now dnsmasq && sudo systemctl restart dnsmasq`
+              label: `Step 2.2 — Configure dnsmasq Split-DNS (*.${c.domain} -> ${c.serverIp}) & /etc/resolv.conf`,
+              note: 'Simultaneous internet + private PKI domain resolution',
+              cmd: `sudo mkdir -p /etc/dnsmasq.d /etc/NetworkManager/conf.d\nsudo tee /etc/dnsmasq.d/cse487-split-dns.conf > /dev/null << 'EOF'\nlisten-address=127.0.0.1\nbind-interfaces\nno-resolv\nserver=/${c.domain}/${c.serverIp}\nserver=/local-demo.test/${c.serverIp}\nserver=/${rev.revZone}.in-addr.arpa/${c.serverIp}\nserver=10.0.2.3\nserver=8.8.8.8\nserver=1.1.1.1\nEOF\nsudo tee /etc/NetworkManager/conf.d/99-cse487-dns.conf > /dev/null << 'EOF'\n[main]\ndns=none\nEOF\nsudo systemctl reload NetworkManager 2>/dev/null || true\nsudo systemctl enable --now dnsmasq && sudo systemctl restart dnsmasq\necho -e "search ${c.domain}\\nnameserver 127.0.0.1\\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf > /dev/null\ndig +short www.${c.domain} && dig +short google.com | head -n 1`
+            },
+            {
+              mode: 'manual',
+              label: 'Step 3.1 — Download RootCA, Sub-CAs, ACME RootCA & CRL Into ~/client-certs + OS Trust Store',
+              note: 'Extracts live TLS root from Server:443 and validates TLS chain via openssl s_client',
+              cmd: `mkdir -p ~/client-certs\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\ncurl -fsSL "http://${c.serverIp}/ACMERootCA.pem" -o ~/client-certs/ACMERootCA.pem\ncurl -fsSL "http://${c.serverIp}/index.php?download=dvsubca" -o ~/client-certs/dvsubca.crt\ncurl -fsSL "http://${c.serverIp}/index.php?download=ovsubca" -o ~/client-certs/ovsubca.crt\ncurl -fsSL "http://${c.serverIp}/index.php?download=evsubca" -o ~/client-certs/evsubca.crt\ncurl -fsSL "http://${c.serverIp}/crl/dvsubca.crl" -o ~/client-certs/revoked_list.crl\nsudo install -m 644 ~/client-certs/RootCA.pem /usr/local/share/ca-certificates/ProjectRootCA.crt\nsudo install -m 644 ~/client-certs/ACMERootCA.pem /usr/local/share/ca-certificates/ACMERootCA.crt\nsudo update-ca-certificates\nopenssl s_client -connect "${c.serverIp}:443" -servername "www.${c.domain}" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error </dev/null >/dev/null && echo "OS TLS Trust OK"`
+            },
+            {
+              mode: 'manual',
+              label: 'Step 3.2 — Configure Firefox/LibreWolf policies.json (Live OCSP=1) & Browser NSS DBs',
+              note: 'Enables live OCSP checking (security.OCSP.enabled: 1) and imports roots into Firefox/LibreWolf & Chromium',
+              cmd: `POLICY_JSON='{"policies":{"Certificates":{"Install":["/usr/local/share/ca-certificates/ProjectRootCA.crt"]},"Preferences":{"security.OCSP.enabled":1,"security.OCSP.require":false}}}'\nfor D in /etc/firefox/policies /etc/librewolf/policies; do sudo mkdir -p "$D"; printf '%s\\n' "$POLICY_JSON" | sudo tee "$D/policies.json" >/dev/null; done\nfor B in /usr/lib/firefox /usr/lib/firefox-esr /usr/share/librewolf; do [ -d "$B" ] && sudo mkdir -p "$B/distribution" && printf '%s\\n' "$POLICY_JSON" | sudo tee "$B/distribution/policies.json" >/dev/null || true; done\nmkdir -p ~/.pki/nssdb\n[ ! -f ~/.pki/nssdb/cert9.db ] && certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"\ncertutil -D -n "ACME Project RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true\ncertutil -A -n "ACME Project RootCA" -t "C,," -i ~/client-certs/RootCA.pem -d "sql:$HOME/.pki/nssdb"\ncertutil -D -n "CyberSec ACME RootCA" -d "sql:$HOME/.pki/nssdb" 2>/dev/null || true\ncertutil -A -n "CyberSec ACME RootCA" -t "C,," -i ~/client-certs/ACMERootCA.pem -d "sql:$HOME/.pki/nssdb"\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do\n  [ -d "$P" ] || continue\n  certutil -D -n "ACME Project RootCA" -d "sql:$P" 2>/dev/null || true\n  certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P"\n  certutil -D -n "CyberSec ACME RootCA" -d "sql:$P" 2>/dev/null || true\n  certutil -A -n "CyberSec ACME RootCA" -t "CT,C,C" -i ~/client-certs/ACMERootCA.pem -d "sql:$P"\ndone`
             }
           ]
         },
         {
-          title: 'Phase 3 — Trust RootCA, Firefox/LibreWolf policies.json & Chrome NSS DB',
-          subtitle: 'Eliminates browser SSL warnings and enables local CRL revocation blocking',
+          title: '4. Manual Commands — Phase 4 & 5: ACME, mTLS, PGP, Universal Templates & pki-install://',
+          subtitle: 'Sets up 5-min ACME, local HTTPS templates (127.0.0.1:443), terminal installer & live revocation watcher',
           items: [
             {
               mode: 'manual',
-              label: 'Download RootCA, Sub-CAs, ACME RootCA & CRL from Server VM',
-              note: 'Stores trust anchors in ~/client-certs/',
-              cmd: `mkdir -p ~/client-certs\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\ncurl -fsSL "http://${c.serverIp}/ACMERootCA.pem" -o ~/client-certs/ACMERootCA.pem\ncurl -fsSL "http://${c.serverIp}/index.php?download=dvsubca" -o ~/client-certs/dvsubca.crt\ncurl -fsSL "http://${c.serverIp}/index.php?download=ovsubca" -o ~/client-certs/ovsubca.crt\ncurl -fsSL "http://${c.serverIp}/crl/dvsubca.crl" -o ~/client-certs/revoked_list.crl\nsudo cp ~/client-certs/RootCA.pem /usr/local/share/ca-certificates/ProjectRootCA.crt\nsudo cp ~/client-certs/ACMERootCA.pem /usr/local/share/ca-certificates/ACMERootCA.crt\nsudo update-ca-certificates`
+              label: `Step 4.1 — Install step-cli & Request 5-Minute ACME Certificate (client.${c.domain})`,
+              note: `Requires port 80 free on Client VM and DNS client.${c.domain} -> ${c.clientIp}`,
+              cmd: `if ! command -v step >/dev/null; then\n  CLI_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/smallstep/cli/releases/latest | awk -F'/' '{print $NF}')\n  CLI_PATH=$(curl -fsSL "https://github.com/smallstep/cli/releases/expanded_assets/$CLI_TAG" | grep -oE '/smallstep/cli/releases/download/[^"]+amd64\\.deb' | head -n 1)\n  curl -fL -o /tmp/step-cli.deb "https://github.com\${CLI_PATH}" && sudo dpkg -i /tmp/step-cli.deb && rm -f /tmp/step-cli.deb\nfi\nsudo step ca certificate "client.${c.domain}" ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key --provisioner acme --ca-url "https://${c.serverIp}:9000" --root ~/client-certs/ACMERootCA.pem --standalone --force\nsudo chown ${c.clientUser}:${c.clientUser} ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key\nopenssl x509 -in ~/client-certs/acme-${c.domain}.crt -noout -dates`
             },
             {
               mode: 'manual',
-              label: 'Trust CAs in Chrome/Chromium (~/.pki/nssdb) & Firefox/LibreWolf Profiles',
-              note: 'Also sets local CRL testing path in user.js',
-              cmd: `mkdir -p ~/.pki/nssdb\n[ ! -f ~/.pki/nssdb/cert9.db ] && certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"\ncertutil -A -n "ACME Project RootCA" -t "C,," -i ~/client-certs/RootCA.pem -d "sql:$HOME/.pki/nssdb"\ncertutil -A -n "CyberSec ACME RootCA" -t "C,," -i ~/client-certs/ACMERootCA.pem -d "sql:$HOME/.pki/nssdb"\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do [ -d "$P" ] && certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P" && echo -e 'user_pref("security.PKIX.crl.testing_enabled", true);\\nuser_pref("security.PKIX.crl.testing_path", "'"$HOME"'/client-certs/revoked_list.crl");' >> "$P/user.js"; done`
+              label: 'Step 4.2 — Pull Server mTLS Sample Certs, Create Rogue CA Test Cert & Client PGP Key',
+              note: `Prepares R6 upload tests and PGP identity ${c.clientPgpName} <${c.clientPgpEmail}>`,
+              cmd: `${mtlsPull}\nopenssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ~/client-certs/mtls/rogue-ca.key -out ~/client-certs/mtls/rogue-ca.crt -subj "/CN=Rogue Untrusted CA"\nopenssl req -new -newkey rsa:2048 -nodes -keyout ~/client-certs/mtls/rogue-client.key -out ~/client-certs/mtls/rogue-client.csr -subj "/CN=rogue-branch.${c.domain}"\nopenssl x509 -req -in ~/client-certs/mtls/rogue-client.csr -CA ~/client-certs/mtls/rogue-ca.crt -CAkey ~/client-certs/mtls/rogue-ca.key -CAcreateserial -out ~/client-certs/mtls/rogue-client.crt -days 30\nopenssl genrsa -out ~/client-certs/rsa-${c.domain}.key 2048 && openssl ecparam -name prime256v1 -genkey -noout -out ~/client-certs/ecc-${c.domain}.key\ngpg --batch --passphrase "" --quick-generate-key "${c.clientPgpName} <${c.clientPgpEmail}>" rsa2048 default never 2>/dev/null || true\ngpg --export -a "${c.clientPgpEmail}" > ~/client-certs/client-pgp.asc\ncurl -fsSL "http://${c.serverIp}/server-pgp.asc" -o ~/client-certs/server-pgp.asc && gpg --import ~/client-certs/server-pgp.asc`
+            },
+            {
+              mode: 'manual',
+              label: 'Step 5.1 — Configure Client Loopback Apache2 (127.0.0.1:443 Only + OCSP Stapling) & Save CA Config',
+              note: 'Port 80 stays free for ACME; stores RootCA/Sub-CAs in /etc/dhrubotara-client/ for local hosting & revocation watcher',
+              cmd: `sudo tee /etc/apache2/ports.conf > /dev/null << 'EOF'\nListen 127.0.0.1:443\nEOF\necho "ServerName localhost" | sudo tee /etc/apache2/conf-available/client-servername.conf > /dev/null\nsudo tee /etc/apache2/conf-available/client-ocsp-stapling.conf > /dev/null << 'EOF'\nSSLStaplingCache "shmcb:\${APACHE_RUN_DIR}/ssl_stapling(32768)"\nSSLStaplingResponderTimeout 5\nSSLStaplingReturnResponderErrors off\nSSLStaplingFakeTryLater off\nEOF\nsudo a2enmod ssl headers && sudo a2enconf client-servername client-ocsp-stapling\nsudo mkdir -p /var/www/client-sites/default /etc/dhrubotara-client /usr/local/share/pki-templates/{modern-portal,diagnostic-clinic,business-app,static-html}\nsudo tee /etc/dhrubotara-client/config.env > /dev/null << 'EOF'\nLAB_DOMAIN="${c.domain}"\nSERVER_IP="${c.serverIp}"\nCLIENT_IP="${c.clientIp}"\nEOF\nsudo cp ~/client-certs/RootCA.pem /etc/dhrubotara-client/RootCA.pem\nsudo cp ~/client-certs/{dv,ov,ev}subca.crt /etc/dhrubotara-client/ 2>/dev/null || true\nsudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/client-revoked-snakeoil.key -out /etc/ssl/certs/client-revoked-snakeoil.pem -subj "/CN=revoked.invalid"\nsudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/client-loopback-default.key -out /etc/ssl/certs/client-loopback-default.crt -subj "/CN=localhost"\nsudo chmod 600 /etc/ssl/private/client-*.key`
+            },
+            {
+              mode: 'manual',
+              label: 'Step 5.2 — Install Universal Templates, pki-client-install, pki-install:// Handler & Revocation Watcher',
+              note: 'Extracts exact templates, installer CLI, terminal launcher, and cse487-client-revocation.service from setup_client.sh',
+              cmd: `SRC="Client/setup_client.sh"\n[ -f "$SRC" ] || { SRC="/tmp/setup_client_extract.sh"; curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh -o "$SRC"; }\nsudo python3 - "$SRC" << 'PYEOF'\nimport sys, re\nfrom pathlib import Path\ncli = Path(sys.argv[1]).read_text()\ndef ext(marker, end):\n    m = re.search(re.escape(marker) + r"\\n(.*?)\\n" + re.escape(end), cli, re.S)\n    return m.group(1) if m else ""\nfor t, end in [("modern-portal", "PHP"), ("diagnostic-clinic", "PHP"), ("business-app", "PHP"), ("static-html", "HTML")]:\n    f = "index.html" if t == "static-html" else "index.php"\n    Path(f"/usr/local/share/pki-templates/{t}/{f}").write_text(ext(f"sudo tee /usr/local/share/pki-templates/{t}/{f} > /dev/null << '{end}'", end) + "\\n")\nfor dest, marker, end in [\n    ("/usr/local/bin/pki-client-install", "sudo tee /usr/local/bin/pki-client-install > /dev/null << 'INSTALLER_EOF'", "INSTALLER_EOF"),\n    ("/usr/local/bin/pki-terminal-launcher", "sudo tee /usr/local/bin/pki-terminal-launcher > /dev/null << 'LAUNCHER_EOF'", "LAUNCHER_EOF"),\n    ("/usr/local/bin/pki-client-revocation-watch", "sudo tee /usr/local/bin/pki-client-revocation-watch > /dev/null << 'WATCH_EOF'", "WATCH_EOF"),\n    ("/usr/share/applications/pki-client-install.desktop", "sudo tee /usr/share/applications/pki-client-install.desktop > /dev/null << 'EOF'", "EOF"),\n    ("/etc/systemd/system/cse487-client-revocation.service", "sudo tee /etc/systemd/system/cse487-client-revocation.service > /dev/null << 'EOF'", "EOF"),\n]:\n    Path(dest).write_text(ext(marker, end) + "\\n")\nPYEOF\nsudo chmod 755 /usr/local/bin/{pki-client-install,pki-terminal-launcher,pki-client-revocation-watch}\nln -sfn /usr/local/share/pki-templates ~/client-certs/templates\nsudo update-desktop-database /usr/share/applications 2>/dev/null || true\nxdg-mime default pki-client-install.desktop x-scheme-handler/pki-install 2>/dev/null || true\nsudo apache2ctl configtest && sudo systemctl enable --now apache2 cse487-client-revocation.service && sudo systemctl restart apache2`
             }
           ]
         },
         {
-          title: 'Phase 4 — mTLS Branch Client Certs, ACME CLI & PGP Setup',
-          subtitle: 'Required for Track 2 branch uploads (R6) and short-lived ACME issuance',
+          title: '5. Reset Commands (Wipe / Re-Initialize Client VM Safely)',
+          subtitle: `Configured for domain ${c.domain} and Server IP ${c.serverIp}`,
           items: [
             {
-              mode: 'manual',
-              label: 'Fetch Valid/Revoked/Expired/Wrong-Type mTLS Certs from Server VM',
-              note: 'Used to run all 5 mTLS upload tests against upload.' + c.domain,
-              cmd: mtlsPull
+              mode: 'reset',
+              label: 'Full Fresh Client Reset (Keeps apt Packages, Wipes Certs, Trust, Hosted Sites & Split-DNS)',
+              note: 'Run this before re-running setup_client.sh or after a Server Fresh reinstall',
+              cmd: `sudo systemctl stop cse487-client-revocation.service apache2 2>/dev/null || true\nsudo systemctl disable cse487-client-revocation.service 2>/dev/null || true\nrm -rf ~/client-certs\nsudo rm -rf /var/www/client-sites /etc/dhrubotara-client /usr/local/share/pki-templates\nsudo rm -f /usr/local/bin/{pki-client-install,pki-terminal-launcher,pki-client-revocation-watch} /usr/share/applications/pki-client-install.desktop /etc/systemd/system/cse487-client-revocation.service\nsudo rm -f /etc/apache2/sites-enabled/client-*.conf /etc/apache2/sites-available/client-*.conf /etc/apache2/sites-enabled/000-client-default-ssl.conf /etc/apache2/sites-available/000-client-default-ssl.conf /etc/apache2/conf-enabled/client-*.conf /etc/apache2/conf-available/client-*.conf\nsudo rm -f /etc/ssl/certs/client-*.pem /etc/ssl/certs/client-*.crt /etc/ssl/private/client-*.key\nsudo rm -f /usr/local/share/ca-certificates/{ProjectRootCA,ACMERootCA,ACME-Bangladesh-RootCA}.crt && sudo update-ca-certificates --fresh\nsudo rm -f /etc/dnsmasq.d/cse487-split-dns.conf /etc/dnsmasq.d/client-sites.conf /etc/NetworkManager/conf.d/99-cse487-dns.conf /etc/firefox/policies/policies.json /etc/librewolf/policies/policies.json\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do [ -d "$P" ] && sed -i '/security\\.PKIX\\.crl\\.testing_/d' "$P/user.js" 2>/dev/null || true; done\nsudo systemctl daemon-reload && sudo systemctl restart dnsmasq NetworkManager 2>/dev/null || true\necho "Full Fresh Client reset complete (installed packages kept)."`
             },
             {
-              mode: 'manual',
-              label: 'Generate Local Rogue Untrusted CA & Rogue Client Cert (R6 Test)',
-              note: 'Simulates an attacker uploading with an untrusted CA',
-              cmd: `openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ~/client-certs/mtls/rogue-ca.key -out ~/client-certs/mtls/rogue-ca.crt -subj "/CN=Rogue Untrusted CA"\nopenssl req -new -newkey rsa:2048 -nodes -keyout ~/client-certs/mtls/rogue-client.key -out ~/client-certs/mtls/rogue-client.csr -subj "/CN=rogue-branch.${c.domain}"\nopenssl x509 -req -in ~/client-certs/mtls/rogue-client.csr -CA ~/client-certs/mtls/rogue-ca.crt -CAkey ~/client-certs/mtls/rogue-ca.key -CAcreateserial -out ~/client-certs/mtls/rogue-client.crt -days 30`
+              mode: 'reset',
+              label: 'Reset Only Local Client-Hosted Portal Sites (/var/www/client-sites & client-*-ssl.conf)',
+              note: 'Removes all portal-installed local domains without touching RootCA trust or split-DNS',
+              cmd: `for S in /etc/apache2/sites-enabled/client-*-ssl.conf; do [ -e "$S" ] && sudo a2dissite "$(basename "$S")" >/dev/null || true; done\nsudo rm -f /etc/apache2/sites-available/client-*-ssl.conf /etc/ssl/certs/client-*-chain.pem /etc/ssl/private/client-*.key /etc/dnsmasq.d/client-sites.conf\nsudo find /var/www/client-sites -mindepth 1 -maxdepth 1 ! -name default -exec rm -rf {} +\nsudo apache2ctl configtest && sudo systemctl reload apache2 && sudo systemctl restart dnsmasq`
             },
             {
-              mode: 'manual',
-              label: 'Request a 5-Minute ACME Certificate Using step-cli (HTTP-01)',
-              note: `Requires DNS client.${c.domain} -> ${c.clientIp} and port 80 free on Client`,
-              cmd: `sudo step ca certificate "client.${c.domain}" ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key --provisioner acme --ca-url "https://${c.serverIp}:9000" --root ~/client-certs/ACMERootCA.pem --standalone --force\nsudo chown ${c.clientUser}:${c.clientUser} ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key\nopenssl x509 -in ~/client-certs/acme-${c.domain}.crt -noout -dates`
+              mode: 'reset',
+              label: 'Refresh / Re-Trust Server RootCA in Firefox, LibreWolf & Chrome (After Server Fresh Setup)',
+              note: 'Closes browser so cert9.db unlocks, imports the new RootCA.pem, and updates /etc/dhrubotara-client/',
+              cmd: `pkill -f librewolf 2>/dev/null || true; pkill -f firefox 2>/dev/null || true\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\ncurl -fsSL "http://${c.serverIp}/ACMERootCA.pem" -o ~/client-certs/ACMERootCA.pem\nsudo install -m 644 ~/client-certs/RootCA.pem /usr/local/share/ca-certificates/ProjectRootCA.crt\nsudo install -m 644 ~/client-certs/ACMERootCA.pem /usr/local/share/ca-certificates/ACMERootCA.crt\nsudo cp ~/client-certs/RootCA.pem /etc/dhrubotara-client/RootCA.pem 2>/dev/null || true\nsudo update-ca-certificates\nfor P in ~/.librewolf/*.default* ~/.mozilla/firefox/*.default* ~/.pki/nssdb; do\n  [ -d "$P" ] || continue\n  certutil -D -n "ACME Project RootCA" -d "sql:$P" 2>/dev/null || true\n  certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P"\ndone`
             },
             {
-              mode: 'manual',
-              label: 'Generate Client PGP Key & Mutually Sign Server PGP Public Key',
-              note: `Identity: ${c.clientPgpName} <${c.clientPgpEmail}>`,
-              cmd: `gpg --batch --passphrase "" --quick-generate-key "${c.clientPgpName} <${c.clientPgpEmail}>" rsa2048 default never\ngpg --export -a "${c.clientPgpEmail}" > ~/client-certs/client-pgp.asc\ncurl -fsSL "http://${c.serverIp}/server-pgp.asc" -o ~/client-certs/server-pgp.asc && gpg --import ~/client-certs/server-pgp.asc`
+              mode: 'reset',
+              label: 'Reset Client Split-DNS Only (Restore NetworkManager Default DNS)',
+              note: 'Removes dnsmasq split-DNS rules if troubleshooting network/NAT DNS',
+              cmd: `sudo rm -f /etc/dnsmasq.d/cse487-split-dns.conf /etc/dnsmasq.d/client-sites.conf /etc/NetworkManager/conf.d/99-cse487-dns.conf\nsudo systemctl stop dnsmasq 2>/dev/null || true\nsudo systemctl restart NetworkManager`
             }
           ]
         },
         {
-          title: 'Dummy Websites, SSL Certificate Check, Wireshark & Viva Helper',
-          subtitle: 'Visit every dummy site in the browser, verify SSL padlocks, and run Wireshark/Viva shortcuts',
+          title: '6. Live Operations, Local Site Install, Wireshark & Viva Helper',
+          subtitle: 'Verify certificates, host new portal domains locally, and run viva demos',
           items: [
             {
               mode: 'ops',
-              label: 'Refresh Root CA in Browser (Fixes SEC_ERROR_BAD_SIGNATURE After Server Reset)',
-              note: 'Closes Firefox/LibreWolf so cert9.db unlocks and imports the latest RootCA.pem',
-              cmd: `pkill -f librewolf 2>/dev/null || true; pkill -f firefox 2>/dev/null || true\ncurl -fsSL "http://${c.serverIp}/RootCA.pem" -o ~/client-certs/RootCA.pem\nfor P in ~/.librewolf/*.default* ~/.mozilla/firefox/*.default*; do\n  [ -d "$P" ] && certutil -D -n "ACME Project RootCA" -d "sql:$P" 2>/dev/null || true\n  [ -d "$P" ] && certutil -A -n "ACME Project RootCA" -t "CT,C,C" -i ~/client-certs/RootCA.pem -d "sql:$P"\ndone`
+              label: 'Install Any Portal-Signed Domain Certificate Locally (Interactive Terminal Installer)',
+              note: 'Prompts for domain, template (modern-portal / diagnostic-clinic / business-app / static-html), cert & key',
+              cmd: `pki-client-install`
             },
             {
               mode: 'ops',
-              label: 'Inspect SSL Certificate & Verify Code (0=ok) on Every Dummy Website',
-              note: 'Checks Subject, Issuer, SAN, Validity & Verify code across all 6 HTTPS hosts',
+              label: 'Inspect SSL Certificate & Verify Code (0=ok) on Every Server Website',
+              note: `Checks Subject, Issuer, SAN, Validity & Verify code across all 6 ${c.domain} / local-demo.test hosts`,
               cmd: `for SITE in "${c.domain}" "portal.${c.domain}" "doctor.${c.domain}" "upload.${c.domain}" "revoke-demo.${c.domain}" "local-demo.test"; do\n  echo "=== $SITE ==="\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n  openssl s_client -connect "${c.serverIp}:443" -servername "$SITE" < /dev/null 2>/dev/null | grep -E "Protocol|Verify return code"\ndone`
             },
             {
               mode: 'ops',
-              label: 'Open All Dummy Websites in Browser (Home, CA Portal, Patient, Doctor, Revoke-Demo, Revoked)',
+              label: 'Open All Lab Websites in Browser (Home, CA Portal, Patient, Doctor, Revoke-Demo, Pre-Revoked)',
               note: 'Click the address bar padlock on any tab to inspect its OpenSSL Issuing CA chain',
-              cmd: `$(command -v librewolf || command -v firefox-esr || command -v firefox || command -v chromium) \\\n  "https://${c.domain}/home.html" \\\n  "https://${c.domain}/index.php" \\\n  "https://portal.${c.domain}/" \\\n  "https://doctor.${c.domain}/" \\\n  "https://revoke-demo.${c.domain}/" \\\n  "https://local-demo.test/" &`
+              cmd: `$(command -v firefox-esr || command -v firefox || command -v librewolf || command -v chromium) \\\n  "https://${c.domain}/home.html" \\\n  "https://${c.domain}/index.php" \\\n  "https://portal.${c.domain}/" \\\n  "https://doctor.${c.domain}/" \\\n  "https://revoke-demo.${c.domain}/" \\\n  "https://local-demo.test/" &`
             },
             {
               mode: 'ops',
               label: 'Launch Browser With SSLKEYLOGFILE for Wireshark HTTPS Decryption',
-              note: 'Set Wireshark -> Preferences -> Protocols -> TLS -> (Pre)-Master-Secret log to ~/client-certs/sslkeys.log',
-              cmd: `export SSLKEYLOGFILE="$HOME/client-certs/sslkeys.log"\n$(command -v librewolf || command -v firefox-esr || command -v firefox) "https://portal.${c.domain}/" &`
+              note: 'Set Wireshark -> Edit -> Preferences -> Protocols -> TLS -> (Pre)-Master-Secret log to ~/client-certs/sslkeys.log',
+              cmd: `export SSLKEYLOGFILE="$HOME/client-certs/sslkeys.log"\n$(command -v firefox-esr || command -v firefox || command -v librewolf) "https://portal.${c.domain}/" &`
             },
             {
               mode: 'ops',
-              label: 'Open Interactive 12-Option Client Viva Demo Menu',
-              note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, SSH/Nmap, or Rate-Limited IDS demo',
+              label: 'Open Interactive 13-Option Client Viva Demo Menu',
+              note: 'Runs TLS, ACME, mTLS, OCSP, PDF Verify, Wireshark, ECC/RSA, SSH/Nmap, IDS, or Local Domain Install',
               cmd: `~/client-certs/viva_demo.sh`
-            },
-            {
-              mode: 'ops',
-              label: 'Fresh Reset on Client VM (Keeps Installed Packages, Wipes Certs, Trust & Split-DNS)',
-              note: 'Run this to start completely fresh without reinstalling apt packages',
-              cmd: `rm -rf ~/client-certs\nsudo rm -f /usr/local/share/ca-certificates/{ProjectRootCA,ACMERootCA}.crt && sudo update-ca-certificates --fresh\nsudo rm -f /etc/dnsmasq.d/cse487-split-dns.conf /etc/NetworkManager/conf.d/99-cse487-dns.conf /etc/firefox/policies/policies.json /etc/librewolf/policies/policies.json\nfor P in ~/.mozilla/firefox/*.default* ~/.librewolf/*.default*; do [ -d "$P" ] && sed -i '/security\\.PKIX\\.crl\\.testing_/d' "$P/user.js" 2>/dev/null || true; done\nsudo systemctl restart dnsmasq NetworkManager 2>/dev/null || true\necho "Fresh Client reset complete (installed packages kept)."`
             }
           ]
         }
@@ -319,6 +354,7 @@
     });
 
     document.getElementById('btn-reset').addEventListener('click', () => {
+      clientPgpEmailTouched = false;
       PKIWeb.resetConfig();
       PKIWeb.hydrateForm(form);
       render();
