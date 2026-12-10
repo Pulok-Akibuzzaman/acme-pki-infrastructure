@@ -119,6 +119,7 @@ SERVER_SERVICES=(
     cse487-defense
     dhrubotara-expiry.timer
     dhrubotara-expiry.service
+    cse487-client-revocation.service
     nginx
 )
 
@@ -609,6 +610,15 @@ sudo a2enconf client-servername client-ocsp-stapling >/dev/null
 
 sudo mkdir -p /var/www/client-sites/default /etc/ssl/certs /etc/ssl/private /usr/local/share/pki-templates/{modern-portal,diagnostic-clinic,business-app,static-html}
 
+if [[ ! -f /etc/ssl/certs/client-revoked-snakeoil.pem || ! -f /etc/ssl/private/client-revoked-snakeoil.key ]]; then
+    sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+        -keyout /etc/ssl/private/client-revoked-snakeoil.key \
+        -out /etc/ssl/certs/client-revoked-snakeoil.pem \
+        -subj "/CN=revoked.invalid" >/dev/null 2>&1
+    sudo chmod 600 /etc/ssl/private/client-revoked-snakeoil.key
+    sudo chmod 644 /etc/ssl/certs/client-revoked-snakeoil.pem
+fi
+
 if [[ ! -f /etc/ssl/certs/client-loopback-default.crt || ! -f /etc/ssl/private/client-loopback-default.key ]]; then
     sudo openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
         -keyout /etc/ssl/private/client-loopback-default.key \
@@ -836,13 +846,18 @@ HTML
 
 ln -sfn /usr/local/share/pki-templates "$HOME/client-certs/templates"
 
-# Client-side config defaults so pki-client-install always knows the Lab Domain & Server IP
+# Client-side config defaults so pki-client-install & revocation watcher always know the Lab Domain, Server IP & CA certs
 sudo mkdir -p /etc/dhrubotara-client
 cat << EOF | sudo tee /etc/dhrubotara-client/config.env > /dev/null
 LAB_DOMAIN="$DOMAIN"
 SERVER_IP="$SERVER_IP"
 CLIENT_IP="$CLIENT_IP"
 EOF
+sudo cp "$HOME/client-certs/RootCA.pem" /etc/dhrubotara-client/RootCA.pem
+[[ -s "$HOME/client-certs/dvsubca.crt" ]] && sudo cp "$HOME/client-certs/dvsubca.crt" /etc/dhrubotara-client/dvsubca.crt
+[[ -s "$HOME/client-certs/ovsubca.crt" ]] && sudo cp "$HOME/client-certs/ovsubca.crt" /etc/dhrubotara-client/ovsubca.crt
+[[ -s "$HOME/client-certs/evsubca.crt" ]] && sudo cp "$HOME/client-certs/evsubca.crt" /etc/dhrubotara-client/evsubca.crt
+sudo chmod 644 /etc/dhrubotara-client/*.pem /etc/dhrubotara-client/*.crt 2>/dev/null || true
 
 # Universal Client Certificate & Website Installer CLI
 sudo tee /usr/local/bin/pki-client-install > /dev/null << 'INSTALLER_EOF'
@@ -1272,7 +1287,85 @@ elif "x-scheme-handler/pki-install=" not in txt:
     txt = txt.replace("[Default Applications]\n", "[Default Applications]\n" + entry + "\n", 1)
 p.write_text(txt)
 PYEOF
-ok "Phase 5 complete: Universal templates, local 127.0.0.1:443 HTTPS host & pki-install:// launcher ready."
+
+# Live Client Revocation Watcher: mirrors Server-side revoke_and_disable_https.sh for portal-issued Client-hosted domains
+sudo tee /usr/local/bin/pki-client-revocation-watch > /dev/null << 'WATCH_EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+
+CONF="/etc/dhrubotara-client/config.env"
+ROOT_CA="/etc/dhrubotara-client/RootCA.pem"
+[[ -f "$CONF" ]] && source "$CONF"
+[[ -s "$ROOT_CA" ]] || exit 0
+SERVER_IP="${SERVER_IP:-192.168.56.3}"
+
+while true; do
+    CHANGED=0
+    shopt -s nullglob
+    for VHOST in /etc/apache2/sites-enabled/client-*-ssl.conf; do
+        grep -q "client-revoked-snakeoil.pem" "$VHOST" && continue
+        BASE=$(basename "$VHOST" -ssl.conf)
+        DOM="${BASE#client-}"
+        CERT="/etc/ssl/certs/client-${DOM}-chain.pem"
+        [[ -s "$CERT" ]] || continue
+
+        OCSP_URI=$(openssl x509 -in "$CERT" -ocsp_uri -noout 2>/dev/null | head -n 1 || true)
+        ISSUER_CA="/etc/dhrubotara-client/dvsubca.crt"
+        if [[ "$OCSP_URI" == *":8889"* && -s /etc/dhrubotara-client/ovsubca.crt ]]; then
+            ISSUER_CA="/etc/dhrubotara-client/ovsubca.crt"
+        elif [[ "$OCSP_URI" == *":8890"* && -s /etc/dhrubotara-client/evsubca.crt ]]; then
+            ISSUER_CA="/etc/dhrubotara-client/evsubca.crt"
+        fi
+        [[ -n "$OCSP_URI" ]] || OCSP_URI="http://${SERVER_IP}:8888"
+        [[ -s "$ISSUER_CA" ]] || continue
+
+        OCSP_OUT=$(openssl ocsp -CAfile "$ROOT_CA" -issuer "$ISSUER_CA" -url "$OCSP_URI" -cert "$CERT" -timeout 3 2>&1 || true)
+        if echo "$OCSP_OUT" | grep -qE ": revoked"; then
+            AVAIL="/etc/apache2/sites-available/client-${DOM}-ssl.conf"
+            cat > "$AVAIL" << BEOF
+<VirtualHost 127.0.0.1:443>
+    ServerName ${DOM}
+    ServerAlias www.${DOM}
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/client-revoked-snakeoil.pem
+    SSLCertificateKeyFile /etc/ssl/private/client-revoked-snakeoil.key
+    SSLUseStapling off
+    Header always set Strict-Transport-Security "max-age=31536000"
+    <Location />
+        Require all denied
+    </Location>
+</VirtualHost>
+BEOF
+            CHANGED=1
+        fi
+    done
+    shopt -u nullglob
+    if [[ "$CHANGED" -eq 1 ]]; then
+        apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 || true
+    fi
+    sleep 4
+done
+WATCH_EOF
+sudo chmod 755 /usr/local/bin/pki-client-revocation-watch
+
+sudo tee /etc/systemd/system/cse487-client-revocation.service > /dev/null << 'EOF'
+[Unit]
+Description=CSE487 Client Local HTTPS Revocation Watcher (OCSP Enforcement)
+After=network.target apache2.service dnsmasq.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pki-client-revocation-watch
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now cse487-client-revocation.service
+ok "Phase 5 complete: Universal templates, local 127.0.0.1:443 HTTPS host, pki-install:// & live revocation watcher ready."
 
 # ==============================================================================
 # CREATE VIVA QUICK-DEMO HELPER SCRIPT (~/client-certs/viva_demo.sh)
