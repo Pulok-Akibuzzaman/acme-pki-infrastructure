@@ -846,7 +846,7 @@ details.compact summary { cursor: pointer; font-weight: 700; font-size: 12.5px; 
 .foot { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .pki-modal-backdrop { position: fixed; inset: 0; background: rgba(4, 8, 18, 0.78); backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
 .pki-modal-backdrop.open { display: flex; }
-.pki-modal { width: 100%; max-width: 780px; max-height: 90vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+.pki-modal { width: 100%; max-width: 780px; max-height: 92vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
 .pki-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
 .pki-modal-head h2 { margin: 0; font-size: 17px; color: #fff; }
 .path-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 14px; }
@@ -2689,6 +2689,11 @@ if ($logged_in && isset($_POST['renew_serial']) && verify_csrf()) {
             $new_ser_raw = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -serial -noout 2>/dev/null"));
             $new_serial  = strtoupper(str_replace("serial=", "", $new_ser_raw));
             $subj_raw    = trim((string)shell_exec("openssl x509 -in " . escapeshellarg($tmp_crt) . " -subject -noout 2>/dev/null"));
+            $issued_serial    = $new_serial;
+            $issued_cert_type = 'server_cert';
+            if (preg_match('/^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/', $safe_cn) && strpos($safe_cn, '*') === false) {
+                $issued_domain = strtolower($safe_cn);
+            }
 
             if (!empty($new_serial)) {
                 $db->prepare("INSERT OR REPLACE INTO user_certs (serial, user_id, tier, cn, cert_type, created_at) VALUES (?, ?, ?, ?, 'server_cert', ?)")
@@ -3539,6 +3544,31 @@ $csrf = csrf_token();
 
     <!-- TAB 3: CERTIFICATES & REVOCATION -->
     <section id="ws-certs" class="ws-pane <?= $active_tab === 'certs' ? 'active' : '' ?>">
+    <?php if (isset($_POST['renew_serial']) && !empty($chain_out) && !empty($gen_key)): ?>
+      <div class="card" style="border-color:var(--green);">
+        <h2>Renewed Certificate &amp; New Private Key Ready <span class="badge badge-v">Serial <?= htmlspecialchars($issued_serial) ?></span></h2>
+        <p style="color:var(--muted);margin-top:0;">Renewal generated a new keypair for <code><?= htmlspecialchars($issued_cn) ?></code>. Save your new private key or click <strong>Install Cert &amp; Host Site</strong>.</p>
+        <textarea id="renew_chain_box" style="display:none;" readonly><?= htmlspecialchars($chain_out) ?></textarea>
+        <textarea id="renew_key_box" style="display:none;" readonly><?= htmlspecialchars($gen_key) ?></textarea>
+        <div>
+          <button type="button" class="btn-green btn-sm" onclick="dlText('renew_key_box', '<?= htmlspecialchars($issued_cn) ?>.key')">Download New Private Key (.key)</button>
+          <button type="button" class="btn-sm" onclick="dlText('renew_chain_box', '<?= htmlspecialchars($issued_cn) ?>-chain.pem')">Download Full Chain (.pem)</button>
+          <?php if ($issued_domain !== '' && $issued_serial !== ''): ?>
+            <button type="button" class="btn-amber btn-sm" onclick="openInstallModal('<?= htmlspecialchars($issued_domain, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_tier, ENT_QUOTES) ?>','<?= htmlspecialchars($issued_serial, ENT_QUOTES) ?>','<?= htmlspecialchars(pki_make_dl_token($issued_tier, $issued_serial), ENT_QUOTES) ?>','renew_chain_box')">Install Cert &amp; Host Site (<?= htmlspecialchars($issued_domain) ?>)</button>
+          <?php endif; ?>
+        </div>
+        <script>
+          (function(){
+            const rk = document.getElementById('renew_key_box');
+            if (rk && rk.value) {
+              wcState.privPem = rk.value;
+              wcState.cn = <?= json_encode($issued_cn) ?>;
+              try { sessionStorage.setItem('pki_wc_priv', wcState.privPem); sessionStorage.setItem('pki_wc_cn', wcState.cn); } catch(_) {}
+            }
+          })();
+        </script>
+      </div>
+    <?php endif; ?>
     <div class="card">
       <h2><?= $urole === 'admin' ? 'Issued Certificate Registry (All Sub-CAs)' : 'My Issued Certificates (' . htmlspecialchars($uname) . ')' ?></h2>
       <div class="filter-bar">

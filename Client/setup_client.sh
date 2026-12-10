@@ -597,8 +597,15 @@ sudo tee /etc/apache2/conf-available/client-servername.conf > /dev/null << 'EOF'
 ServerName localhost
 EOF
 
+sudo tee /etc/apache2/conf-available/client-ocsp-stapling.conf > /dev/null << 'EOF'
+SSLStaplingCache "shmcb:${APACHE_RUN_DIR}/ssl_stapling(32768)"
+SSLStaplingResponderTimeout 5
+SSLStaplingReturnResponderErrors off
+SSLStaplingFakeTryLater off
+EOF
+
 sudo a2enmod ssl headers >/dev/null
-sudo a2enconf client-servername >/dev/null
+sudo a2enconf client-servername client-ocsp-stapling >/dev/null
 
 sudo mkdir -p /var/www/client-sites/default /etc/ssl/certs /etc/ssl/private /usr/local/share/pki-templates/{modern-portal,diagnostic-clinic,business-app,static-html}
 
@@ -956,24 +963,10 @@ CERT_SRC=""
 # 1. Locate or fetch Certificate Chain (.pem)
 if [[ -n "$CERT_PATH_IN" && -f "$CERT_PATH_IN" ]]; then
     CERT_SRC="$CERT_PATH_IN"
-else
-    for CAND in \
-        "$HOME/Downloads/${DOMAIN_IN}-chain.pem" \
-        "$HOME/Downloads/${TIER_IN}_${SERIAL_IN}_bundle.pem" \
-        "$HOME/Downloads/${DOMAIN_IN}.crt" \
-        "$HOME/client-certs/${DOMAIN_IN}-chain.pem" \
-        "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"; do
-        if [[ -s "$CAND" ]] && openssl x509 -in "$CAND" -noout >/dev/null 2>&1; then
-            CERT_SRC="$CAND"
-            break
-        fi
-    done
-fi
-
-if [[ -z "$CERT_SRC" && -n "$TOK_IN" ]]; then
+elif [[ -n "$TOK_IN" ]]; then
     FETCH_HOST="${CA_URL_IN:-https://${LAB_DOMAIN}}"
     FETCH_URL="${FETCH_HOST%/}/index.php?dl_tok=${TOK_IN}&serial=${SERIAL_IN}&tier=${TIER_IN}"
-    echo -e "\n${CYAN}[STEP]${NC} Downloading signed certificate bundle from CA Portal..."
+    echo -e "\n${CYAN}[STEP]${NC} Downloading signed certificate bundle (Serial: ${SERIAL_IN}) from CA Portal..."
     if curl -fsSL "$FETCH_URL" -o "$TMP_WORK/fetched-chain.pem" 2>/dev/null || \
        curl -fsSLk "$FETCH_URL" -o "$TMP_WORK/fetched-chain.pem" 2>/dev/null; then
         if openssl x509 -in "$TMP_WORK/fetched-chain.pem" -noout >/dev/null 2>&1; then
@@ -981,6 +974,23 @@ if [[ -z "$CERT_SRC" && -n "$TOK_IN" ]]; then
             echo -e "${GREEN}[OK]${NC} Certificate chain downloaded and verified."
         fi
     fi
+fi
+
+if [[ -z "$CERT_SRC" ]]; then
+    for CAND in \
+        "$HOME/Downloads/${TIER_IN}_${SERIAL_IN}_bundle.pem" \
+        "$HOME/Downloads/${DOMAIN_IN}-chain.pem" \
+        "$HOME/Downloads/${DOMAIN_IN}.crt" \
+        "$HOME/client-certs/${DOMAIN_IN}-chain.pem" \
+        "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"; do
+        if [[ -s "$CAND" ]] && openssl x509 -in "$CAND" -noout >/dev/null 2>&1; then
+            CAND_SER=$(openssl x509 -in "$CAND" -serial -noout 2>/dev/null | sed 's/^serial=//' | tr '[:lower:]' '[:upper:]' || true)
+            if [[ "$SERIAL_IN" == "LOCAL" || "$CAND_SER" == "$SERIAL_IN" ]]; then
+                CERT_SRC="$CAND"
+                break
+            fi
+        fi
+    done
 fi
 
 while [[ -z "$CERT_SRC" ]]; do
@@ -1041,8 +1051,12 @@ sudo install -m 644 -o root -g root "$CERT_SRC" "$CERT_DEST"
 sudo install -m 600 -o root -g root "$KEY_SRC" "$KEY_DEST"
 
 mkdir -p "$BACKUP_DIR"
-cp "$CERT_SRC" "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"
-cp "$KEY_SRC" "$BACKUP_DIR/${DOMAIN_IN}.key"
+if [[ "$(readlink -f "$CERT_SRC")" != "$(readlink -f "$BACKUP_DIR/${DOMAIN_IN}-chain.pem")" ]]; then
+    cp "$CERT_SRC" "$BACKUP_DIR/${DOMAIN_IN}-chain.pem"
+fi
+if [[ "$(readlink -f "$KEY_SRC")" != "$(readlink -f "$BACKUP_DIR/${DOMAIN_IN}.key")" ]]; then
+    cp "$KEY_SRC" "$BACKUP_DIR/${DOMAIN_IN}.key"
+fi
 chmod 600 "$BACKUP_DIR/${DOMAIN_IN}.key"
 
 TPL_DIR="/usr/local/share/pki-templates/${TPL_IN}"
@@ -1077,6 +1091,11 @@ sudo chown -R root:www-data "$SITE_ROOT"
 sudo chmod 755 "$SITE_ROOT"
 sudo find "$SITE_ROOT" -type f -exec chmod 644 {} +
 
+USE_STAPLING="off"
+if openssl x509 -in "$CERT_DEST" -text -noout 2>/dev/null | grep -qE "TLS Feature:|status_request"; then
+    USE_STAPLING="on"
+fi
+
 sudo tee "$VHOST_PATH" > /dev/null << APACHE
 <VirtualHost 127.0.0.1:443>
     ServerName ${DOMAIN_IN}
@@ -1086,6 +1105,7 @@ sudo tee "$VHOST_PATH" > /dev/null << APACHE
     SSLCertificateFile ${CERT_DEST}
     SSLCertificateKeyFile ${KEY_DEST}
     SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLUseStapling ${USE_STAPLING}
     SSLOptions +StdEnvVars
     Header always set Strict-Transport-Security "max-age=31536000"
     <Directory ${SITE_ROOT}>
@@ -1113,6 +1133,12 @@ lines.append(f"address=/www.{dom}/127.0.0.1")
 conf.write_text("\n".join(lines) + "\n")
 PYEOF
 sudo systemctl restart dnsmasq
+
+if [[ "$USE_STAPLING" == "on" ]]; then
+    # Warm Apache's SSLStaplingCache so OCSP Must-Staple succeeds on the very first browser visit
+    openssl s_client -connect "${DOMAIN_IN}:443" -servername "${DOMAIN_IN}" -status </dev/null >/dev/null 2>&1 || true
+    sleep 1
+fi
 
 echo -e "\n${CYAN}[STEP]${NC} Verifying DNS & live TLS handshake..."
 echo "  -> DNS (${DOMAIN_IN}): $(dig +short "${DOMAIN_IN}" 2>/dev/null | head -n 1 || true)"
