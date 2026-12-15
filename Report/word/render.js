@@ -197,9 +197,9 @@ function titlePage() {
   const t = (s) => new TextRun({ text: s, font: FONT, size: 21 });
   const meta = new Table({ width: { size: 9000, type: WidthType.DXA }, columnWidths: [2600, 6400], alignment: AlignmentType.CENTER,
     borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none },
-    rows: [kv("Course Code", [t("CSE487")]), kv("Semester", [t("Fall 2026")]), kv("Submission Date", [fill("DD Month 2026")]),
-      kv("Platform", [t("Oracle VirtualBox "), fill("version")]),
-      kv("Operating System", [fill("distribution and version"), t(" (Server, Client, Attacker and Root CA VMs)")]),
+    rows: [kv("Course Code", [t("CSE487")]), kv("Semester", [t("Fall 2026")]), kv("Submission Date", [t("18 December 2026")]),
+      kv("Platform", [t("Oracle VirtualBox 7.2.24")]),
+      kv("Operating System", [t("Peppermint OS (Debian 13 \"Trixie\" base, Linux 6.12 LTS) (Server, Client/Attacker, and Offline Root CA VMs)")]),
       kv("Repository", [new TextRun({ text: "github.com/Pulok-Akibuzzaman/acme-pki-infrastructure", font: MONO, size: 18 })])] });
   const memberRows = [new TableRow({ tableHeader: true, children: ["Name", "Student ID"].map((h, i) => new TableCell({ width: { size: i ? 2000 : 2400, type: WidthType.DXA },
     borders: { top: none, left: none, right: none, bottom: { style: BorderStyle.SINGLE, size: 6, color: "000000" } },
