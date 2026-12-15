@@ -26,8 +26,8 @@ R16 & Report & this document \\
 R17 & Presentation & delivered separately (slides) \\
 R18 & Adaptation plan and learning log & \S\ref{sec:adaptation} \\
 X1  & ACME short-lived certificates with auto-renewal & \S\ref{sec:impl}, Appendix~\ref{app:build} \\
-X4  & Append-only issuance log with out-of-policy alert & \S\ref{sec:impl} \\
-X6  & OCSP stapling & \S\ref{sec:revocation} \\
+X4  & Append-only issuance log with out-of-policy alert & \S\ref{sec:impl}, \S\ref{sec:tests} \\
+X6  & OCSP stapling \& link-loss handshake measurement & \S\ref{sec:revocation}, Appendix~\ref{app:build} (Table~\ref{tab:x6}) \\
 \bottomrule
 \end{longtable}
 
@@ -197,7 +197,7 @@ server=/56.168.192.in-addr.arpa/192.168.56.3
 \texttt{upload.dhrubotara.test} & Branch sample upload, \textbf{mutual TLS required} \\
 \texttt{revoke-demo.dhrubotara.test} & Live site whose HTTPS is removed when its certificate is revoked \\
 \texttt{local-demo.test} & Pre-revoked site for the browser revocation demo \\
-\texttt{acme-demo.dhrubotara.test} & 5-minute ACME certificate with automatic renewal (X1) \\
+\texttt{client.dhrubotara.test} & Client 5-minute ACME certificate with \texttt{step ca renew} (X1) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -358,6 +358,26 @@ sudo cp ~/pki/dvsubca/crl/dvsubca.crl /var/www/html/crl/ && sudo /usr/local/bin/
 sudo /usr/local/bin/reload_ocsp.sh dv
 openssl ocsp -issuer dvsubca.crt -cert cert.pem -url http://192.168.56.3:8888 -resp_text | grep "Cert Status"
 \end{cmd}
+
+\noindent\textbf{Extension X6: OCSP Stapling Under Normal vs.\ Simulated Link Loss.}
+Run from the Client VM before and after stopping \texttt{cse487-ocsp} on the Server VM (and restarting Apache) to measure handshake time and verify D-02 behavior:
+\begin{cmd}
+# Condition 1 (normal OCSP :8888 up) & Condition 2 (simulated link loss: sudo systemctl stop cse487-ocsp):
+curl -so /dev/null -w "connect=%{time_connect}s tls=%{time_appconnect}s code=%{http_code}\n" https://portal.dhrubotara.test/
+openssl s_client -connect portal.dhrubotara.test:443 -servername portal.dhrubotara.test -tls1_3 -status </dev/null 2>/dev/null | grep -E "OCSP Response Status|Cert Status"
+\end{cmd}
+
+\begin{table}[H]\centering\small
+\caption{Extension X6 measurement across two network conditions (fill from your VM run; linked to D-02).}\label{tab:x6}
+\begin{tabularx}{\linewidth}{@{} l l l X @{}}
+\toprule
+\textbf{Network Condition} & \textbf{TLS Handshake (s)} & \textbf{Staple / HTTP Result} & \textbf{Relation to R7 / D-02} \\
+\midrule
+1. OCSP reachable (\texttt{:8888} up) & \fillin{} & \fillin{OCSP successful / 200} & Apache caches staple; browser verifies without extra OCSP round-trip \\
+2. Simulated link loss (\texttt{:8888} stopped) & \fillin{} & \fillin{no staple / soft-fail vs Must-Staple} & Shows portal availability trade-off vs.\ fail-closed mTLS (D-02) \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{CA Web Portal}
 

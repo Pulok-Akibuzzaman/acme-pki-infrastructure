@@ -183,6 +183,18 @@
             },
             {
               mode: 'tls',
+              label: 'Extension X6: Measure OCSP Stapling Handshake Time & Link-Loss Behavior',
+              note: 'Run normally, then stop cse487-ocsp on Server to compare handshake latency & soft-fail (D-02)',
+              cmd: `curl -so /dev/null -w "connect=%{time_connect}s tls=%{time_appconnect}s code=%{http_code}\\n" https://portal.${c.domain}/\nopenssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1_3 -status </dev/null 2>/dev/null | grep -E "OCSP Response Status|Cert Status"\n# On Server VM to simulate OCSP link loss, run: sudo systemctl stop cse487-ocsp (then restart after test)`
+            },
+            {
+              mode: 'tls',
+              label: 'Extension X1: Test 5-Minute ACME Auto-Renewal (step ca renew)',
+              note: 'Renews client.' + c.domain + ' before expiry without dropping service',
+              cmd: `step certificate inspect --short ~/client-certs/acme-${c.domain}.crt\nstep ca renew --force ~/client-certs/acme-${c.domain}.crt ~/client-certs/acme-${c.domain}.key --ca-url https://${c.serverIp}:9000 --root ~/client-certs/ACMERootCA.pem\nstep certificate inspect --short ~/client-certs/acme-${c.domain}.crt`
+            },
+            {
+              mode: 'tls',
               label: 'Check Certificate Expiry Warnings on Server (ex: expiring-soon.' + c.domain + ')',
               note: 'Shows 1-day test cert flagged <= 14 days before expiry',
               cmd: `ssh -p ${c.sshPort} ${c.serverUser}@${c.serverIp} "sudo /usr/local/bin/check_cert_expiry.sh && cat /var/log/pki-audit/expiry_warnings.log"`
