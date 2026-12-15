@@ -14,9 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html">Overview</a>
-        <a href="server.html" class="active">Server VM</a>
-        <a href="client.html">Client VM</a>
-        <a href="redblue.html">Red vs. Blue (2-VM)</a>
+        <a href="server.html" class="active">Server</a>
+        <a href="client.html">Client</a>
+        <a href="attack.html">Attack</a>
+        <a href="defend.html">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html">Verify &amp; Viva</a>
       </nav>
@@ -146,8 +147,9 @@
     <div class="toolbar">
       <div class="tabs" id="filter-tabs">
         <button type="button" class="tab active" data-mode="all">All Sections</button>
-        <button type="button" class="tab" data-mode="quick">One-Click Command Setup</button>
-        <button type="button" class="tab" data-mode="manual">Manual Commands (Step-by-Step)</button>
+        <button type="button" class="tab" data-mode="quick">One-Line Setup</button>
+        <button type="button" class="tab" data-mode="addons">Server Add-On Scripts (.sh)</button>
+        <button type="button" class="tab" data-mode="manual">Manual Commands (Phases 1–7)</button>
         <button type="button" class="tab" data-mode="reset">Reset Commands</button>
         <button type="button" class="tab" data-mode="ops">Live Ops &amp; Verify</button>
       </div>
@@ -201,7 +203,13 @@
             },
             {
               mode: 'quick',
-              label: 'One-Click Setup: Base Server + Track 2 v10 Upgrade (Recommended)',
+              label: 'One-Line Direct Run (Base Server Only — No git clone needed)',
+              note: 'Runs Server/setup_server.sh directly from GitHub main',
+              cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+            },
+            {
+              mode: 'quick',
+              label: 'One-Line Full Setup: Base Server + Track 2 v10 Upgrade (Recommended)',
               note: 'Clones repo, runs Server/setup_server.sh, then runs Upgrade/install_track2_upgrade.sh (approvals, PAdES/TSA, blue_team.py, SOC, redblue)',
               cmd: `sudo apt update && sudo apt install -y git curl ca-certificates network-manager\ngit clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure\nchmod +x Server/setup_server.sh Upgrade/install_track2_upgrade.sh\n./Server/setup_server.sh\nbash Upgrade/install_track2_upgrade.sh`
             },
@@ -216,6 +224,48 @@
               label: 'Verify Blue-Team Service & SOC Feed After Upgrade (Keep Journal Open)',
               note: 'Ensures clean ca_baseline.json state and starts watching dhrubotara-blue',
               cmd: `cd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\ncp RedBlue/defender/blue_team.py ~/redblue/defender/\nsudo rm -f /var/log/dhrubotara-blue/ca_baseline.json\nsudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue\ncurl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo\nsudo journalctl -fu dhrubotara-blue`
+            }
+          ]
+        },
+        {
+          title: '1b. Server Add-On Scripts (.sh) — One-Line & Manual Commands for Every Server Script',
+          subtitle: 'Upgrade, PAdES Report Signing, Offline Root CA Ceremony, Must-Staple, ACME Auto-Renew & Site Deploy',
+          items: [
+            {
+              mode: 'addons',
+              label: 'Upgrade/install_track2_upgrade.sh — One-Line vs. Manual',
+              note: 'Installs pki-approval, ssl:info refusal logging, PAdES+TSA, blue_team.py, SOC & ~/redblue',
+              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && bash Upgrade/install_track2_upgrade.sh\n\n# Manual equivalent (run from repo root):\nsudo install -m 755 Approvals/pki_approval.py /usr/local/bin/pki-approval && sudo pki-approval init\nsudo install -m 644 Approvals/change-request.php /var/www/html/change-request.php\necho "LogLevel warn ssl:info" | sudo tee /etc/apache2/conf-available/blue-ssl-logging.conf >/dev/null && sudo a2enconf -q blue-ssl-logging && sudo systemctl reload apache2\nDOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" bash ReportSigning/setup_report_signing.sh`
+            },
+            {
+              mode: 'addons',
+              label: 'ReportSigning/setup_report_signing.sh — One-Line vs. Manual (PAdES + RFC 3161 TSA :8318)',
+              note: 'Sets up embedded PDF signing, localhost TSA service, and doctor.*/verify-pdf.php',
+              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" bash ReportSigning/setup_report_signing.sh\n\n# Manual checks / sign a PDF manually:\nsudo systemctl status dhrubotara-tsa --no-pager\nsudo python3 /usr/local/lib/dhrubotara/pades_sign.py --in /var/www/portal/reports/report-1001.pdf --out /tmp/test-signed.pdf --key /etc/dhrubotara-signing/pathologist1-pades.key --cert /etc/dhrubotara-signing/pathologist1-pades.crt --chain ~/pki/ovsubca/certs/ovsubca.crt ~/pki/rootca/certs/rootca.crt --tsa http://127.0.0.1:8318/ --signer-name "Dr. Synthetic Pathologist"`
+            },
+            {
+              mode: 'addons',
+              label: 'RootCA/root_ceremony.sh — Offline Root CA Ceremony (Export, Import, Root CRL)',
+              note: 'Moves AES-256 rootca.key off Server VM to an air-gapped Root VM (no network adapter)',
+              cmd: `# Check Root key status on Server VM:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh status\n# Export Root CA bundle to VirtualBox shared folder & shred key from Server:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh export-from-server /media/sf_root-transfer\n# On powered-off/isolated Root CA VM:\nsudo bash RootCA/root_ceremony.sh import /media/sf_root-transfer/rootca-transfer-*.tar\nsudo bash RootCA/root_ceremony.sh gen-crl\n# Back on Server VM — install signed rootca.crl:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh install-crl /media/sf_root-transfer/rootca.crl`
+            },
+            {
+              mode: 'addons',
+              label: 'Server/fix_must_staple.sh — Re-Issue Wildcard Cert With OCSP Must-Staple',
+              note: 'Adds tlsfeature = status_request to wildcard-' + c.domain + '.crt and reloads Apache',
+              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && bash Server/fix_must_staple.sh\n\n# Manual verification:\nopenssl x509 -in /etc/ssl/certs/wildcard-${c.domain}-chain.pem -noout -text | grep -A2 "TLS Feature"`
+            },
+            {
+              mode: 'addons',
+              label: 'Extensions/acme_autorenew.sh — Extension X1 Zero-Downtime ACME Auto-Renewal',
+              note: 'Runs step ca renew --daemon on acme-demo.' + c.domain,
+              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && bash Extensions/acme_autorenew.sh\n\n# Manual verification:\nsudo systemctl status dhrubotara-acme-renew --no-pager`
+            },
+            {
+              mode: 'addons',
+              label: 'Deploy/deploy_site.sh & set-repo.sh — Dynamic Site Deploy & Fork URL Updater',
+              note: 'Creates ~/deploy_site.sh for custom sites; set-repo.sh rewrites GitHub links if forked',
+              cmd: `# Create ~/deploy_site.sh and run it:\ncd ~/acme-pki-infrastructure && bash Deploy/deploy_site.sh && ~/deploy_site.sh\n\n# Only if you fork this repo to your own GitHub username/repo:\nbash ~/acme-pki-infrastructure/set-repo.sh <your-github-user>/<your-repo>`
             }
           ]
         },

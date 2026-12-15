@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Defend Commands (Blue Team, SOC & Approvals) — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Defend (Server VM .3)</span>
+      </div>
+      <nav class="nav">
+        <a href="index.html">Overview</a>
+        <a href="server.html">Server</a>
+        <a href="client.html">Client</a>
+        <a href="attack.html">Attack</a>
+        <a href="defend.html" class="active">Defend</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Defend Commands (Blue Team, Approvals &amp; Purple Report — Server VM)</h1>
+        <p>Copy-paste <strong>One-Line Commands</strong> and <strong>Manual Step-by-Step Commands</strong> for <code>make_red_kit.sh</code>, <code>blue_team.py</code>, SOC <code>/soc/</code>, <code>insider_drill.sh</code>, <code>purple_report.py</code>, <code>pki-approval</code>, UFW &amp; Suricata.</p>
+      </div>
+      <span class="badge green">Run on Server VM (192.168.56.3)</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>Blue Service:</b> <code>dhrubotara-blue</code> (always named dhrubotara)</span>
+      <span class="req-pill"><b>Live Journal:</b> <code>sudo journalctl -fu dhrubotara-blue</code></span>
+      <span class="req-pill"><b>SOC URL:</b> <code>https://&lt;domain&gt;/soc/</code> (Client .4 or Host .1)</span>
+      <span class="req-pill"><b>Secrets File:</b> <code>sudo cat /root/dhrubotara-lab-secrets.txt</code></span>
+    </div>
+
+    <section class="card">
+      <form id="defend-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="d-domain">Primary Domain (.test, e.g. dhrubotara.test or pulok.test)</label>
+            <input id="d-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="d-serverIp">Server VM IP</label>
+            <input id="d-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="d-clientIp">Client / Attacker VM IP</label>
+            <input id="d-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="d-serverUser">Server Linux Username</label>
+            <input id="d-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="d-sshPort">Server SSH Port</label>
+            <input id="d-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Generate Defend Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy Visible Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Defend Sections</button>
+        <button type="button" class="tab" data-mode="quick">One-Line Commands</button>
+        <button type="button" class="tab" data-mode="manual">Manual Step-by-Step</button>
+        <button type="button" class="tab" data-mode="drill">Insider Drill &amp; Purple Report</button>
+        <button type="button" class="tab" data-mode="approval">AI Guard &amp; Revocation</button>
+        <button type="button" class="tab" data-mode="reset">Containment &amp; Reset</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="assets/app.js"></script>
+  <script>
+    const form = document.getElementById('defend-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildDefendGroups(c) {
+      return [
+        {
+          title: '1. One-Line Commands — Blue Team Daemon, SOC & Red Kit Builder',
+          subtitle: `Run on Server VM (${c.serverIp}) as ${c.serverUser}`,
+          items: [
+            {
+              mode: 'quick',
+              label: 'One-Line: Install Latest blue_team.py, Reset Baseline & Start dhrubotara-blue',
+              note: 'Fixes empty ca_baseline.json JSONDecodeError and verifies SOC feed',
+              cmd: `cd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\ncp RedBlue/defender/blue_team.py ~/redblue/defender/\nsudo rm -f /var/log/dhrubotara-blue/ca_baseline.json\nsudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue\ncurl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo`
+            },
+            {
+              mode: 'quick',
+              label: 'One-Line: Watch Live Blue-Team Journal (Keep Open During Attack Demo)',
+              note: 'Must run with sudo; expect "[blue] Dhrubotara blue team watching ... CA databases."',
+              cmd: `sudo journalctl -fu dhrubotara-blue`
+            },
+            {
+              mode: 'quick',
+              label: `One-Line: Build Red Kit Archive for ${c.domain} (make_red_kit.sh)`,
+              note: 'Creates ~/red-kit.tar on Server VM; Client VM then pulls it via scp -P ' + c.sshPort,
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender && DOMAIN=${c.domain} ./make_red_kit.sh`
+            }
+          ]
+        },
+        {
+          title: '2. Manual Step-by-Step — Blue Team Service, SOC & Logs',
+          subtitle: 'Manual commands if configuring or debugging dhrubotara-blue and Suricata/UFW by hand',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Manual Step D.1 — Install SOC Static Files, Apache IP Allowlist & Systemd Service',
+              note: `Allows SOC access only from localhost, ${c.serverIp}, ${c.clientIp}, and host gateway`,
+              cmd: `HOST_IP="${c.serverIp.split('.').slice(0,3).join('.')}.1"\nsudo install -d -m 755 /usr/local/lib/dhrubotara /var/www/html/soc /var/log/dhrubotara-blue\ncd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\nsudo install -m 644 RedBlue/scenarios.json /usr/local/lib/dhrubotara/scenarios.json\nsudo install -m 755 RedBlue/purple_report.py /usr/local/lib/dhrubotara/purple_report.py\nsudo install -m 644 RedBlue/defender/soc/index.html /var/www/html/soc/index.html\necho '{}' | sudo tee /var/www/html/soc/state.json >/dev/null\nsudo tee /etc/apache2/conf-available/dhrubotara-soc.conf >/dev/null <<EOF\n<Location "/soc">\n    Require ip 127.0.0.1 ${c.serverIp} ${c.clientIp} $HOST_IP\n</Location>\n<Files "state.json">\n    Header set Cache-Control "no-store"\n</Files>\nEOF\nsudo a2enconf -q dhrubotara-soc && sudo systemctl reload apache2\nsudo tee /etc/systemd/system/dhrubotara-blue.service >/dev/null <<EOF\n[Unit]\nDescription=Dhrubotara blue team - PKI detection and automated response\nAfter=network.target apache2.service ufw.service\n[Service]\nEnvironment=PKI_HOME=$HOME\nExecStart=/usr/bin/python3 /usr/local/lib/dhrubotara/blue_team.py --pki $HOME/pki --interval 1 --allowlist 127.0.0.0/8 ${c.serverIp}/32 ${c.clientIp}/32 $HOST_IP/32 --contain-minutes 15\nRestart=always\n[Install]\nWantedBy=multi-user.target\nEOF\nsudo systemctl daemon-reload && sudo systemctl enable --now dhrubotara-blue.service`
+            },
+            {
+              mode: 'manual',
+              label: 'Manual Step D.2 — Inspect Detections, Apache mTLS Refusals, UFW & Suricata Logs',
+              note: 'Checks AH02276 error codes (10, 19/20, 23, 26), UFW blocks, and Suricata alerts',
+              cmd: `sudo tail -n 15 /var/log/dhrubotara-blue/detections.jsonl\nsudo grep AH02276 /var/log/apache2/error.log /var/log/apache2/upload-ssl-error.log 2>/dev/null | tail -n 15\nsudo tail -n 15 /var/log/suricata/fast.log\nsudo ufw status numbered`
+            }
+          ]
+        },
+        {
+          title: '3. Insider Drill (RB-18) & Purple-Team Exercise Report',
+          subtitle: 'One-line + manual commands for insider_drill.sh and purple_report.py',
+          items: [
+            {
+              mode: 'drill',
+              label: 'One-Line: Run RB-18 Insider Out-of-Policy Issuance Drill (insider_drill.sh)',
+              note: 'Signs a 5-year non-.test cert directly with openssl ca; blue team auto-revokes within ~1-2s',
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender && ./insider_drill.sh`
+            },
+            {
+              mode: 'drill',
+              label: 'Manual Equivalent: Sign Out-of-Policy Cert via openssl ca & Watch Auto-Revoke',
+              note: 'Confirms serial transitions from V to R in index.txt and appears on dvsubca.crl',
+              cmd: `T=$(mktemp -d)\nopenssl req -new -newkey rsa:2048 -nodes -keyout "$T/rogue.key" -out "$T/rogue.csr" -subj "/O=Dhrubotara/CN=portal.dhrubotara-payments.com"\nopenssl ca -config ~/pki/dvsubca/openssl.cnf -batch -notext -days 1825 -extensions server_cert -in "$T/rogue.csr" -out "$T/rogue.crt"\nsleep 2\nSER=$(openssl x509 -in "$T/rogue.crt" -noout -serial | cut -d= -f2)\ngrep "$SER" ~/pki/dvsubca/index.txt\nopenssl crl -in /var/www/html/crl/dvsubca.crl -noout -text | grep -A2 "$SER"\nrm -rf "$T"`
+            },
+            {
+              mode: 'drill',
+              label: 'One-Line: Generate Purple-Team HTML Exercise Report (purple_report.py)',
+              note: 'Requires ~/red_results_latest.json uploaded from Client VM via scp -P ' + c.sshPort,
+              cmd: `python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html\nxdg-open ~/exercise_report.html 2>/dev/null || echo "Pull from Client: scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:~/exercise_report.html ~/"`
+            }
+          ]
+        },
+        {
+          title: '4. Two-Person AI-Impersonation Guard (pki-approval) & Revocation',
+          subtitle: 'Replaces shared override PIN with scrypt-authenticated officer call-back codes',
+          items: [
+            {
+              mode: 'approval',
+              label: 'List Pending/Approved Requests & Register Officers (pki-approval)',
+              note: 'Demonstrates self-approval refusal and second-officer one-time code issuance',
+              cmd: `sudo pki-approval list\n# Create an urgent request and test two-person enforcement:\nsudo pki-approval request --requester admin --action ISSUE_URGENT --subject "CN=emergency.${c.domain}" --urgent\n# Replace REQ-ID with output above (same officer fails, officer2 succeeds):\n# sudo pki-approval approve --id REQ-ID --approver admin\n# sudo pki-approval approve --id REQ-ID --approver officer2`
+            },
+            {
+              mode: 'approval',
+              label: 'Revoke a Certificate, Remove HTTPS VHost & Test Audit-Log Tamper Detection (TC-22)',
+              note: 'Tests revoke_and_disable_https.sh and runs blue_team.py against an edited log COPY',
+              cmd: `# Revoke serial (e.g. 1001):\n# sudo /usr/local/bin/revoke_and_disable_https.sh <SERIAL_HEX> DV keyCompromise\n# TC-22 audit chain tamper check on a COPY (never edit real log):\ncp /var/log/pki-audit/issuance.log /tmp/copy.log && sed -i '2s/serial=/serial=FF/' /tmp/copy.log\nsudo python3 /usr/local/lib/dhrubotara/blue_team.py --once --from-start --audit-log /tmp/copy.log --state-dir /tmp/bt --state-json /tmp/bt.json --apache-logs /dev/null\nrm -rf /tmp/copy.log /tmp/bt /tmp/bt.json`
+            }
+          ]
+        },
+        {
+          title: '5. Optional 2-VM Containment Demo, Fresh Reset & Unban',
+          subtitle: 'Clear detections for a fresh demo or toggle UFW containment against Client IP',
+          items: [
+            {
+              mode: 'reset',
+              label: 'Clear Blue-Team Detections for a Fresh Demo Run',
+              note: 'Archives detections.jsonl and restarts dhrubotara-blue',
+              cmd: `sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old} 2>/dev/null || true\nsudo systemctl restart dhrubotara-blue`
+            },
+            {
+              mode: 'reset',
+              label: `Demonstrate UFW Containment Against Client (${c.clientIp}) & Watch from Host PC`,
+              note: `Host PC (.1) stays allowlisted at https://${c.domain}/soc/`,
+              cmd: `sudo systemctl edit --full dhrubotara-blue.service\n# Remove ${c.clientIp}/32 from --allowlist and optionally set --contain-after 4\nsudo systemctl daemon-reload && sudo systemctl restart dhrubotara-blue`
+            },
+            {
+              mode: 'reset',
+              label: `Unban Client IP (${c.clientIp}) After Containment or Auto-Defense Test`,
+              note: 'Restores full Client <-> Server access immediately',
+              cmd: `sudo ufw delete deny from ${c.clientIp} 2>/dev/null || true\nsudo ufw status numbered`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildDefendGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Defend commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.reduce((acc, g) => acc.concat(
+        g.items.filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+               .map((it) => `# ${it.label}\n${it.cmd}`)
+      ), []);
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

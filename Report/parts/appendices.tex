@@ -49,6 +49,23 @@ MPO8 & CO6 / PO12 & --- & \S\ref{sec:adaptation} (4-trigger adaptation plan: PQC
 \bottomrule
 \end{longtable}
 
+\subsection{First-Principles Rationale and Failure Boundaries (EP1)}
+\begin{longtable}{@{}L{2.8cm}L{5.8cm}L{5.8cm}@{}}
+\caption{First-principles reason why each core control works and where it fails / boundary (EP1).}\label{tab:ep1bounds}\\
+\toprule
+\textbf{Control} & \textbf{Why It Works (First Principles)} & \textbf{Where It Fails / Boundary} \\
+\midrule\endfirsthead
+\toprule\textbf{Control} & \textbf{Why It Works (First Principles)} & \textbf{Where It Fails / Boundary} \\\midrule\endhead
+Offline Root + \texttt{pathlen:0} Sub-CAs & Keeping the root key off any networked host removes remote extraction; \texttt{pathlen:0} cryptographically blocks intermediate CA minting. & Decrypted issuing-CA keys remain on the server in this lab (use TPM/HSM in production). \\
+Strict EKU separation & Verifiers enforce \texttt{extendedKeyUsage} OIDs so \texttt{clientAuth} cannot terminate TLS and \texttt{serverAuth} fails mTLS. & Requires every verifier (Apache, PHP, pyHanko) to inspect EKU explicitly. \\
+TLS 1.2/1.3 + AEAD + HSTS & Disables weak CBC/TLS 1.0 primitives; ECDHE provides forward secrecy; HSTS prevents SSL stripping after first visit. & Legacy TLS 1.0 branch PC needs an isolated local proxy until replaced (D-01). \\
+Branch mTLS + local CRL & \texttt{SSLVerifyClient require} proves private-key possession and fails closed against the local multi-tier CRL bundle. & A stolen unrevoked branch laptop stays valid until reported and revoked. \\
+PAdES + RFC 3161 TSA & Embedded signature binds visual content to cryptographic hashes; timestamp separates pre- vs.\ post-revocation reports. & Readers must trust lab root; statutory court weight requires a CCA-licensed CA. \\
+Two-person \texttt{pki-approval} & Separates CSR requester from approver via per-officer scrypt credentials, directory call-back, and single-use codes. & Two officers colluding could still sign a rogue CSR (mitigated by \texttt{chattr +a} log + watcher). \\
+Blue team + UFW containment & Reads \texttt{mod\_ssl} error codes, verifier verdicts, and CA \texttt{index.txt} directly so sensor evasion cannot blind alerts. & IP-based UFW blocks can be bypassed by source spoofing on L2 unless allowlisted/corroborated. \\
+\bottomrule
+\end{longtable}
+
 \section{Software Inventory and Tool Choices}\label{app:inventory}
 
 \begin{longtable}{@{}L{4.2cm}L{10.2cm}@{}}

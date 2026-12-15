@@ -14,9 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html">Overview</a>
-        <a href="server.html">Server VM</a>
-        <a href="client.html" class="active">Client VM</a>
-        <a href="redblue.html">Red vs. Blue (2-VM)</a>
+        <a href="server.html">Server</a>
+        <a href="client.html" class="active">Client</a>
+        <a href="attack.html">Attack</a>
+        <a href="defend.html">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html">Verify &amp; Viva</a>
       </nav>
@@ -110,8 +111,9 @@
     <div class="toolbar">
       <div class="tabs" id="filter-tabs">
         <button type="button" class="tab active" data-mode="all">All Sections</button>
-        <button type="button" class="tab" data-mode="quick">One-Click Command Setup</button>
-        <button type="button" class="tab" data-mode="manual">Manual Commands (Step-by-Step)</button>
+        <button type="button" class="tab" data-mode="quick">One-Line Setup</button>
+        <button type="button" class="tab" data-mode="e2e">E2E Audit (.sh)</button>
+        <button type="button" class="tab" data-mode="manual">Manual Commands (Phases 0–5)</button>
         <button type="button" class="tab" data-mode="reset">Reset Commands</button>
         <button type="button" class="tab" data-mode="ops">Live Ops &amp; Verify</button>
       </div>
@@ -185,6 +187,30 @@
               label: 'Alternative: Download & Run setup_client.sh Locally + Enable Non-Root Wireshark',
               note: 'Saves ~/setup_client.sh locally; run newgrp wireshark (or re-login) after completion',
               cmd: `curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh -o ~/setup_client.sh\nchmod +x ~/setup_client.sh && ~/setup_client.sh\nnewgrp wireshark`
+            }
+          ]
+        },
+        {
+          title: '1b. Automated End-to-End Verification Script (test_cse487_end_to_end.sh)',
+          subtitle: 'Runs all 10 Client-to-Server audit checks and logs to ~/client-certs/logs/',
+          items: [
+            {
+              mode: 'e2e',
+              label: 'One-Line: Run Automated 10-Step E2E Audit Directly from GitHub',
+              note: 'Tests DNS, CA chain, TLS 1.2/1.3, HSTS, downgrade, mTLS, PDFs, ACME, OCSP/CRL & firewall',
+              cmd: `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh)`
+            },
+            {
+              mode: 'e2e',
+              label: `One-Line (Non-Interactive): Run E2E Audit Against ${c.domain}`,
+              note: 'Passes domain/IPs cleanly without typing prompts',
+              cmd: `DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" CLIENT_IP="${c.clientIp}" SSH_PORT="${c.sshPort}" bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh) <<< $'\\n\\n\\n\\nN\\n'`
+            },
+            {
+              mode: 'e2e',
+              label: 'Manual Equivalent: Quick DNS, HTTPS & OCSP Verification Check',
+              note: 'Confirms Client split-DNS and TLS trust before running Attack scenarios',
+              cmd: `dig portal.${c.domain} +short\ncurl -sI https://${c.domain}/home.html | head -n 5\nopenssl s_client -connect portal.${c.domain}:443 -servername portal.${c.domain} -tls1_3 -status </dev/null 2>/dev/null | grep -E "Protocol|Verify return code|OCSP Response Status"`
             }
           ]
         },

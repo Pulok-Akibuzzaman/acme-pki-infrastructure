@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Attack Commands (Red Team 2-VM) — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Attack (Client VM .4)</span>
+      </div>
+      <nav class="nav">
+        <a href="index.html">Overview</a>
+        <a href="server.html">Server</a>
+        <a href="client.html">Client</a>
+        <a href="attack.html" class="active">Attack</a>
+        <a href="defend.html">Defend</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Attack Commands (Red Team — 2-VM Client/Attacker VM)</h1>
+        <p>Copy-paste <strong>One-Line Commands</strong> and <strong>Manual Step-by-Step Commands</strong> for <code>setup_attacker.sh</code>, <code>red_team.py</code>, <code>tls_policy_scan.sh</code>, <code>acme_renewal_probe.sh</code>, Nmap, and <code>hping3</code>.</p>
+      </div>
+      <span class="badge amber">Run on Client VM (192.168.56.4) &rarr; Target: 192.168.56.3</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>2-VM Mode:</b> No 3rd VM needed — Client VM runs attacks</span>
+      <span class="req-pill"><b>Always Pass Domain:</b> <code>DOMAIN=&lt;domain&gt;</code> &amp; <code>--domain &lt;domain&gt;</code></span>
+      <span class="req-pill"><b>Server SSH:</b> Port <code>3000</code> (for pulling <code>red-kit.tar</code>)</span>
+      <span class="req-pill"><b>Before Attacking:</b> Build <code>red-kit.tar</code> on <a href="defend.html">Defend</a> page first</span>
+    </div>
+
+    <section class="card">
+      <form id="attack-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="a-domain">Target Domain (.test, e.g. dhrubotara.test or pulok.test)</label>
+            <input id="a-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="a-serverIp">Server VM IP</label>
+            <input id="a-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="a-clientIp">Client / Attacker VM IP</label>
+            <input id="a-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="a-serverUser">Server Linux Username</label>
+            <input id="a-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="a-sshPort">Server SSH Port</label>
+            <input id="a-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Generate Attack Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy Visible Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Attack Sections</button>
+        <button type="button" class="tab" data-mode="quick">One-Line Commands</button>
+        <button type="button" class="tab" data-mode="manual">Manual Step-by-Step</button>
+        <button type="button" class="tab" data-mode="campaign">18-Scenario Campaign</button>
+        <button type="button" class="tab" data-mode="scans">TLS Scan, Probes &amp; Nmap (.sh)</button>
+        <button type="button" class="tab" data-mode="reset">Cleanup</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="assets/app.js"></script>
+  <script>
+    const form = document.getElementById('attack-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildAttackGroups(c) {
+      return [
+        {
+          title: '1. One-Line Commands — Setup Attacker, Pull Red Kit & Run Attacks',
+          subtitle: `Run on Client VM (${c.clientIp}) targeting ${c.serverIp} (${c.domain})`,
+          items: [
+            {
+              mode: 'quick',
+              label: `One-Line: Install Attacker Tools & Rogue CA for ${c.domain} (setup_attacker.sh)`,
+              note: 'Clones repo, runs setup_attacker.sh with DOMAIN, verifies pyhanko (required for RB-12..15)',
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh\npython3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25"`
+            },
+            {
+              mode: 'quick',
+              label: `One-Line: Pull red-kit.tar from Server (Port ${c.sshPort}) & Verify Rogue SAN`,
+              note: `Build ~/red-kit.tar on Server VM first via make_red_kit.sh (see Defend tab)`,
+              cmd: `scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~ && openssl x509 -in ~/red-kit/rogue/evil-portal.crt -noout -subject -ext subjectAltName`
+            },
+            {
+              mode: 'quick',
+              label: `One-Line: Smoke Test RB-08 (Stolen Revoked Branch Cert)`,
+              note: 'Run first to confirm --domain matches and Server journal logs MTLS_REVOKED_CERT',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-08`
+            },
+            {
+              mode: 'quick',
+              label: `One-Line: Run Full 18-Scenario Interactive Attack Campaign (red_team.py)`,
+              note: 'Press ENTER before each scenario while watching https://' + c.domain + '/soc/',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --interactive`
+            }
+          ]
+        },
+        {
+          title: '2. Manual Step-by-Step — What setup_attacker.sh Does Manually',
+          subtitle: 'Exact commands if installing tools or forging look-alike rogue certificates by hand',
+          items: [
+            {
+              mode: 'manual',
+              label: 'Manual Step A.1 — Install Attacker Dependencies & pyhanko',
+              note: 'Installs openssl, curl, python3, jq and pyhanko>=0.25 for PAdES PDF attacks',
+              cmd: `sudo apt-get update && sudo apt-get install -y openssl curl python3 python3-pip jq\npip3 install --user --break-system-packages "pyhanko>=0.25"`
+            },
+            {
+              mode: 'manual',
+              label: 'Manual Step A.2 — Copy red_team.py & scenarios.json into ~/redblue/',
+              note: 'Prepares the local ~/redblue/attacker directory',
+              cmd: `mkdir -p ~/redblue/attacker ~/red-kit/rogue && chmod 700 ~/red-kit ~/red-kit/rogue\ncp ~/acme-pki-infrastructure/RedBlue/attacker/red_team.py ~/redblue/attacker/\ncp ~/acme-pki-infrastructure/RedBlue/scenarios.json ~/redblue/\nchmod +x ~/redblue/attacker/red_team.py`
+            },
+            {
+              mode: 'manual',
+              label: `Manual Step A.3 — Forge Look-Alike Root CA & Rogue Leaf Certs for ${c.domain}`,
+              note: 'Creates lookalike-root, rogue-branch (clientAuth), evil-portal (serverAuth), and lookalike-pathologist',
+              cmd: `cd ~/red-kit/rogue\nopenssl req -x509 -newkey rsa:3072 -nodes -days 60 -keyout lookalike-root.key -out lookalike-root.crt -subj "/C=BD/ST=Dhaka/L=Dhaka/O=Dhrubotara Diagnostics Ltd (Lab PKI)/CN=Dhrubotara Lab Root CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"\n\nopenssl req -new -newkey rsa:2048 -nodes -keyout rogue-branch.key -out rogue-branch.csr -subj "/O=Dhrubotara Diagnostics Ltd/OU=Branch-99/CN=branch99.${c.domain}"\nprintf "keyUsage=critical,digitalSignature\\nextendedKeyUsage=clientAuth\\n" > rogue-branch.ext\nopenssl x509 -req -in rogue-branch.csr -CA lookalike-root.crt -CAkey lookalike-root.key -CAcreateserial -days 30 -extfile rogue-branch.ext -out rogue-branch.crt\n\nopenssl req -new -newkey rsa:2048 -nodes -keyout evil-portal.key -out evil-portal.csr -subj "/O=Dhrubotara Diagnostics Ltd/CN=portal.${c.domain}"\nprintf "keyUsage=critical,digitalSignature,keyEncipherment\\nextendedKeyUsage=serverAuth\\nsubjectAltName=DNS:portal.${c.domain}\\n" > evil-portal.ext\nopenssl x509 -req -in evil-portal.csr -CA lookalike-root.crt -CAkey lookalike-root.key -CAcreateserial -days 30 -extfile evil-portal.ext -out evil-portal.crt\n\nopenssl req -new -newkey rsa:2048 -nodes -keyout lookalike-pathologist.key -out lookalike-pathologist.csr -subj "/O=Dhrubotara Diagnostics Ltd/OU=Pathology/CN=Dr. Synthetic Pathologist (PAdES)"\nprintf "keyUsage=critical,digitalSignature,nonRepudiation\\nextendedKeyUsage=1.3.6.1.5.5.7.3.36,emailProtection\\n" > lookalike-pathologist.ext\nopenssl x509 -req -in lookalike-pathologist.csr -CA lookalike-root.crt -CAkey lookalike-root.key -CAcreateserial -days 30 -extfile lookalike-pathologist.ext -out lookalike-pathologist.crt\nrm -f *.csr *.ext && chmod 600 *.key`
+            }
+          ]
+        },
+        {
+          title: '3. 18-Scenario Attack Campaign & Results Upload',
+          subtitle: 'Open https://' + c.domain + '/soc/ in browser before running',
+          items: [
+            {
+              mode: 'campaign',
+              label: 'Open Live SOC Dashboard in Browser Before Running Attacks',
+              note: 'Watch real-time detections as each scenario runs',
+              cmd: `$(command -v firefox-esr || command -v firefox || command -v librewolf || command -v chromium) "https://${c.domain}/soc/" &`
+            },
+            {
+              mode: 'campaign',
+              label: 'Run Specific Scenario Groups (TLS / mTLS / PDF / AI Role-Play)',
+              note: 'Run individual attack IDs (e.g. RB-01..RB-17) or batch without prompts',
+              cmd: `# Non-interactive full run (fast):\n~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit\n# Run only a single scenario (e.g. RB-08, RB-12, RB-16, RB-17):\n~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-12`
+            },
+            {
+              mode: 'campaign',
+              label: `Upload Red Results JSON to Server VM (for Purple Report)`,
+              note: 'Saves ~/red_results_latest.json on Server VM; then run purple_report.py on Defend tab',
+              cmd: `scp -P ${c.sshPort} ~/red-results/red_results_latest.json ${c.serverUser}@${c.serverIp}:~/`
+            }
+          ]
+        },
+        {
+          title: '4. Security Scans, Probes & Manual Attack Tests (.sh + CLI)',
+          subtitle: 'One-line + manual commands for Tests/tls_policy_scan.sh, Tests/acme_renewal_probe.sh, Nmap, and hping3',
+          items: [
+            {
+              mode: 'scans',
+              label: 'One-Line: Full ~90-Suite TLS Policy Scan (Tests/tls_policy_scan.sh — RB-04 / TC-18)',
+              note: 'Proves TLS 1.0/1.1 & weak ciphers fail while only ECDHE-AEAD + TLS 1.3 pass',
+              cmd: `ROOT_CA=~/client-certs/RootCA.pem bash ~/acme-pki-infrastructure/Tests/tls_policy_scan.sh portal.${c.domain} ${c.serverIp}`
+            },
+            {
+              mode: 'scans',
+              label: 'Manual Equivalent: Test TLS 1.0, TLS 1.1 & Weak Ciphers via openssl s_client',
+              note: 'Uses @SECLEVEL=0 on OpenSSL 3 so client actually offers legacy protocols/suites',
+              cmd: `openssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1   -cipher 'DEFAULT:@SECLEVEL=0' </dev/null 2>&1 | tail -n 5\nopenssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' </dev/null 2>&1 | tail -n 5\nopenssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1_2 -cipher 'AES128-SHA:@SECLEVEL=0' </dev/null 2>&1 | tail -n 5\nopenssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} -tls1_2 -cipher 'DES-CBC3-SHA:@SECLEVEL=0' </dev/null 2>&1 | tail -n 5`
+            },
+            {
+              mode: 'scans',
+              label: 'One-Line & Manual: ACME Renewal Probe (Tests/acme_renewal_probe.sh)',
+              note: 'Continuously curls acme-demo.' + c.domain + ' to confirm zero dropped requests during live renewal',
+              cmd: `# One-line script:\nbash ~/acme-pki-infrastructure/Tests/acme_renewal_probe.sh 12\n# Manual probe loop:\nfor i in $(seq 1 12); do curl -fsS -o /dev/null -w "probe $i: HTTP %{http_code} serial=" "https://acme-demo.${c.domain}/"; openssl s_client -connect ${c.serverIp}:443 -servername acme-demo.${c.domain} </dev/null 2>/dev/null | openssl x509 -noout -serial; sleep 5; done`
+            },
+            {
+              mode: 'scans',
+              label: 'Manual: Nmap Port Audits & Rate-Limited hping3 SYN Flood Test (Suricata SID:1000001)',
+              note: 'Verifies port 22 closed, port ' + c.sshPort + ' open, and triggers Suricata without --flood',
+              cmd: `nc -zv -w 2 ${c.serverIp} 22 || echo "Port 22 closed"\nnc -zv -w 2 ${c.serverIp} ${c.sshPort}\nsudo nmap -sS -sV ${c.serverIp}\nsudo hping3 -S -p 443 --interval u10000 -c 200 ${c.serverIp}\nsudo hping3 -S -p 443 --interval u10000 -c 200 -a 192.168.56.200 ${c.serverIp}`
+            }
+          ]
+        },
+        {
+          title: '5. Cleanup — Destroy Red Kit Keys After Exercise',
+          subtitle: 'Required by CSE487 Track 2 Specification Section 14',
+          items: [
+            {
+              mode: 'reset',
+              label: 'Shred Lab Test Private Keys & Remove Red Kit Artifacts',
+              note: 'Run on Client VM once purple report is generated',
+              cmd: `shred -u ~/red-kit/*/*.key 2>/dev/null || true\nrm -rf ~/red-kit ~/red-kit.tar ~/red-results`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildAttackGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Attack commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.reduce((acc, g) => acc.concat(
+        g.items.filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+               .map((it) => `# ${it.label}\n${it.cmd}`)
+      ), []);
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

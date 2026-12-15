@@ -1,4 +1,4 @@
-# Final report (LaTeX) — CSE487 Track 2, v10
+# Final Report (LaTeX + PDF) — CSE487 Track 2, Group 7 (v10)
 
 The main body follows the 16 sections of specification §11.1 in order and uses the templates A1–A9.
 
@@ -11,12 +11,12 @@ past 20 pages, shorten text rather than shrinking the font.
 
 ## Compile
 
-**Overleaf:** zip this `final-report` folder → New Project → Upload Project → set the compiler to **pdfLaTeX** → Recompile.
+**Overleaf:** upload `Report/CSE487_Track2_Overleaf.zip` (or zip this `Report/` folder: `main.tex`, `preamble.tex`, `parts/`, `figures/`, `shots/`, `README.md`) -> New Project -> Upload Project -> set the compiler to **pdfLaTeX** -> Recompile.
 
 **Locally:**
 
 ```bash
-cd Report/final-report
+cd Report
 pdflatex main.tex && pdflatex main.tex   # run twice for the contents and figure numbers
 ```
 

@@ -4,7 +4,7 @@ An attacker VM runs 18 scripted attacks against the Dhrubotara lab. A blue-team 
 Server VM detects each attack from the logs the PKI controls already write, responds automatically,
 and drives a live SOC dashboard. A purple report joins both sides, scenario by scenario, with test IDs.
 
-![architecture](../Report/latex/figures/redblue_architecture.png)
+![architecture](../Report/figures/redblue_architecture.png)
 
 | VM | Host-only IP | Role in the exercise |
 | --- | --- | --- |
