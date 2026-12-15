@@ -204,12 +204,24 @@ function titlePage() {
   const memberRows = [new TableRow({ tableHeader: true, children: ["Name", "Student ID"].map((h, i) => new TableCell({ width: { size: i ? 2000 : 2400, type: WidthType.DXA },
     borders: { top: none, left: none, right: none, bottom: { style: BorderStyle.SINGLE, size: 6, color: "000000" } },
     children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, font: FONT, size: 21 })] })] })) })];
-  for (let k = 1; k <= 5; k++) memberRows.push(new TableRow({ children: [`Member ${k}`, "202X-X-60-XXX"].map((h, i) => new TableCell({ width: { size: i ? 2000 : 2400, type: WidthType.DXA },
-    borders: cellBorders(none), children: [new Paragraph({ spacing: { after: 20 }, children: [fill(h)] })] })) }));
+  const groupMembers = [
+    ["Pulok Akibuzzaman", "2023-3-60-051"],
+    ["Nusrat Rahman Aurna", "2023-3-60-057"],
+    ["Tirtho Das", "202X-X-60-XXX"],
+    ["Faria Tasnim Era", "202X-X-60-XXX"],
+    ["Ibna Jiam", "202X-X-60-XXX"],
+  ];
+  for (const [name, sid] of groupMembers) {
+    memberRows.push(new TableRow({ children: [
+      new TableCell({ width: { size: 2400, type: WidthType.DXA }, borders: cellBorders(none), children: [new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: name, font: FONT, size: 20 })] })] }),
+      new TableCell({ width: { size: 2000, type: WidthType.DXA }, borders: cellBorders(none), children: [new Paragraph({ spacing: { after: 20 }, children: [sid.includes("X") ? fill(sid) : new TextRun({ text: sid, font: FONT, size: 20 })] })] })
+    ] }));
+  }
   const members = new Table({ width: { size: 4400, type: WidthType.DXA }, columnWidths: [2400, 2000], borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none }, rows: memberRows });
   const leftCol = [new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: "Submitted To", bold: true, font: FONT, size: 26 })] }),
-    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: "Rashedul Amin Tuhin", font: FONT, size: 22 })] }), new Paragraph({ spacing: { after: 20 }, children: [fill("Designation")] }),
-    ...["Department of Computer Science and Engineering", "East West University", "Dhaka, Bangladesh"].map((s) => new Paragraph({ spacing: { after: 20 }, children: [t(s)] }))];
+    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: "Rashedul Amin Tuhin", font: FONT, size: 22 })] }),
+    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: "Senior Lecturer", font: FONT, size: 21 })] }),
+    ...["Department of Computer Science & Engineering", "East West University", "Dhaka, Bangladesh"].map((s) => new Paragraph({ spacing: { after: 20 }, children: [t(s)] }))];
   const rightCol = [new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 80 }, children: [new TextRun({ text: "Submitted By", bold: true, font: FONT, size: 26 })] }), members];
   const sub = new Table({ width: { size: TEXT_W, type: WidthType.DXA }, columnWidths: [4800, TEXT_W - 4800],
     borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none },
