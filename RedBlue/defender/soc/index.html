@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhrubotara SOC — live PKI defence</title>
+<style>
+  :root{--bg:#0d1117;--panel:#151b23;--line:#262f3b;--text:#dce3ea;--muted:#8a96a3;--crit:#ff5c5c;--high:#ff9b45;
+        --med:#f2cc4d;--low:#7fb2ff;--ok:#3fcf8e;--info:#5ccfe6}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line)}
+  header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px} header .sub{color:var(--muted);font-size:12.5px}
+  .pulse{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(63,207,142,.6);animation:p 2s infinite}
+  @keyframes p{70%{box-shadow:0 0 0 10px rgba(63,207,142,0)}100%{box-shadow:0 0 0 0 rgba(63,207,142,0)}}
+  .stale .pulse{background:var(--crit);animation:none}
+  main{display:grid;grid-template-columns:1fr 360px;gap:16px;padding:16px 22px}
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;grid-column:1/-1}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi b{display:block;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+  .kpi span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+  .panel h2{font-size:12.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:0 0 10px;font-weight:600}
+  .feed{max-height:calc(100vh - 250px);overflow:auto}
+  .ev{display:grid;grid-template-columns:70px 78px 1fr;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line);animation:in .5s ease}
+  @keyframes in{from{background:#1f2b3a}to{background:transparent}}
+  .ev time{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px;padding-top:2px}
+  .sev{font-size:11px;font-weight:700;border-radius:5px;padding:2px 6px;text-align:center;height:fit-content;letter-spacing:.4px}
+  .critical{background:rgba(255,92,92,.15);color:var(--crit)} .high{background:rgba(255,155,69,.15);color:var(--high)}
+  .medium{background:rgba(242,204,77,.15);color:var(--med)} .low{background:rgba(127,178,255,.15);color:var(--low)}
+  .info{background:rgba(92,207,230,.15);color:var(--info)}
+  .ev .t{font-weight:600} .ev .tc{color:var(--muted);font-weight:500;margin-left:6px;font-size:12px}
+  .ev .s{color:var(--text)} .ev .r{color:var(--ok);font-size:12.5px} .ev .x{color:var(--muted);font-size:12px}
+  .rep{color:var(--muted);font-size:11.5px;margin-left:6px}
+  .side{display:flex;flex-direction:column;gap:16px}
+  .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);gap:10px}
+  .row:last-child{border:0} .row .k{color:var(--muted)}
+  .good{color:var(--ok)} .bad{color:var(--crit)}
+  .cat{display:grid;grid-template-columns:1fr auto;gap:6px 10px;font-size:13px}
+  .chip{border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:600}
+  .chip.on{background:rgba(63,207,142,.15);color:var(--ok)} .chip.off{background:#212a35;color:var(--muted)}
+  .atk{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px}
+  .atk .ip{font-weight:700;font-variant-numeric:tabular-nums} .atk .ty{color:var(--muted);font-size:12px;margin-top:4px}
+  .empty{color:var(--muted);padding:20px 0;text-align:center}
+  @media (max-width:1100px){main{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <div class="pulse" title="live"></div>
+  <div><h1>Dhrubotara Diagnostics — Security Operations</h1>
+  <div class="sub">Live PKI defence · blue team detections from the Server VM · <span id="upd">connecting…</span></div></div>
+</header>
+<main>
+  <section class="kpis">
+    <div class="kpi"><b id="k-att">0</b><span>Detections</span></div>
+    <div class="kpi"><b id="k-crit" style="color:var(--crit)">0</b><span>Critical</span></div>
+    <div class="kpi"><b id="k-ips">0</b><span>Attacker IPs</span></div>
+    <div class="kpi"><b id="k-cont" style="color:var(--info)">0</b><span>Contained (UFW)</span></div>
+    <div class="kpi"><b id="k-rev" style="color:var(--high)">0</b><span>Certs auto-revoked</span></div>
+    <div class="kpi"><b id="k-forged" style="color:var(--high)">0</b><span>Forged reports caught</span></div>
+  </section>
+  <section class="panel"><h2>Live detections &amp; responses</h2><div class="feed" id="feed"><div class="empty">Waiting for activity…</div></div></section>
+  <aside class="side">
+    <section class="panel"><h2>Spec test categories seen (Section 7)</h2><div class="cat" id="cats"></div></section>
+    <section class="panel"><h2>Attackers</h2><div id="atk"><div class="empty">None yet</div></div></section>
+    <section class="panel"><h2>Control health</h2><div id="health"></div></section>
+  </aside>
+</main>
+<script>
+const CATS = {
+  "Chain and trust": ["MTLS_UNTRUSTED_CA","MTLS_NO_CERT"],
+  "Wrong issuance": ["OUT_OF_POLICY_CERT","MTLS_WRONG_TYPE","PORTAL_GUARD_BLOCKED"],
+  "Expiry and revocation": ["MTLS_EXPIRED_CERT","MTLS_REVOKED_CERT","REVOKED_SIGNER_REPORT","EXPIRY_WARNING"],
+  "Downgrade": ["TLS_DOWNGRADE_ATTEMPT","WEAK_CIPHER_ATTEMPT","TLS_SCAN_DETECTED"],
+  "Report signing": ["FORGED_REPORT_DETECTED","REVOKED_SIGNER_REPORT"],
+  "AI-driven threat": ["SOCIAL_ENGINEERING_SUSPECTED","KEY_EXPORT_REFUSED","CALLBACK_FAILED","APPROVAL_BLOCKED"]
+};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ACR = {TLS:"TLS", MTLS:"mTLS", CA:"CA", AI:"AI", EKU:"EKU", UFW:"UFW"};
+const label = t => String(t).split("_").map((w,i) => ACR[w] || (i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase())).join(" ");
+let lastGen = null;
+
+function render(s){
+  const recent = (s.recent || []).slice().reverse();
+  const attacks = recent.filter(d => d.severity !== "info");
+  const distinct = {};                       // one count per detection record; bursts (scans) count once
+  (s.recent || []).forEach(d => { if (d.severity !== "info") distinct[d.type] = (distinct[d.type] || 0) + 1; });
+  const total = Object.entries(distinct).filter(([k]) => k !== "EXPIRY_WARNING").reduce((a,[,v]) => a+v, 0);
+  document.getElementById("k-att").textContent = total;
+  document.getElementById("k-crit").textContent = (s.by_severity || {}).critical || 0;
+  document.getElementById("k-ips").textContent = Object.keys(s.attackers || {}).length;
+  document.getElementById("k-cont").textContent = Object.keys(s.contained || {}).length;
+  document.getElementById("k-rev").textContent = (s.auto_revoked || []).length;
+  document.getElementById("k-forged").textContent = s.forged_reports || 0;
+
+  const feed = document.getElementById("feed");
+  if (recent.length) feed.innerHTML = recent.map(d => `
+    <div class="ev"><time>${esc((d.ts||"").slice(11,19))}</time>
+      <div class="sev ${esc(d.severity)}">${esc((d.severity||"").toUpperCase())}</div>
+      <div><div><span class="t">${esc(label(d.type))}</span><span class="tc">${esc(d.tc)} · ${esc(d.requirement)}</span>
+        ${d.repeat > 1 ? `<span class="rep">×${d.repeat}</span>` : ""}</div>
+        <div class="s">${esc(d.summary)}</div>
+        ${d.evidence ? `<div class="x">${esc(d.evidence)}</div>` : ""}
+        <div class="r">↳ ${esc(d.response)}</div></div></div>`).join("");
+
+  const seen = new Set(Object.keys(s.totals || {}));
+  document.getElementById("cats").innerHTML = Object.entries(CATS).map(([c, types]) => {
+    const n = types.reduce((a,t) => a + (distinct[t] || 0), 0);
+    return `<div>${esc(c)}</div><div><span class="chip ${n ? "on" : "off"}">${n ? n + " seen" : "—"}</span></div>`;
+  }).join("");
+
+  const atk = Object.entries(s.attackers || {});
+  document.getElementById("atk").innerHTML = atk.length ? atk.map(([ip, a]) => `
+    <div class="atk"><div class="row" style="border:0;padding:0"><span class="ip">${esc(ip)}</span>
+      <span class="chip ${a.contained ? "on" : "off"}">${a.contained ? "CONTAINED" : "watching"}</span></div>
+      <div class="ty">${a.detections} detections · ${a.types.length} attack types<br>${esc(a.types.map(label).join(", "))}</div></div>`).join("")
+    : `<div class="empty">None yet</div>`;
+
+  const h = s.controls || {};
+  const yes = (v, good=true) => `<span class="${v === good ? "good" : "bad"}">${v ? "yes" : "no"}</span>`;
+  document.getElementById("health").innerHTML = [
+    ["HTTPS portal (443)", yes(h.https_443)], ["OCSP DV / OV", `${yes(h.ocsp_8888)} / ${yes(h.ocsp_8889)}`],
+    ["Timestamp authority", yes(h.tsa_8318)], ["Root key on this server", yes(h.root_key_on_server, false)],
+    ["Root CRL next update", esc(h.root_crl_next_update || "—")], ["Branch uploads stored", esc(h.uploads_stored ?? "—")],
+    ["Blue team uptime", `${Math.floor((s.uptime_s||0)/60)} min`]
+  ].map(([k,v]) => `<div class="row"><span class="k">${k}</span><span>${v}</span></div>`).join("");
+}
+
+async function poll(){
+  try {
+    const r = await fetch("state.json?_=" + Date.now(), {cache: "no-store"});
+    const s = await r.json();
+    render(s); lastGen = s.generated;
+    const age = (Date.now() - Date.parse(s.generated)) / 1000;
+    document.getElementById("upd").textContent = `updated ${s.generated.slice(11,19)} UTC` + (s.sandbox ? " · sandbox" : "");
+    document.getElementById("hdr").classList.toggle("stale", age > 15);
+  } catch (e) {
+    document.getElementById("upd").textContent = "blue team not reachable";
+    document.getElementById("hdr").classList.add("stale");
+  }
+}
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>

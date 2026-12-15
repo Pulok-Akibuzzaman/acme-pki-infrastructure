@@ -3,19 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dhrubotara PKI — Command Generator (1 Server + 1 Client)</title>
+  <title>Dhrubotara PKI — Command Generator (2-VM Track 2 v10)</title>
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        Dhrubotara PKI Command Hub <span class="brand-tag">CSE487 Track 2</span>
+        Dhrubotara PKI Command Hub <span class="brand-tag">CSE487 Track 2 &bull; Group 7</span>
       </div>
       <nav class="nav">
         <a href="index.html" class="active">Overview</a>
         <a href="server.html">Server VM</a>
         <a href="client.html">Client VM</a>
+        <a href="redblue.html">Red vs. Blue (2-VM)</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html">Verify &amp; Viva</a>
       </nav>
@@ -26,14 +27,14 @@
     <div class="page-head">
       <div>
         <h1>What do you want to configure?</h1>
-        <p>Select a target system below, enter your VM &amp; lab details, and generate ready-to-copy commands for every step.</p>
+        <p>Select a target below, enter your VM &amp; lab details (e.g. <code>dhrubotara.test</code> or <code>pulok.test</code>), and generate ready-to-copy commands synced across all pages.</p>
       </div>
-      <span class="badge green">Architecture: 1 Server VM + 1 Client VM</span>
+      <span class="badge green">2-VM Lab (.3 Server + .4 Client/Attacker) + Offline Root</span>
     </div>
 
     <div class="req-strip">
       <span class="req-pill"><b>Light Debian Distros:</b> Peppermint OS, Debian 12/13 Netinst, Lubuntu, Xubuntu, Mint XFCE, Q4OS, Bodhi, MX (systemd)</span>
-      <span class="req-pill"><b>Standard:</b> Ubuntu 22.04/24.04, Kali</span>
+      <span class="req-pill"><b>Standard:</b> Ubuntu 22.04/24.04/26.04, Kali</span>
       <span class="req-pill"><b>RAM:</b> 768 MB+ (Light) / 2 GB+</span>
       <span class="req-pill"><b>Disk:</b> 10 GB+</span>
       <span class="req-pill"><b>NICs:</b> Adapter 1 NAT + Adapter 2 Host-Only</span>
@@ -43,7 +44,7 @@
       <a class="sys-card" href="server.html">
         <div>
           <h2>1. Server VM <span class="badge">192.168.56.3</span></h2>
-          <p>BIND9 DNS, Offline RootCA + DV/OV/EV Sub-CAs (OpenSSL), strict TLS 1.2/1.3 + HSTS, Dhrubotara dummy portals, mTLS upload, PDF CMS signing, revoke-removes-HTTPS, ACME, OCSP, &amp; Red/Blue Team Auto-Defense bonus.</p>
+          <p>BIND9 DNS, Two-Tier OpenSSL PKI, Apache2 TLS 1.2/1.3 + HSTS, Dhrubotara portals, mTLS upload, Track 2 v10 Upgrade (PAdES + RFC 3161 TSA, <code>pki-approval</code>, <code>blue_team.py</code>, SOC <code>/soc/</code>), ACME, OCSP &amp; Suricata.</p>
         </div>
         <div class="btn-row"><span class="btn">Configure Server &rarr;</span></div>
       </a>
@@ -51,14 +52,22 @@
       <a class="sys-card" href="client.html">
         <div>
           <h2>2. Client VM <span class="badge">192.168.56.4</span></h2>
-          <p>Pure-Client daemon cleanup, NAT + Host-Only isolation, <code>dnsmasq</code> split-DNS, OS + Firefox/LibreWolf <code>policies.json</code> + Chrome NSS trust, CRL/OCSP, ACME 5-min cert, mTLS client certs, &amp; Wireshark decryption.</p>
+          <p>Pure-Client daemon cleanup, NAT + Host-Only isolation, <code>dnsmasq</code> split-DNS, OS + Firefox/LibreWolf <code>policies.json</code> (live OCSP) + Chrome NSS trust, ACME 5-min cert, mTLS, <code>pki-install://</code>, &amp; revocation watcher.</p>
         </div>
         <div class="btn-row"><span class="btn">Configure Client &rarr;</span></div>
       </a>
 
+      <a class="sys-card" href="redblue.html">
+        <div>
+          <h2>3. Red vs. Blue (2-VM) <span class="badge green">18 Scenarios</span></h2>
+          <p>Step-by-step 2-VM exercise guide: Server <code>install_track2_upgrade.sh</code> + <code>blue_team.py</code> + <code>make_red_kit.sh</code>, Client <code>setup_attacker.sh</code>, 18-scenario <code>red_team.py</code>, <code>insider_drill.sh</code>, &amp; <code>purple_report.py</code>.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Open 2-VM Red/Blue &rarr;</span></div>
+      </a>
+
       <a class="sys-card" href="custom-domain.html">
         <div>
-          <h2>3. Custom Domain &amp; Site <span class="badge amber">Viva / Exam</span></h2>
+          <h2>4. Custom Domain &amp; Site <span class="badge amber">Viva / Exam</span></h2>
           <p>Issue an OpenSSL cert for any faculty-given <code>.test</code> domain, generate its custom <code>index.html</code>, add BIND9 zone + Apache HTTPS vhost, update Client split-DNS, or revoke &amp; remove HTTPS.</p>
         </div>
         <div class="btn-row"><span class="btn">Custom Domain Builder &rarr;</span></div>
@@ -66,8 +75,8 @@
 
       <a class="sys-card" href="verify.html">
         <div>
-          <h2>4. Verification &amp; Viva <span class="badge green">10 Tests</span></h2>
-          <p>Automated 10-step E2E audit script + copy-ready verification commands for TLS downgrade refusal, mTLS 5-attack checks, genuine/tampered/revoked PDF reports, expiry alerts, &amp; UFW auto-ban.</p>
+          <h2>5. Verification &amp; Viva <span class="badge green">22 Tests + Scan</span></h2>
+          <p>Automated 10-step E2E audit script, <code>tls_policy_scan.sh</code>, TLS downgrade refusal, mTLS 5-attack checks, PAdES <code>verify-pdf.php</code>, two-person <code>pki-approval</code>, &amp; UFW/Suricata checks.</p>
         </div>
         <div class="btn-row"><span class="btn">Open Test Suite &rarr;</span></div>
       </a>
@@ -81,7 +90,7 @@
       <form id="home-form">
         <div class="form-grid">
           <div class="field">
-            <label for="h-domain">Primary Domain</label>
+            <label for="h-domain">Primary Domain (.test, e.g. dhrubotara.test or pulok.test)</label>
             <input id="h-domain" name="domain" type="text" required>
           </div>
           <div class="field">
@@ -89,7 +98,7 @@
             <input id="h-serverIp" name="serverIp" type="text" required>
           </div>
           <div class="field">
-            <label for="h-clientIp">Client VM IP (Host-Only)</label>
+            <label for="h-clientIp">Client / Attacker VM IP (Host-Only)</label>
             <input id="h-clientIp" name="clientIp" type="text" required>
           </div>
           <div class="field">
@@ -123,33 +132,35 @@
             <button type="button" id="home-reset" class="btn-ghost">Reset Defaults</button>
           </div>
           <div class="btn-row">
-            <a class="btn btn-green" href="server.html">Go to Server VM &rarr;</a>
-            <a class="btn btn-ghost" href="client.html">Go to Client VM &rarr;</a>
+            <a class="btn btn-green" href="server.html">1. Server VM &rarr;</a>
+            <a class="btn btn-ghost" href="client.html">2. Client VM &rarr;</a>
+            <a class="btn btn-ghost" href="redblue.html">3. Red vs. Blue &rarr;</a>
           </div>
         </div>
       </form>
     </section>
 
     <section class="card">
-      <div class="card-title">Ports, Services &amp; Core vs. 1 Bonus Summary</div>
+      <div class="card-title">Ports, Services &amp; Track 2 v10 Architecture Summary</div>
       <table class="compact">
         <thead>
           <tr><th>Port / Service</th><th>Host</th><th>Purpose in Track 2 Spec</th><th>Scope</th></tr>
         </thead>
         <tbody>
           <tr><td><code>53</code> BIND9 DNS</td><td>Server</td><td>Resolves <code>&lt;domain&gt;</code>, <code>portal.*</code>, <code>doctor.*</code>, <code>upload.*</code>, <code>local-demo.test</code>, and Client ACME DNS</td><td>Core</td></tr>
-          <tr><td><code>80 / 443</code> Apache2</td><td>Server</td><td>HTTP&rarr;HTTPS redirect (<code>/crl/</code> exempt), TLS 1.2/1.3 + HSTS, WebCrypto CSR, Argon2id + 5-attempt lockout</td><td>Core (R4–R8)</td></tr>
+          <tr><td><code>80 / 443</code> Apache2</td><td>Server</td><td>HTTP&rarr;HTTPS redirect (<code>/crl/</code> exempt), TLS 1.2/1.3 + HSTS, WebCrypto CSR, Argon2id + 5-attempt lockout, <code>ssl:info</code> reason logging</td><td>Core (R4–R8)</td></tr>
           <tr><td><code>3000</code> Hardened SSH</td><td>Server</td><td>OpenSSH migrated off port 22, <code>PermitRootLogin no</code>, <code>AllowUsers</code>, <code>auth.log</code> audit</td><td>Hardening</td></tr>
-          <tr><td><code>8888–8890</code> OCSP + CRL</td><td>Server</td><td>Live DV/OV/EV OCSP responders + <code>/crl/*.crl</code> + Revoke-Removes-HTTPS + Expiry monitor</td><td>Core (R7)</td></tr>
-          <tr><td><code>9000</code> step-ca ACME</td><td>Server</td><td>Automated RFC 8555 short-lived 5-minute TLS certificate issuance</td><td>Core</td></tr>
-          <tr><td>Audit &amp; AI Guard</td><td>Server</td><td>Append-only SHA-256 hash-chained log (<code>chattr +a</code>) + Dual-Approval PIN <code>2026</code></td><td>Core (R13)</td></tr>
-          <tr><td>UFW + Suricata + Auto-Defense</td><td>Server</td><td>Default-deny UFW + Suricata custom SYN/SSH/ICMP rules + auto-ban after &gt;20 probes</td><td><strong>Bonus</strong></td></tr>
+          <tr><td><code>8318</code> RFC 3161 TSA + PAdES</td><td>Server</td><td>Embedded PDF signing (<code>pyhanko</code> + localhost TSA) + 6-verdict verifier (<code>doctor.*/verify-pdf.php</code>) + forged bulletin</td><td>Core (R8)</td></tr>
+          <tr><td><code>8888–8890</code> OCSP + CRL</td><td>Server</td><td>Live DV/OV/EV OCSP responders + <code>/crl/*.crl</code> + Revoke-Removes-HTTPS + Expiry monitor + Offline Root Ceremony</td><td>Core (R4, R7, X6)</td></tr>
+          <tr><td><code>9000</code> step-ca ACME</td><td>Server</td><td>Automated RFC 8555 short-lived 5-minute TLS certificate issuance + auto-renewal probe</td><td>Core (X1)</td></tr>
+          <tr><td>Audit &amp; Two-Person AI Guard</td><td>Server</td><td>Append-only SHA-256 hash-chained log (<code>chattr +a</code>) + two-person approval codes (<code>pki-approval</code>) + <code>change-request.php</code></td><td>Core (R13, X4)</td></tr>
+          <tr><td>Blue Team + SOC + Red Team</td><td>Server + Client</td><td><code>dhrubotara-blue</code> (<code>blue_team.py</code>) + live SOC (<code>/soc/</code>) + 18-scenario <code>red_team.py</code> + <code>insider_drill.sh</code> + <code>purple_report.py</code> + UFW/Suricata</td><td><strong>Core + Bonus (R12)</strong></td></tr>
         </tbody>
       </table>
     </section>
 
     <footer class="foot">
-      <span>Dhrubotara Diagnostics PKI Lab &bull; Strictly 1 Server VM + 1 Client VM</span>
+      <span>Dhrubotara Diagnostics PKI Lab &bull; CSE487 Track 2 &bull; Group 7 &bull; 2-VM Lab (.3 Server + .4 Client/Attacker)</span>
       <span><a href="https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure" target="_blank" rel="noopener">GitHub Repository</a></span>
     </footer>
   </main>

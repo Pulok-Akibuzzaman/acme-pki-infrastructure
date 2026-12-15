@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2-VM Red vs. Blue Exercise — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Red vs. Blue (2-VM)</span>
+      </div>
+      <nav class="nav">
+        <a href="index.html">Overview</a>
+        <a href="server.html">Server VM</a>
+        <a href="client.html">Client VM</a>
+        <a href="redblue.html" class="active">Red vs. Blue (2-VM)</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>2-VM Red vs. Blue Exercise Guide</h1>
+        <p>Follows the verified 2-VM workflow (<code>RedBlue/ATTACK_GUIDE_2VM.txt</code>): Server VM (<code>192.168.56.3</code>) defends &amp; streams SOC telemetry while Client VM (<code>192.168.56.4</code>) acts as the attacker.</p>
+      </div>
+      <span class="badge green">2-VM Setup: Server (.3) + Client/Attacker (.4)</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>No 3rd VM Needed:</b> Client VM (.4) runs <code>setup_attacker.sh</code> &amp; <code>red_team.py</code></span>
+      <span class="req-pill"><b>Server SSH:</b> Port <code>3000</code> (not 22)</span>
+      <span class="req-pill"><b>Always Pass Domain:</b> <code>DOMAIN=&lt;domain&gt;</code> &amp; <code>--domain &lt;domain&gt;</code></span>
+      <span class="req-pill"><b>Blue Service:</b> <code>dhrubotara-blue</code> (always named dhrubotara)</span>
+    </div>
+
+    <section class="card">
+      <form id="rb-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="rb-domain">Primary Lab Domain (.test, e.g. pulok.test)</label>
+            <input id="rb-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="rb-serverIp">Server VM IP (Host-Only)</label>
+            <input id="rb-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="rb-clientIp">Client / Attacker VM IP (Host-Only)</label>
+            <input id="rb-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="rb-serverUser">Server Linux Username</label>
+            <input id="rb-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="rb-clientUser">Client Linux Username</label>
+            <input id="rb-clientUser" name="clientUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="rb-sshPort">Server Hardened SSH Port</label>
+            <input id="rb-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Update 2-VM Commands</button>
+            <button type="button" id="btn-reset" class="btn-ghost">Reset Defaults</button>
+            <span id="gen-msg" class="status-toast"></span>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy Visible Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">All Steps</button>
+        <button type="button" class="tab" data-mode="server">1. Server Upgrade &amp; Blue Team</button>
+        <button type="button" class="tab" data-mode="attacker">2. Client Attacker &amp; Red Kit</button>
+        <button type="button" class="tab" data-mode="attack">3. Run 18 Attacks &amp; Insider Drill</button>
+        <button type="button" class="tab" data-mode="report">4. Purple Report &amp; Containment</button>
+        <button type="button" class="tab" data-mode="reset">5. Reset &amp; Troubleshoot</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+  </main>
+
+  <script src="assets/app.js"></script>
+  <script>
+    const form = document.getElementById('rb-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildRedBlueGroups(c) {
+      return [
+        {
+          title: '1. Server VM — Track 2 Upgrade & Blue-Team Service Verification',
+          subtitle: `Run on Server VM (${c.serverIp}) as ${c.serverUser}`,
+          items: [
+            {
+              mode: 'server',
+              label: 'Clone / Pull Repo & Run Track 2 v10 Upgrade (install_track2_upgrade.sh)',
+              note: 'Installs pki-approval, PAdES + TSA (:8318), blue_team.py, SOC dashboard (/soc/), and ~/redblue/',
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure\nbash Upgrade/install_track2_upgrade.sh`
+            },
+            {
+              mode: 'server',
+              label: 'Ensure Latest blue_team.py Is Installed & Clear Empty Baseline State',
+              note: 'Prevents JSONDecodeError crash-loop if ca_baseline.json was empty/corrupt',
+              cmd: `cd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\ncp RedBlue/defender/blue_team.py ~/redblue/defender/\nsudo rm -f /var/log/dhrubotara-blue/ca_baseline.json\nsudo systemctl reset-failed dhrubotara-blue\nsudo systemctl restart dhrubotara-blue\nsystemctl status dhrubotara-blue --no-pager`
+            },
+            {
+              mode: 'server',
+              label: 'Verify SOC State & Watch Live Blue-Team Journal (Keep Open in Dedicated Terminal)',
+              note: 'MUST run journalctl with sudo; expect "[blue] Dhrubotara blue team watching ... CA databases."',
+              cmd: `curl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo\nsudo journalctl -fu dhrubotara-blue`
+            }
+          ]
+        },
+        {
+          title: '2. Client & Server VMs — Attacker Tools & Red Kit Transfer (2-VM Mode)',
+          subtitle: `Domain: ${c.domain} | Server SSH: ${c.serverUser}@${c.serverIp}:${c.sshPort}`,
+          items: [
+            {
+              mode: 'attacker',
+              label: `[CLIENT VM] Clone Repo & Run setup_attacker.sh With DOMAIN=${c.domain}`,
+              note: `Bakes *.${c.domain} into ~/red-kit/rogue/ (ignore harmless 192.168.56.5 hint)`,
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure/RedBlue/attacker\nDOMAIN=${c.domain} ./setup_attacker.sh\npython3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25"`
+            },
+            {
+              mode: 'attacker',
+              label: `[SERVER VM] Build Red Kit Archive With DOMAIN=${c.domain}`,
+              note: 'Creates ~/red-kit.tar containing public/, stolen/ test creds, and RULES_OF_ENGAGEMENT.txt',
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender\nDOMAIN=${c.domain} ./make_red_kit.sh`
+            },
+            {
+              mode: 'attacker',
+              label: `[CLIENT VM] Pull red-kit.tar Over Port ${c.sshPort}, Extract & Verify Rogue SAN`,
+              note: `Expect subject CN=portal.${c.domain}, SAN DNS:portal.${c.domain}`,
+              cmd: `scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:red-kit.tar ~/\ntar -xf ~/red-kit.tar -C ~\nls ~/red-kit/public ~/red-kit/stolen ~/red-kit/rogue\nopenssl x509 -in ~/red-kit/rogue/evil-portal.crt -noout -subject -ext subjectAltName`
+            }
+          ]
+        },
+        {
+          title: '3. Execute the 18-Scenario Attack Campaign & Insider Drill',
+          subtitle: `Live SOC Dashboard: https://${c.domain}/soc/ (view from Client VM or Host PC)`,
+          items: [
+            {
+              mode: 'attack',
+              label: '[CLIENT VM] Open Live SOC Dashboard in Browser',
+              note: 'Watch detections, severity badges, and test IDs appear live',
+              cmd: `$(command -v firefox-esr || command -v firefox || command -v librewolf || command -v chromium) "https://${c.domain}/soc/" &`
+            },
+            {
+              mode: 'attack',
+              label: `[CLIENT VM] Smoke Test Single Scenario First (RB-08: Stolen Revoked Branch Cert)`,
+              note: 'Expect BLOCKED / CONTROL HELD + Server journal MTLS_REVOKED_CERT (always pass --domain)',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-08`
+            },
+            {
+              mode: 'attack',
+              label: '[CLIENT VM] Run Full 18-Scenario Interactive Campaign (RB-01..RB-17)',
+              note: 'Press ENTER before each attack; results saved to ~/red-results/red_results_latest.json',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --interactive`
+            },
+            {
+              mode: 'attack',
+              label: '[SERVER VM] Run RB-18 Insider Out-of-Policy Issuance Drill',
+              note: 'Signs a 5-year non-.test cert directly with openssl ca; blue team auto-revokes within ~1-2s',
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender\n./insider_drill.sh`
+            }
+          ]
+        },
+        {
+          title: '4. Purple-Team Report & Optional 2-VM UFW Containment Demo',
+          subtitle: 'Joins Red results + Blue detections into ~/exercise_report.html',
+          items: [
+            {
+              mode: 'report',
+              label: '[CLIENT VM] Upload Red Results to Server VM',
+              note: `Copies ~/red-results/red_results_latest.json via SSH port ${c.sshPort}`,
+              cmd: `scp -P ${c.sshPort} ~/red-results/red_results_latest.json ${c.serverUser}@${c.serverIp}:~/`
+            },
+            {
+              mode: 'report',
+              label: '[SERVER VM] Generate & Open Purple-Team HTML Report',
+              note: 'Matches every scenario to its Blue detection, latency, and automated response',
+              cmd: `python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html\nxdg-open ~/exercise_report.html 2>/dev/null || echo "Pull from Client: scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:~/exercise_report.html ~/"`
+            },
+            {
+              mode: 'report',
+              label: '[OPTIONAL — SERVER VM] Enable UFW Containment Against Client IP During Demo',
+              note: `By default ${c.clientIp}/32 is allowlisted so Client is never locked out; remove it temporarily to show UFW DENY while watching SOC from Host PC`,
+              cmd: `sudo systemctl edit --full dhrubotara-blue.service\n# Remove ${c.clientIp}/32 from --allowlist (and optionally set --contain-after 4)\nsudo systemctl daemon-reload && sudo systemctl restart dhrubotara-blue\n# After demo, release Client IP and restore allowlist:\n# sudo ufw delete deny from ${c.clientIp}`
+            }
+          ]
+        },
+        {
+          title: '5. Reset, Cleanup & Troubleshooting Commands',
+          subtitle: 'Prepare a clean run or destroy lab red-kit keys after completion',
+          items: [
+            {
+              mode: 'reset',
+              label: '[SERVER VM] Clear Blue-Team Detections for a Fresh Demo',
+              note: 'Archives old detections.jsonl and restarts dhrubotara-blue',
+              cmd: `sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old} 2>/dev/null || true\nsudo systemctl restart dhrubotara-blue`
+            },
+            {
+              mode: 'reset',
+              label: '[SERVER VM] Release Client IP from UFW & Inspect Rules',
+              note: `Run if ${c.clientIp} was blocked by containment or viva_demo option 8`,
+              cmd: `sudo ufw delete deny from ${c.clientIp} 2>/dev/null || true\nsudo ufw status numbered`
+            },
+            {
+              mode: 'reset',
+              label: '[CLIENT VM] Destroy Red Kit Keys & Results After Exercise (Spec Sec 14)',
+              note: 'Shreds all lab test private keys from ~/red-kit/',
+              cmd: `shred -u ~/red-kit/*/*.key 2>/dev/null || true\nrm -rf ~/red-kit ~/red-kit.tar ~/red-results`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildRedBlueGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = '2-VM Red/Blue commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      PKIWeb.resetConfig();
+      PKIWeb.hydrateForm(form);
+      render();
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.reduce((acc, g) => acc.concat(
+        g.items
+          .filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+          .map((it) => `# ${it.label}\n${it.cmd}`)
+      ), []);
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

@@ -16,6 +16,7 @@
         <a href="index.html">Overview</a>
         <a href="server.html" class="active">Server VM</a>
         <a href="client.html">Client VM</a>
+        <a href="redblue.html">Red vs. Blue (2-VM)</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html">Verify &amp; Viva</a>
       </nav>
@@ -200,21 +201,21 @@
             },
             {
               mode: 'quick',
-              label: 'One-Click Setup: Install Prerequisites & Run Automated Server Script',
-              note: 'Supports Fresh Install and Non-Destructive Option 1 Upgrade',
-              cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh)`
+              label: 'One-Click Setup: Base Server + Track 2 v10 Upgrade (Recommended)',
+              note: 'Clones repo, runs Server/setup_server.sh, then runs Upgrade/install_track2_upgrade.sh (approvals, PAdES/TSA, blue_team.py, SOC, redblue)',
+              cmd: `sudo apt update && sudo apt install -y git curl ca-certificates network-manager\ngit clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure\nchmod +x Server/setup_server.sh Upgrade/install_track2_upgrade.sh\n./Server/setup_server.sh\nbash Upgrade/install_track2_upgrade.sh`
             },
             {
               mode: 'quick',
-              label: 'Interactive Prompt Values to Enter During One-Click Setup',
-              note: 'Generated from your form inputs above (copy/reference only)',
-              cmd: `# 1. Primary domain name:            ${c.domain}\n# 2. Server Host-Only IP:            ${c.serverIp}  (nmcli conn: ${c.nmConn})\n# 3. Client Host-Only IP:            ${c.clientIp}\n# 4. Hardened SSH port:              ${c.sshPort}\n# 5. Sub-CA passphrase:              ${c.subcaPass}\n# 6. step-ca ACME password:          ${c.stepPass}\n# 7. Portal admin user / password:   ${c.portalUser} / ${c.portalPass}\n# 8. Server PGP Real Name / Email:   ${c.pgpName} <${c.pgpEmail}>`
+              label: 'Interactive Prompt Values to Enter During Setup (Secrets Auto-Saved Root-Only)',
+              note: 'Press Enter on passphrase prompts to generate strong random secrets into /root/dhrubotara-lab-secrets.txt',
+              cmd: `# --- Prompts in Server/setup_server.sh ---\n# 1. Primary domain name:            ${c.domain}\n# 2. Server Host-Only IP:            ${c.serverIp}  (nmcli conn: ${c.nmConn})\n# 3. Client Host-Only IP:            ${c.clientIp}\n# 4. Hardened SSH port:              ${c.sshPort}\n# 5. Sub-CA / step-ca / Root CA pass: [Enter = random] or ${c.subcaPass} / ${c.stepPass}\n# 6. Portal admin user / password:   ${c.portalUser} / [Enter = random] or ${c.portalPass}\n# 7. Server PGP Real Name / Email:   ${c.pgpName} <${c.pgpEmail}>\n# View generated secrets after install: sudo cat /root/dhrubotara-lab-secrets.txt\n# --- Prompts in Upgrade/install_track2_upgrade.sh ---\n# Officer 1 / Officer 2 / Managing Director directory numbers (Enter = lab defaults)`
             },
             {
               mode: 'quick',
-              label: 'Alternative: Download & Run setup_server.sh Locally',
-              note: 'Saves a local copy in ~/setup_server.sh or clones the full repository',
-              cmd: `curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Server/setup_server.sh -o ~/setup_server.sh\nchmod +x ~/setup_server.sh && ~/setup_server.sh`
+              label: 'Verify Blue-Team Service & SOC Feed After Upgrade (Keep Journal Open)',
+              note: 'Ensures clean ca_baseline.json state and starts watching dhrubotara-blue',
+              cmd: `cd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\ncp RedBlue/defender/blue_team.py ~/redblue/defender/\nsudo rm -f /var/log/dhrubotara-blue/ca_baseline.json\nsudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue\ncurl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo\nsudo journalctl -fu dhrubotara-blue`
             }
           ]
         },
@@ -404,9 +405,15 @@
           items: [
             {
               mode: 'ops',
-              label: 'Check All Server Daemons & Listening Ports',
-              note: `Confirms DNS (:53), Apache (:80/:443), SSH:${c.sshPort}, OCSP (:8888-8890), ACME (:9000), UFW, Suricata & Defense`,
-              cmd: `sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-expiry.timer --no-pager\nss -tulpn | grep -E ':(53|80|443|${c.sshPort}|8888|8889|8890|9000)\\b'`
+              label: 'Check All Server Daemons & Listening Ports (Including Blue Team & TSA)',
+              note: `Confirms DNS (:53), Apache (:80/:443), SSH:${c.sshPort}, TSA (:8318), OCSP (:8888-8890), ACME (:9000), UFW, Suricata & dhrubotara-blue`,
+              cmd: `sudo systemctl status apache2 named ssh ufw suricata step-ca cse487-ocsp cse487-ocsp-ov cse487-ocsp-ev cse487-defense dhrubotara-blue dhrubotara-tsa dhrubotara-expiry.timer --no-pager\nss -tulpn | grep -E ':(53|80|443|${c.sshPort}|8318|8888|8889|8890|9000)\\b'`
+            },
+            {
+              mode: 'ops',
+              label: 'Read Auto-Generated Lab Secrets, Two-Person Approvals & Build Red Kit',
+              note: `Prints root-only secrets, pki-approval queue, and builds ~/red-kit.tar for ${c.domain}`,
+              cmd: `sudo cat /root/dhrubotara-lab-secrets.txt\nsudo pki-approval list\ncd ~/acme-pki-infrastructure/RedBlue/defender && DOMAIN=${c.domain} ./make_red_kit.sh`
             },
             {
               mode: 'ops',

@@ -15,8 +15,8 @@ Unsurprisingly, several standards pull in opposite directions for a mid-sized Dh
 \midrule
 CA/Browser Forum BRs & Shorter leaf validity (398d $\rightarrow$ 47d) & Caps manual portal certs at 365 days; ACME at 5 minutes & Manual 47-day renewals burden two non-expert IT officers & Kept 365d manual cap with 14d alerts while deploying \texttt{step-ca} ACME for zero-touch short renewals \\
 NIST SP 800-52 Rev.\ 2 & Mandatory TLS 1.2/1.3 & Enforces \texttt{-all +TLSv1.2 +TLSv1.3} and AEAD suites & Legacy branch PC only supports TLS 1.0 & Refused weakening global portal; isolated legacy PC behind a local TLS 1.3 gateway \\
-NIST SP 800-57 & Cryptoperiods & RSA 4096 CA keys; RSA 2048/P-256 leaves; AES-256 key wraps & Lab server lacks hardware HSM/TPM for Sub-CA signing & Locked Root CA \texttt{chmod 000} offline; documented production TPM/HSM migration path \\
-RFC 5280 & EKU \& CRL DPs & Strict \texttt{serverAuth} / \texttt{clientAuth} / \texttt{codeSigning} split + HTTP CRLs & Default Apache \texttt{SSLCARevocationFile} checked only one CRL & Added \texttt{rebuild\_combined\_crl.sh} concatenating DV+OV+EV CRLs \\
+NIST SP 800-57 & Cryptoperiods & RSA 4096 CA keys; RSA 2048/P-256 leaves; AES-256 key wraps & Lab server lacks hardware HSM/TPM for Sub-CA signing & Root key moved to a powered-off VM; documented production TPM/HSM migration path \\
+RFC 5280 & EKU \& CRL DPs & Strict \texttt{serverAuth} / \texttt{clientAuth} / \texttt{documentSigning} split + HTTP CRLs & Default Apache \texttt{SSLCARevocationFile} checked only one CRL & Added \texttt{rebuild\_combined\_crl.sh} concatenating DV+OV+EV CRLs \\
 OWASP Password Storage & Argon2id hashing & \texttt{PASSWORD\_ARGON2ID} + 5-try lockout + HttpOnly/SameSite & Plain login allows brute-force; server keygen risks key leak & Added persistent SQLite lockout and browser-side WebCrypto CSR generation \\
 Bangladesh CCA Rules & Statutory signatures & Structured two-tier CA + \texttt{nonRepudiation} doc signing & Private enterprise CA lacks statutory ICT Act 2006 equivalence & Recommended licensed CA for court/visa filings while keeping private PKI internal \\
 \bottomrule

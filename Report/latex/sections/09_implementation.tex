@@ -1,6 +1,6 @@
 \section{Implementation}
 
-Building Dhrubotara's PKI taught us quickly that manually typing dozens of OpenSSL flags across VMs is error-prone during live exams or late-night outages. We therefore turned our entire manual hardening sequence into reproducible, dynamic bash scripts---\texttt{Server/setup\_server.sh} (v9) and \texttt{Client/setup\_client.sh} (v8)---supporting both clean installations and non-destructive UI/hardening upgrades while automatically adapting to each VM's NetworkManager connection name and Host-Only NIC.
+Building Dhrubotara's PKI taught us quickly that manually typing dozens of OpenSSL flags across VMs is error-prone during live exams or late-night outages. We therefore turned our entire manual hardening sequence into reproducible, dynamic bash scripts---\texttt{Server/setup\_server.sh}, \texttt{Upgrade/install\_track2\_upgrade.sh}, \texttt{Client/setup\_client.sh}, \texttt{RedBlue/attacker/setup\_attacker.sh}, and \texttt{RedBlue/defender/make\_red\_kit.sh}---supporting both clean installations and 2-VM Red vs.\ Blue execution (\texttt{Guides/2VM\_Setup\_and\_RedBlue\_Attack\_Guide.md}) while automatically adapting to each VM's NetworkManager connection name, chosen \texttt{.test} domain, and Host-Only NIC.
 
 \subsection{System and Software Inventory}
 Both virtual machines run Debian/Ubuntu-family Linux inside Oracle VirtualBox using Adapter 1 (NAT, internet package downloads only) and Adapter 2 (Host-Only \texttt{192.168.56.0/24} for isolated lab traffic). Table~\ref{tab:inventory} summarizes the complete software stack deployed on both hosts.
@@ -52,7 +52,7 @@ With DNS and PKI certificates ready, we hardened Apache2 globally (\texttt{-all 
 To keep Dhrubotara's IT officers productive rather than lost on one cluttered page, we redesigned the CA Admin Portal (\texttt{https://dhrubotara.test/index.php}) into a structured \textbf{4-tab workspace} backed by SQLite PDO:
 \begin{enumerate}[leftmargin=1.4em]
   \item \textbf{Overview \& Portals:} Displays live certificate KPIs (Valid, Revoked, Expiring $\le$14d, Active Responders) alongside direct links to all five clinical/demo pages and public root/CRL downloads.
-  \item \textbf{Issue \& Deploy:} Pairs Step 1 (\textbf{Browser WebCrypto API} RSA 2048/4096 or ECDSA P-256 PKCS\#10 CSR builder, Local CLI helper, gated Server Workbench, and Crypto Utilities) cleanly alongside Step 2 (DV/OV/EV signing, OCSP Must-Staple, AI Dual-Approval PIN \texttt{2026}, and optional one-click BIND9+Apache auto-deployment).
+  \item \textbf{Issue \& Deploy:} Pairs Step 1 (\textbf{Browser WebCrypto API} RSA 2048/4096 or ECDSA P-256 PKCS\#10 CSR builder, Local CLI helper, gated Server Workbench, and Crypto Utilities) cleanly alongside Step 2 (DV/OV/EV signing, OCSP Must-Staple, two-person approval codes, and optional one-click BIND9+Apache auto-deployment).
   \item \textbf{Certificates:} Provides an instant search/tier/status filter over issued certificates with Leaf/Bundle downloads and one-click Renew/Revoke actions.
   \item \textbf{PGP \& Security Logs:} Houses PGP Web-of-Trust key signing alongside capped tail views (last 20 lines) of expiry warnings, policy alerts, and the \texttt{chattr +a} SHA-256 issuance trail.
 \end{enumerate}
@@ -64,7 +64,7 @@ Security controls enforced across the portal include \texttt{PASSWORD\_ARGON2ID}
 \evidencefig{E-14.png}{Persistent SQLite 5-attempt login lockout (\texttt{failed\_attempts = 5}) and protective red lockout banner.}
 
 \subsection{Phase 6B: Mutual TLS, CMS PDFs, Revocation, ACME, and AI Guard}
-On the clinical workflows, \texttt{portal.dhrubotara.test} hosts synthetic patient lab reports (\texttt{report-1001.pdf}, a tampered \texttt{9.8\% HbA1c} copy, and \texttt{report-1002-revoked.pdf}) signed via detached OpenSSL CMS (\texttt{.p7s}) under per-pathologist OV/DV keys, verified in one click by clinicians on \texttt{doctor.dhrubotara.test}. Meanwhile, \texttt{upload.dhrubotara.test} requires Mutual TLS checked against our combined all-tier CRL file (\texttt{dhrubotara-all-crls.pem}) plus explicit PHP EKU validation. For lifecycle demos, \texttt{local-demo.test} serves a pre-revoked certificate triggering browser \texttt{SEC\_ERROR\_REVOKED\_CERTIFICATE}, \texttt{revoke-demo.dhrubotara.test} demonstrates live HTTPS VirtualHost teardown via \texttt{revoke\_and\_disable\_https.sh}, \texttt{step-ca} (\texttt{:9000}) issues 5-minute ACME certificates, and the Dual-Approval PIN (\texttt{2026}) blocks spoofed urgent CSRs.
+On the clinical workflows, \texttt{portal.dhrubotara.test} hosts both legacy CMS (\texttt{.p7s}) samples and embedded \textbf{PAdES} lab reports signed with per-pathologist keys and local RFC~3161 timestamps (\texttt{ReportSigning/pades\_sign.py}, TSA \texttt{:8318}), verified in seconds by clinicians on \texttt{doctor.dhrubotara.test/verify-pdf.php} with six plain-language verdicts (\texttt{GENUINE}, \texttt{TAMPERED}, \texttt{REVOKED\_SIGNER}, \texttt{UNTRUSTED}, \texttt{WRONG\_KEY\_TYPE}, \texttt{NOT\_SIGNED}) plus a forged-report hash bulletin. Meanwhile, \texttt{upload.dhrubotara.test} requires Mutual TLS checked against our combined all-tier CRL file (\texttt{dhrubotara-all-crls.pem}) plus explicit PHP EKU validation and \texttt{LogLevel ssl:info} refusal reason logging. For lifecycle demos, \texttt{local-demo.test} serves a pre-revoked certificate triggering browser \texttt{SEC\_ERROR\_REVOKED\_CERTIFICATE}, \texttt{revoke-demo.dhrubotara.test} demonstrates live HTTPS VirtualHost teardown via \texttt{revoke\_and\_disable\_https.sh}, \texttt{step-ca} (\texttt{:9000}) issues 5-minute ACME certificates, and the two-person approval workflow (\texttt{pki-approval} + \texttt{change-request.php}) blocks spoofed urgent CSRs.
 
 \evidencefig{E-09.png}{Mutual TLS branch upload (\texttt{upload.dhrubotara.test}): valid branch cert accepted (HTTP 200) vs.\ five attack rejections.}
 \evidencefig{E-10.png}{Firefox/LibreWolf enforcing local CRL policy and blocking \texttt{https://local-demo.test} with \texttt{SEC\_ERROR\_REVOKED\_CERTIFICATE}.}
@@ -89,16 +89,17 @@ Because legacy Snort 2.9 packages are deprecated on current Ubuntu/Debian releas
 \toprule
 \textbf{Security Control} & \textbf{Status} \\
 \midrule
-Offline Root CA (\texttt{chmod 000}) + \texttt{pathlen:0} DV/OV/EV Sub-CAs & \cmark \\
+Root CA key encrypted and moved to a powered-off Root VM (\texttt{root\_ceremony.sh}) + \texttt{pathlen:0} DV/OV/EV Sub-CAs + root CRL & \cmark \\
 Strict EKU separation (\texttt{serverAuth} vs \texttt{clientAuth} vs \texttt{doc\_sign\_cert}) & \cmark \\
 Apache2 TLS 1.2/1.3 only, AEAD suites, HSTS, OCSP Stapling, \texttt{/crl/} HTTP exemption & \cmark \\
 Mutual TLS branch upload (\texttt{upload.dhrubotara.test}) + all-tier CRL + EKU check & \cmark \\
-OpenSSL CMS PDF signing (\texttt{.p7s}) + one-click Doctor Verifier (\texttt{doctor.dhrubotara.test}) & \cmark \\
+PAdES PDF signing + RFC 3161 TSA + one-upload Doctor Verifier (\texttt{verify-pdf.php}) & \cmark \\
 4-tab CA Admin Portal: Argon2id, 5-try lockout, CSRF, HttpOnly/SameSite, HTTP 403 ownership check & \cmark \\
 Browser-side WebCrypto RSA/ECC keypair \& PKCS\#10 CSR generation (key never leaves browser) & \cmark \\
 OpenSSH migrated to port 3000 (\texttt{PermitRootLogin no}), \texttt{www-data} \texttt{nologin} shell & \cmark \\
 Default-deny UFW firewall (verified via Nmap) + Suricata custom rules + \texttt{auto\_defense.sh} & \cmark \\
-Append-only SHA-256 audit log (\texttt{chattr +a}) + AI Dual-Approval PIN (\texttt{2026}) & \cmark \\
+Append-only SHA-256 audit log (\texttt{chattr +a}) + two-person approval (\texttt{pki-approval}) & \cmark \\
+Automated red-vs-blue exercise (attacker VM, \texttt{blue\_team.py}, SOC dashboard, purple report) & \cmark \\
 \bottomrule
 \end{tabularx}
 \end{table}

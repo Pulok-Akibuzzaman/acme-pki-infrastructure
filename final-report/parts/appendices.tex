@@ -1,0 +1,1069 @@
+\section{Requirement Coverage}\label{app:reqmap}
+\begin{longtable}{@{}L{1.1cm}L{6.6cm}L{6.7cm}@{}}
+\caption{Track 2 requirements and where each is demonstrated.}\label{tab:reqmap}\\
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Where in this report} \\
+\midrule\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Where in this report} \\
+\midrule\endhead
+R1  & Architecture and data-flow diagrams, $\geq$15 assets & \S\ref{sec:system} (19 assets) \\
+R2  & $\geq$8 stakeholder groups, $\geq$3 conflicts & \S\ref{sec:stake} \\
+R3  & STRIDE, two attack trees, three attack classes & \S\ref{sec:threat} \\
+R4  & Offline root + online issuing CA; certificate policy & \S\ref{sec:pki}, \S\ref{sec:policy} \\
+R5  & TLS 1.3 preferred, HSTS, redirect, legacy-PC decision, TLS scan & \S\ref{sec:tls} \\
+R6  & Branch mTLS, five refusal tests, logging & \S\ref{sec:mtls} \\
+R7  & CRL/OCSP, renewal, revocation, expiry warning, fail-open/closed & \S\ref{sec:revocation} \\
+R8  & Signed PDF reports, simple verification, timestamping & \S\ref{sec:pades} \\
+R9  & Key table, compromise steps, no keys in repository & \S\ref{sec:keys} \\
+R10 & $\geq$5 standards, $\geq$3 gaps & \S\ref{sec:standards} \\
+R11 & $\geq$3 trade-offs with linked tests & \S\ref{sec:decisions} \\
+R12 & $\geq$13 tests, all categories, evidence, video & \S\ref{sec:tests}, Appendix~\ref{app:evidence} \\
+R13 & AI-driven threat: attack tree, mitigation, test & \S\ref{sec:ai} \\
+R14 & Legal analysis with named laws, authorization & \S\ref{sec:legal}, Appendix~\ref{app:auth} \\
+R15 & Ethical dilemma with code clauses & \S\ref{sec:ethics} \\
+R16 & Report & this document \\
+R17 & Presentation & delivered separately (slides) \\
+R18 & Adaptation plan and learning log & \S\ref{sec:adaptation} \\
+X1  & ACME short-lived certificates with auto-renewal & \S\ref{sec:impl}, Appendix~\ref{app:build} \\
+X4  & Append-only issuance log with out-of-policy alert & \S\ref{sec:impl} \\
+X6  & OCSP stapling & \S\ref{sec:revocation} \\
+\bottomrule
+\end{longtable}
+
+\subsection{Mini Project Outcomes (MPO) \& CEP/CEA Evidence Map (Group 7)}
+\begin{longtable}{@{}L{1.1cm}L{2.0cm}L{2.2cm}L{9.1cm}@{}}
+\caption{CSE487 Mini Project Evidences mapping (MPO1--MPO8, CO2--CO6, EP1--EP6, EA1--EA5).}\label{tab:mpomap}\\
+\toprule
+\textbf{MPO} & \textbf{CO / PO} & \textbf{CEP / CEA} & \textbf{Evidence in Report, Demo \& Presentation} \\
+\midrule\endfirsthead
+\toprule\textbf{MPO} & \textbf{CO / PO} & \textbf{CEP / CEA} & \textbf{Evidence in Report, Demo \& Presentation} \\\midrule\endhead
+MPO1 & CO2 / PO4 & EP1, EP4, EP6 & \S\ref{sec:system} (19 assets), \S\ref{sec:stake} (8 stakeholders, 3 conflicts), \S\ref{sec:threat} (STRIDE, 2 trees, 13 threats), \S\ref{sec:ai} (AI voice/deepfake tree \& \texttt{pki-approval}) \\
+MPO2 & CO2 / PO4 & EP1, EP2, EP5 & \S\ref{sec:design} (first-principles controls + key table), \S\ref{sec:standards} (8 standards \& gaps), \S\ref{sec:decisions} (D-01--D-05 trade-offs) \\
+MPO3 & CO2 / PO4 & EP1, EP2 & \S\ref{sec:impl} (2-VM + Offline Root build), \S\ref{sec:tests} (TC-01--TC-22 + 18-scenario Red vs.\ Blue + purple report) \\
+MPO4 & CO3 / PO6 & --- & \S\ref{sec:legal} (Cyber Security Act 2026, PDPA 2026, ICT Act 2006 / CCA, NID Act) \& Appendix~\ref{app:auth} \\
+MPO5 & CO4 / PO8 & --- & \S\ref{sec:ethics} (ACM Code + duty/utilitarian dilemma, opposing view, design consequences EA4) \\
+MPO6 & CO5 / PO10 & EA1--EA5 & \S\ref{sec:innov} (interaction matrix + innovation), \S\ref{sec:adaptation} (learning log), \S\ref{sec:resources} (resources + Group 7 roles), Appendix~\ref{app:formb} (Form B) \\
+MPO7 & CO5 / PO10 & EA1, EA3, EA5 & Coordinated 5-member Group 7 presentation covering architecture, own innovations, legal/ethics, and self-learning \\
+MPO8 & CO6 / PO12 & --- & \S\ref{sec:adaptation} (4-trigger adaptation plan: PQC, 47-day ACME, FIDO2/agent EAB, PDPA/CCA rules) \\
+\bottomrule
+\end{longtable}
+
+\section{Software Inventory and Tool Choices}\label{app:inventory}
+
+\begin{longtable}{@{}L{4.2cm}L{10.2cm}@{}}
+\caption{Software inventory for the laboratory.}\label{tab:inventory}\\
+\toprule
+\textbf{Component} & \textbf{Details} \\
+\midrule\endfirsthead
+\toprule\textbf{Component} & \textbf{Details} \\\midrule\endhead
+Hypervisor & Oracle VirtualBox \fillin{version} \\
+Guest OS & \fillin{distribution / version / kernel} on all four VMs \\
+Server VM & hostname \texttt{server}, host-only IP \texttt{192.168.56.3} \\
+Client VM & hostname \texttt{client}, host-only IP \texttt{192.168.56.4} \\
+Attacker VM & hostname \texttt{attacker}, host-only IP \texttt{192.168.56.5} \\
+Root CA VM & hostname \texttt{rootca}, \textbf{no network adapter}; powered off except during ceremonies \\
+Web server & Apache2 with \texttt{mod\_ssl}, \texttt{mod\_rewrite}, \texttt{mod\_headers}, \texttt{mod\_php} \\
+DNS & BIND9, authoritative for \texttt{dhrubotara.test}, \texttt{local-demo.test} and the reverse zone \\
+Remote access & OpenSSH on TCP 3000 (\texttt{PermitRootLogin no}, \texttt{AllowUsers}) \\
+Firewall & UFW, default-deny inbound, logging \texttt{medium} \\
+IDS & Suricata with custom \texttt{local.rules} (SIDs 1000001--1000003) \\
+PKI tooling & OpenSSL 3 command line (\texttt{req}, \texttt{ca}, \texttt{x509}, \texttt{ocsp}, \texttt{ts}, \texttt{cms}) \\
+ACME & Smallstep \texttt{step-ca} and \texttt{step} CLI on TCP 9000 \\
+CA web portal & PHP + SQLite (\path{/var/lib/ca-portal/portal.db}), Argon2id password hashing \\
+Report signing & Python 3 + pyHanko (PAdES), local RFC 3161 TSA wrapping \texttt{openssl ts} \\
+Approval workflow & \texttt{pki-approval} (Python 3, SQLite, scrypt password hashes) \\
+Blue team & \texttt{blue\_team.py} systemd service, SOC dashboard at \path{/soc/} \\
+Client tools & Firefox/LibreWolf, \texttt{dnsmasq}, OpenSSL, \texttt{dig}, \texttt{curl}, Nmap, Wireshark, \texttt{hping3} \\
+Attacker tools & OpenSSL, \texttt{curl}, Python 3 + pyHanko, \texttt{red\_team.py} \\
+\bottomrule
+\end{longtable}
+
+\begin{longtable}{@{}L{3.6cm}L{10.8cm}@{}}
+\caption{Tool selections and security rationale.}\label{tab:tools}\\
+\toprule
+\textbf{Tool} & \textbf{Justification} \\
+\midrule\endfirsthead
+\toprule\textbf{Tool} & \textbf{Justification} \\\midrule\endhead
+OpenSSL (CLI) & Every CA operation is visible and reproducible; no wrapper hides what is signed. \\
+Apache2 + \texttt{mod\_ssl} & Mature TLS, mTLS (\texttt{SSLVerifyClient}), CRL checking and OCSP stapling in one server. \\
+BIND9 & Real authoritative DNS; no \path{/etc/hosts} shortcuts for lab names. \\
+UFW & Simple front end to netfilter with default-deny and per-IP deny used by automated containment. \\
+Suricata & Maintained IDS with thresholded custom rules; runs passively on the host-only interface. \\
+PHP + SQLite + Argon2id & Self-contained portal; prepared statements; OWASP-recommended password hashing. \\
+pyHanko & Open-source PAdES signing and validation that matches what Acrobat/Okular check. \\
+\texttt{openssl ts} & RFC 3161 time-stamping without third-party services. \\
+step-ca & Small RFC 8555 ACME server for 5-minute certificates (extension X1). \\
+Python 3 & Red team, blue team, approval tool and purple report: readable, no extra services. \\
+Nmap, Wireshark, \texttt{hping3} & Verify the firewall, show the TLS handshake, and trigger IDS rules at a safe rate. \\
+\bottomrule
+\end{longtable}
+
+\section{Build and Command Reference}\label{app:build}
+Commands are grouped by component in the order they are run. Each block is copied from the repository's scripts and the lab guide; run them only on your own VMs.
+
+\subsection{Network Architecture}
+
+\begin{table}[H]\centering\small
+\caption{Addressing and services.}\label{tab:addr}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+Host-only subnet & \texttt{192.168.56.0/24} (host PC gateway \texttt{192.168.56.1}) \\
+Server VM services & BIND9 :53, Apache :80/:443, OpenSSH :3000, OCSP :8888/:8889/:8890, step-ca :9000, TSA :8318 (localhost only), UFW, Suricata, blue team \\
+Client VM role & branch PC, referring doctor, patient browser, IT workstation (SOC dashboard) \\
+Attacker VM role & red team only; reaches the server only through the public services \\
+Root CA VM & offline; holds the only copy of the root private key \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{cmd}
+sudo hostnamectl set-hostname server        # client / attacker / rootca
+sudo apt update && sudo apt full-upgrade -y
+hostnamectl; ip address; hostname -I; groups; sudo whoami
+\end{cmd}
+
+\begin{cmd}
+git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git
+cd acme-pki-infrastructure
+bash Server/setup_server.sh            # prompts: domain, server IP, client IP, SSH port, passphrases
+bash Upgrade/install_track2_upgrade.sh # v10 additions (approval, PAdES, blue team, ceremony tool)
+\end{cmd}
+
+\begin{cmd}
+# Client VM
+bash Client/setup_client.sh          # split DNS, trust store, browsers, viva_demo.sh
+# Attacker VM
+bash RedBlue/attacker/setup_attacker.sh
+\end{cmd}
+
+\subsection{DNS Configuration (BIND9)}
+
+\begin{conf}[/etc/bind/db.dhrubotara.test (key records)]
+@        IN  NS  ns1.dhrubotara.test.
+ns1      IN  A   192.168.56.3
+@        IN  A   192.168.56.3
+client   IN  A   192.168.56.4
+e2e-test IN  A   192.168.56.4
+*        IN  A   192.168.56.3
+\end{conf}
+
+\begin{cmd}
+sudo named-checkconf
+sudo named-checkzone dhrubotara.test /etc/bind/db.dhrubotara.test
+sudo named-checkzone 56.168.192.in-addr.arpa /etc/bind/db.192.168.56
+dig @192.168.56.3 portal.dhrubotara.test +short
+dig @192.168.56.3 -x 192.168.56.3 +short
+\end{cmd}
+
+\begin{conf}[/etc/dnsmasq.d/cse487-split-dns.conf (excerpt)]
+listen-address=127.0.0.1
+no-resolv
+server=/dhrubotara.test/192.168.56.3
+server=/local-demo.test/192.168.56.3
+server=/56.168.192.in-addr.arpa/192.168.56.3
+\end{conf}
+
+\subsection{Apache Web Server and Virtual Hosts}
+
+\begin{table}[H]\centering\small
+\caption{Virtual hosts on the Server VM.}\label{tab:vhosts}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Name} & \textbf{Purpose} \\
+\midrule
+\texttt{dhrubotara.test} (alias \texttt{www.}, \texttt{ca.}) & Lab home, CA web portal (\texttt{index.php}), change-request intake, SOC dashboard \path{/soc/}, CRLs on HTTP \\
+\texttt{portal.dhrubotara.test} & Patient portal; signed reports (\path{/reports/pades/}) \\
+\texttt{doctor.dhrubotara.test} & Referring-doctor portal; \texttt{verify-pdf.php}; how-to page; forged-report bulletin \\
+\texttt{upload.dhrubotara.test} & Branch sample upload, \textbf{mutual TLS required} \\
+\texttt{revoke-demo.dhrubotara.test} & Live site whose HTTPS is removed when its certificate is revoked \\
+\texttt{local-demo.test} & Pre-revoked site for the browser revocation demo \\
+\texttt{acme-demo.dhrubotara.test} & 5-minute ACME certificate with automatic renewal (X1) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{cmd}
+sudo apache2ctl configtest      # Syntax OK
+sudo apache2ctl -S              # lists every virtual host on :80 and :443
+grep www-data /etc/passwd       # shell is /usr/sbin/nologin
+\end{cmd}
+
+\subsection{SSH Hardening and Firewall (UFW)}
+
+\begin{conf}[/etc/ssh/sshd\_config.d/99-cse487-hardening.conf]
+Port 3000
+PermitRootLogin no
+AllowUsers <lab user>
+MaxAuthTries 4
+\end{conf}
+
+\begin{table}[H]\centering\small
+\caption{UFW allow rules (everything else is denied inbound).}\label{tab:ufw}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+\textbf{Port} & \textbf{Proto} & \textbf{Reason} \\
+\midrule
+3000 & TCP & OpenSSH (rate-limited with \texttt{ufw limit}) \\
+53 & TCP/UDP & BIND9 \\
+80 & TCP & CRLs, root certificate download, redirect to HTTPS, ACME HTTP-01 \\
+443 & TCP & HTTPS and mTLS \\
+8888--8890 & TCP & OCSP responders (DV, OV, EV) \\
+9000 & TCP & step-ca ACME \\
+ICMP echo & --- & only from \texttt{192.168.56.0/24} (set in \texttt{before.rules}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Intrusion Detection (Suricata)}
+
+\begin{cmd}
+sudo suricata -T -c /etc/suricata/suricata.yaml    # configuration test
+sudo systemctl status suricata
+sudo tail -n 20 /var/log/suricata/fast.log
+\end{cmd}
+
+\subsection{Public Key Infrastructure Hierarchy}
+
+\begin{table}[H]\centering\small
+\caption{CA certificates and their critical extensions.}\label{tab:cas}
+\begin{tabularx}{\linewidth}{@{}lllX@{}}
+\toprule
+\textbf{Certificate} & \textbf{Key} & \textbf{Validity} & \textbf{Extensions} \\
+\midrule
+Dhrubotara Lab Root CA & RSA 4096, AES-256 & 10 years & CA:TRUE; keyCertSign, cRLSign; self-signed \\
+DV / OV / EV Issuing CA & RSA 4096, AES-256 & 10 years & CA:TRUE, \texttt{pathlen:0}; CRL DP \path{/crl/rootca.crl} \\
+Leaf certificates & RSA 2048 & $\leq$365 days & CA:FALSE; one purpose each (Table~\ref{tab:policy}); CRL DP; OCSP AIA \\
+ACME (step-ca, separate root) & ECDSA P-256 & 5 minutes & serverAuth; renewed automatically (X1) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{conf}[\textasciitilde/pki on the Server VM]
+pki/
+  rootca/   {certs/rootca.crt, crl/rootca.crl, index.txt, openssl.cnf}   (no private key after ceremony)
+  dvsubca/  {certs/, crl/, newcerts/, private/ (700), index.txt, serial, crlnumber, openssl.cnf}
+  ovsubca/  {same structure}
+  evsubca/  {same structure}
+  mtls-samples/  docsign/
+\end{conf}
+
+\begin{cmd}
+openssl x509 -in ~/pki/rootca/certs/rootca.crt -noout -subject -issuer -dates -ext basicConstraints,keyUsage
+for t in dv ov ev; do openssl verify -CAfile ~/pki/rootca/certs/rootca.crt ~/pki/${t}subca/certs/${t}subca.crt; done
+openssl x509 -in ~/pki/dvsubca/certs/dvsubca.crt -noout -ext basicConstraints,crlDistributionPoints
+\end{cmd}
+
+\begin{cmd}
+# Server VM: export the root, write the SHA-256 on paper, then shred the key
+root_ceremony.sh export-from-server /media/sf_root-transfer
+root_ceremony.sh status          # "Root private key is NOT on this machine"
+
+# Root CA VM (no NIC): import, check the hash, issue a fresh root CRL
+root_ceremony.sh import /media/sf_root-transfer/rootca-transfer-<time>.tar
+root_ceremony.sh gen-crl
+
+# Server VM: publish the root CRL that came back on the transfer media
+root_ceremony.sh install-crl rootca.crl
+\end{cmd}
+
+\subsection{HTTPS and TLS Configuration}
+
+\begin{conf}[/etc/apache2/conf-available/tls-hardening.conf]
+SSLProtocol -all +TLSv1.2 +TLSv1.3
+SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305
+SSLHonorCipherOrder on
+SSLCompression off
+SSLSessionTickets off
+Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+\end{conf}
+
+\begin{cmd}
+openssl s_client -connect portal.dhrubotara.test:443 -tls1_3 -status < /dev/null | grep -E "Protocol|Cipher|Verify return|OCSP Response Status"
+openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 < /dev/null | grep -E "Protocol|Cipher|Verify return"
+curl -sI http://dhrubotara.test/ | head -3                    # 302 to https
+curl -sI https://portal.dhrubotara.test/ | grep -i strict       # HSTS header
+\end{cmd}
+
+\begin{cmd}
+openssl s_client -connect portal.dhrubotara.test:443 -tls1   -cipher 'DEFAULT:@SECLEVEL=0' < /dev/null
+openssl s_client -connect portal.dhrubotara.test:443 -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' < /dev/null
+openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 -cipher 'AES128-SHA:@SECLEVEL=0' < /dev/null
+openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 -cipher 'DES-CBC3-SHA:@SECLEVEL=0' < /dev/null
+\end{cmd}
+
+\begin{cmd}
+ROOT_CA=~/client-certs/RootCA.pem bash Tests/tls_policy_scan.sh portal.dhrubotara.test 192.168.56.3
+\end{cmd}
+
+\subsection{Mutual TLS for Branch Uploads}
+
+\begin{conf}[/etc/apache2/sites-available/upload.dhrubotara.test-ssl.conf (key lines)]
+SSLVerifyClient require
+SSLVerifyDepth 2
+SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem
+SSLCARevocationCheck chain
+SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem
+SSLOptions +ExportCertData +StdEnvVars
+ErrorLog /var/log/apache2/upload-ssl-error.log
+LogLevel warn ssl:info
+\end{conf}
+
+\begin{cmd}
+cd ~/client-certs/mtls-samples
+curl --cacert ../RootCA.pem --cert branch1-valid.crt  --key branch1-valid.key  -d "sample_id=S-1001&payload=synthetic" https://upload.dhrubotara.test/
+curl --cacert ../RootCA.pem --cert branch-revoked.crt --key branch-revoked.key -d "sample_id=S-1002" https://upload.dhrubotara.test/
+ls /var/www/upload/received | wc -l          # on the server: count unchanged after refusals
+\end{cmd}
+
+\subsection{Revocation, OCSP and Expiry Monitoring}
+
+\begin{table}[H]\centering\small
+\caption{Revocation information published by the server.}\label{tab:crl}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Issuer} & \textbf{CRL / OCSP} \\
+\midrule
+Root CA & \path{http://192.168.56.3/crl/rootca.crl} (180 days; issued on the Root CA VM) \\
+DV issuing CA & \path{/crl/dvsubca.crl} (30 days) and OCSP \path{http://192.168.56.3:8888} \\
+OV issuing CA & \path{/crl/ovsubca.crl} and OCSP \texttt{:8889} \\
+EV issuing CA & \path{/crl/evsubca.crl} and OCSP \texttt{:8890} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{cmd}
+openssl ca -config ~/pki/dvsubca/openssl.cnf -revoke cert.pem -crl_reason keyCompromise
+openssl ca -config ~/pki/dvsubca/openssl.cnf -gencrl -out ~/pki/dvsubca/crl/dvsubca.crl
+sudo cp ~/pki/dvsubca/crl/dvsubca.crl /var/www/html/crl/ && sudo /usr/local/bin/rebuild_combined_crl.sh
+sudo /usr/local/bin/reload_ocsp.sh dv
+openssl ocsp -issuer dvsubca.crt -cert cert.pem -url http://192.168.56.3:8888 -resp_text | grep "Cert Status"
+\end{cmd}
+
+\subsection{CA Web Portal}
+
+\begin{table}[H]\centering\small
+\caption{Portal security controls.}\label{tab:portal}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Control} & \textbf{Implementation} \\
+\midrule
+Password storage & \texttt{password\_hash(..., PASSWORD\_ARGON2ID)} \\
+Brute-force protection & 5 failed logins lock the account (\texttt{failed\_attempts}, \texttt{locked\_until}) \\
+Password reset & random token, only its hash stored, 15-minute expiry, single use \\
+CSRF & per-session token checked with \texttt{hash\_equals} on every POST \\
+Ownership & each certificate row (\texttt{user\_certs}) is tied to its owner; other users get HTTP 403 \\
+Key generation & browser WebCrypto: key pair and CSR made in the browser; the private key never crosses the network \\
+Urgent / long-validity requests & require a one-time code from a second officer (\S\ref{sec:ai}) \\
+Audit & every action written to \texttt{audit\_log} and the hash-chained \texttt{issuance.log} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Two-Person Approval and AI-Impersonation Defence}
+
+\begin{cmd}
+sudo pki-approval add-person --name admin    --callback "+8801700000001"
+sudo pki-approval add-person --name officer2 --callback "+8801700000002"
+sudo pki-approval add-person --name managing_director --role authority --callback "+8801700000099"
+sudo pki-approval request --requester admin --action ISSUE_URGENT --subject "CN=portal.dhrubotara.test" --urgent
+sudo pki-approval approve --id REQ-... --approver admin       # refused: same person
+sudo pki-approval approve --id REQ-... --approver officer2    # prints XXXX-XXXX-XXXX
+sudo pki-approval list
+\end{cmd}
+
+\subsection{Signed Lab Reports (PAdES + RFC 3161)}
+
+\begin{cmd}
+# one-time setup on the Server VM (also run by the upgrade installer)
+bash ReportSigning/setup_report_signing.sh
+# signing a report
+sudo python3 /usr/local/lib/dhrubotara/pades_sign.py --in report.pdf --out report-signed.pdf \
+  --key /etc/dhrubotara-signing/pathologist1-pades.key --cert /etc/dhrubotara-signing/pathologist1-pades.crt \
+  --chain ~/pki/ovsubca/certs/ovsubca.crt ~/pki/rootca/certs/rootca.crt \
+  --tsa http://127.0.0.1:8318/ --signer-name "Dr. Synthetic Pathologist"
+\end{cmd}
+
+\begin{table}[H]\centering\small
+\caption{Verifier verdicts (\texttt{verify\_report.py}, also used by \texttt{doctor.dhrubotara.test/verify-pdf.php}).}\label{tab:verdicts}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+\textbf{Verdict} & \textbf{Colour} & \textbf{Meaning shown to the reader} \\
+\midrule
+GENUINE & green & Signed by a Dhrubotara pathologist and unchanged \\
+TAMPERED & red & Bytes changed after signing, or content appended after the signature \\
+REVOKED\_SIGNER & amber & Signature intact but the pathologist's key was revoked; ask for a re-signed copy \\
+UNTRUSTED & red & Not signed by a certificate from the Dhrubotara root (look-alike CA) \\
+WRONG\_KEY\_TYPE & red & Signed with a certificate that is not allowed to sign reports \\
+NOT\_SIGNED & red & No signature in the file \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Audit Log and Issuance Monitoring}
+
+\begin{conf}[issuance.log line format]
+[YYYY-MM-DD HH:MM:SS UTC] PREV=<sha256 of previous line> EVENT=ISSUED serial=<hex> tier=DV type=server_cert validity=365d user=<portal user> cn=<name>
+\end{conf}
+
+\begin{cmd}
+sudo chattr -V +a /var/log/pki-audit/issuance.log; lsattr /var/log/pki-audit/issuance.log
+sudo bash -c 'echo tamper >> /var/log/pki-audit/issuance.log'   # allowed (append)
+sudo sed -i '1d' /var/log/pki-audit/issuance.log                 # refused: Operation not permitted
+# TC-22 on a COPY: edit one line, run the checker once against the copy
+cp /var/log/pki-audit/issuance.log /tmp/copy.log && sed -i '2s/serial=/serial=FF/' /tmp/copy.log
+sudo python3 /usr/local/lib/dhrubotara/blue_team.py --once --from-start --audit-log /tmp/copy.log \
+  --state-dir /tmp/bt --state-json /tmp/bt.json --apache-logs /dev/null
+\end{cmd}
+
+\subsection{ACME Short-Lived Certificates}
+
+\begin{cmd}
+bash Extensions/acme_autorenew.sh                    # Server VM
+bash Tests/acme_renewal_probe.sh 12 192.168.56.3     # Client VM, 12 minutes
+\end{cmd}
+
+\subsection{Network Scanning and Traffic Analysis}
+
+\begin{cmd}
+sudo nmap -sS -sV 192.168.56.3        # service versions
+sudo nmap -sS -p- 192.168.56.3        # all TCP ports
+sudo nmap -sU -p 53 192.168.56.3      # DNS over UDP
+sudo nmap -O 192.168.56.3             # OS detection
+\end{cmd}
+
+\begin{table}[H]\centering\small
+\caption{Expected open ports (anything else is filtered by UFW).}\label{tab:nmap}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+\textbf{Port} & \textbf{State} & \textbf{Service} \\
+\midrule
+22/tcp & closed / filtered & SSH moved to 3000 \\
+53/tcp+udp & open & BIND9 \\
+80/tcp, 443/tcp & open & Apache (HTTP redirect + CRLs; HTTPS + mTLS) \\
+3000/tcp & open & OpenSSH \\
+8888--8890/tcp & open & OpenSSL OCSP responders \\
+9000/tcp & open & step-ca ACME \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Test Evidence}\label{app:evidence}
+Screenshots that support the tests in Table~\ref{tab:tests} and are not already shown in the main body, grouped by component. Appendix~\ref{app:shots} lists every slot.
+
+\subsection{Network Architecture}
+
+\shotpair[4.2cm]{S01}{VirtualBox Manager with the Server, Client, Attacker and Root CA VMs; network adapter settings.}{VirtualBox Manager showing the four VMs and, for one VM, Settings $\rightarrow$ Network with Adapter 1 = NAT and Adapter 2 = Host-only; the Root CA VM's network page showing no adapter enabled.}{S02}{\texttt{hostnamectl} on the Server VM.}{Terminal on the Server VM: \texttt{hostnamectl} showing hostname \texttt{server}, OS and kernel.}
+
+\shotpair[4.2cm]{S03}{\texttt{ip address}: host-only IP \texttt{192.168.56.3}.}{\texttt{ip address} showing the NAT interface and the host-only interface with 192.168.56.3.}{S04}{Server installer finished; secrets stored root-only instead of printed.}{End of \texttt{setup\_server.sh}: the green completion banner and the line ``Secrets saved to /root/dhrubotara-lab-secrets.txt (root only)''. Do NOT show the file's contents.}
+
+\shotpair[4.2cm]{S05}{Client VM: \texttt{hostnamectl} and \texttt{ip address} (192.168.56.4).}{Client VM terminal: hostnamectl + ip address showing 192.168.56.4.}{S06}{Attacker VM: \texttt{hostnamectl} and \texttt{ip address} (192.168.56.5).}{Attacker VM terminal: hostnamectl + ip address showing 192.168.56.5.}
+
+\shotpair[4.2cm]{S07}{Client $\rightarrow$ Server ping: 0\% packet loss.}{Client VM: \texttt{ping -c 4 192.168.56.3}.}{S08}{Attacker $\rightarrow$ Server ping: 0\% packet loss.}{Attacker VM: \texttt{ping -c 4 192.168.56.3}.}
+
+\subsection{DNS Configuration (BIND9)}
+
+\shotpair[4.2cm]{S09}{BIND9 configuration and both zones validate.}{Server VM: \texttt{named-checkconf} (no output) and both \texttt{named-checkzone} commands returning ``OK''.}{S10}{Lab names resolve to 192.168.56.3; PTR returns \texttt{server.dhrubotara.test}.}{Client VM: \texttt{dig portal.dhrubotara.test +short}, \texttt{dig upload.dhrubotara.test +short}, \texttt{dig -x 192.168.56.3 +short}.}
+
+\shot[4.6cm]{S11}{Client VM: \texttt{dig google.com +short} returning public addresses.}{Internet names still resolve through NAT.}
+
+\subsection{Apache Web Server and Virtual Hosts}
+
+\shotpair[4.2cm]{S12}{Apache configuration valid; all virtual hosts loaded.}{Server VM: \texttt{sudo apache2ctl configtest} (Syntax OK) and \texttt{sudo apache2ctl -S} listing the virtual hosts above.}{S13}{\texttt{www-data} has the \path{/usr/sbin/nologin} shell.}{\texttt{grep www-data /etc/passwd}.}
+
+\shot[4.6cm]{S14}{Firefox on the Client VM at \path{https://dhrubotara.test/home.html} with the padlock visible.}{Lab home page in Firefox on the Client VM.}
+
+\subsection{SSH Hardening and Firewall (UFW)}
+
+\shotpair[4.2cm]{S15}{\texttt{ss -tlnp | grep ssh}: listening on :3000 only.}{Server VM: \texttt{sudo ss -tlnp | grep ssh}.}{S16}{From the client: port 22 refused, port 3000 succeeds.}{Client VM: \texttt{ssh <user>@192.168.56.3} refused, then \texttt{ssh -p 3000 <user>@192.168.56.3} logging in.}
+
+\shot[4.6cm]{S17}{Server VM: \texttt{sudo ufw status verbose} showing ``Default: deny (incoming)'' and the rules above.}{UFW default-deny policy and allow rules.}
+
+\subsection{Intrusion Detection (Suricata)}
+
+\shotpair[4.2cm]{S18}{Suricata configuration test passes.}{Server VM: \texttt{sudo suricata -T -c /etc/suricata/suricata.yaml} ending in success.}{S19}{Custom rules firing (SYN, SSH, ICMP).}{\texttt{fast.log} lines for SIDs 1000001, 1000002, 1000003 after running \texttt{viva\_demo.sh} option 12 (rate-limited hping3, no \texttt{--flood}).}
+
+\subsection{Public Key Infrastructure Hierarchy}
+
+\shotpair[4.2cm]{S21}{All three issuing CAs verify against the root.}{The \texttt{for t in dv ov ev; do openssl verify ...} loop printing three ``OK'' lines.}{S22}{Issuing CA: \texttt{pathlen:0} and root CRL distribution point.}{\texttt{openssl x509 -in dvsubca.crt -noout -ext basicConstraints,crlDistributionPoints}.}
+
+\shotpair[4.2cm]{S23}{Root key exported and shredded from the online server.}{Server VM: \texttt{root\_ceremony.sh export-from-server} printing the bundle SHA-256 and, after typing SHRED, the line that the key was removed.}{S24}{Root CA VM: import with hash check (VirtualBox shows no network adapter).}{Root CA VM terminal running \texttt{import} with ``OK'' from \texttt{sha256sum -c}; optionally the VM's network settings showing no adapter.}
+
+\subsection{HTTPS and TLS Configuration}
+
+\shotpair[4.2cm]{S27}{TLS~1.2 handshake with an ECDHE-AEAD suite.}{Client VM: the \texttt{-tls1\_2} command showing TLSv1.2 and an ECDHE \ldots GCM cipher.}{S28}{HTTP to HTTPS redirect (302).}{\texttt{curl -sI http://dhrubotara.test/} showing 302 Found and the https Location.}
+
+\shotpair[4.2cm]{S29}{HSTS header present.}{\texttt{curl -sI https://portal.dhrubotara.test/} showing Strict-Transport-Security.}{S30}{Old protocol versions and weak cipher suites refused by the server.}{Client or Attacker VM: the four commands above, each ending with a handshake failure / alert (no ``Cipher is'' line with a real cipher).}
+
+\subsection{Mutual TLS for Branch Uploads}
+
+\shot[4.6cm]{S34}{Server VM: \texttt{ls -l /var/www/upload/received} before and after, and \texttt{tail /var/log/dhrubotara-upload.log}.}{Nothing stored after the refusals.}
+
+\subsection{Revocation, OCSP and Expiry Monitoring}
+
+\shotpair[4.2cm]{S35}{OCSP: \texttt{www} is good, \texttt{local-demo.test} is revoked.}{Client VM: \texttt{viva\_demo.sh} option 4.}{S37}{Revoking \texttt{revoke-demo} in the CA portal.}{CA portal confirmation after clicking Revoke for revoke-demo.dhrubotara.test.}
+
+\shot[4.6cm]{S39}{Server VM: \texttt{sudo /usr/local/bin/check\_cert\_expiry.sh; cat /var/log/pki-audit/expiry\_warnings.log} showing [EXPIRY-WARNING] for expiring-soon.dhrubotara.test.}{Expiry warning raised 14 days ahead (demo certificate with 1-day lifetime).}
+
+\subsection{CA Web Portal}
+
+\shotpair[4.2cm]{S40}{Portal login and dashboard.}{Firefox at https://dhrubotara.test/index.php: the logged-in admin dashboard.}{S41}{Argon2id hashes in the database.}{Server VM: \texttt{sudo sqlite3 /var/lib/ca-portal/portal.db "SELECT username, substr(password\_hash,1,30) FROM users;"} showing \texttt{\$argon2id\$}.}
+
+\shotpair[4.2cm]{S42}{WebCrypto key generation with no network request.}{Browser DevTools Network tab open while generating a key pair and CSR: no request sent at the moment of generation (TC-14).}{S43}{Account locked after 5 failed logins.}{The portal's lockout message, and the \texttt{failed\_attempts}/\texttt{locked\_until} row in SQLite (TC-15).}
+
+\subsection{Two-Person Approval and AI-Impersonation Defence}
+
+\shot[4.6cm]{S46}{The same request with the officer2 code succeeding; resubmitting the same code is refused.}{Portal accepts the code once.}
+
+\subsection{Signed Lab Reports (PAdES + RFC 3161)}
+
+\shotpair[4.2cm]{S49}{Revoked signer: amber REVOKED\_SIGNER with timestamp and revocation date.}{Same page with \texttt{report-2002-revoked-signer.pdf}.}{S50}{The signed PDF in a normal PDF reader.}{\texttt{report-2001-signed.pdf} open in Okular or Acrobat Reader: the visible signature box and the signature panel saying the signature is valid (after trusting the lab root).}
+
+\subsection{Audit Log and Issuance Monitoring}
+
+\shotpair[4.2cm]{S51}{Append-only: editing an earlier line is refused.}{Server VM: \texttt{lsattr} showing the \texttt{a} flag and \texttt{sed -i} failing with ``Operation not permitted''.}{S52}{Tampered copy detected (TC-22).}{The \texttt{blue\_team.py --once} run on the edited copy printing CRITICAL AUDIT\_CHAIN\_BROKEN.}
+
+\subsection{ACME Short-Lived Certificates}
+
+\shotpair[4.2cm]{S53}{A 5-minute ACME certificate issued over HTTP-01.}{Client VM: \texttt{viva\_demo.sh} option 2 and \texttt{step certificate inspect --short} showing a 5-minute validity.}{S54}{Renewal without interruption.}{Output of \texttt{acme\_renewal\_probe.sh}: several ``serving certificate serial \ldots'' lines and the final ``requests ok=\ldots{} failed=0 renewals\_seen=\ldots{} RESULT: PASS''.}
+
+\subsection{Automated Red vs.\ Blue Exercise}
+
+\shotpair[4.2cm]{S57}{Blue-team console (\texttt{journalctl -fu dhrubotara-blue}).}{Coloured detection lines with test IDs and a RESPONSE CONTAINED line.}{S60}{Attacker contained by the firewall after the campaign.}{Attacker VM after containment: \texttt{red\_team.py --only RB-08} now reporting CONTAINED (server unreachable); Server VM \texttt{sudo ufw status numbered} showing the DENY rule for 192.168.56.5.}
+
+\subsection{Test Results}
+
+\shot[4.6cm]{S61}{Client VM: end of \texttt{Verification/test\_cse487\_end\_to\_end.sh} showing the 10 check groups passing and the path of the saved log file.}{Automated end-to-end audit from the Client VM.}
+
+\subsection{Network Scanning and Traffic Analysis}
+
+\shotpair[4.2cm]{S62}{Nmap service scan (\texttt{-sS -sV}).}{Client VM: \texttt{sudo nmap -sS -sV 192.168.56.3} listing the ports above; 22 absent.}{S63}{Full TCP scan (\texttt{-p-}) and UDP 53.}{Client VM: \texttt{-p-} result and \texttt{-sU -p 53} showing 53/udp open.}
+
+\shotpair[4.2cm]{S64}{Handshake: ClientHello (SNI portal.dhrubotara.test), ServerHello, encrypted application data.}{Wireshark on the Client VM, filter \texttt{ip.addr == 192.168.56.3 \&\& tls}.}{S65}{Same capture after loading the key log: HTTP/2 or HTTP/1.1 requests readable.}{Wireshark with the (Pre)-Master-Secret log file set, showing decrypted HTTP.}
+
+\section{Red vs.\ Blue Exercise Details}\label{app:redblue}
+
+\subsection{Scenario Catalogue}
+\begin{longtable}{@{}L{1.1cm}L{2.5cm}L{5.4cm}L{3.6cm}L{1.3cm}@{}}
+\caption{The 18 scenarios in \texttt{RedBlue/scenarios.json}.}\label{tab:scenarios}\\
+\toprule
+\textbf{ID} & \textbf{Category} & \textbf{Attack} & \textbf{Control that must stop it} & \textbf{Test} \\
+\midrule\endfirsthead
+\toprule\textbf{ID} & \textbf{Category} & \textbf{Attack} & \textbf{Control} & \textbf{Test} \\\midrule\endhead
+RB-01 & Downgrade & Offer only TLS 1.0 & TLS 1.2/1.3 only & TC-10 \\
+RB-02 & Downgrade & Offer only TLS 1.1 & TLS 1.2/1.3 only & TC-10 \\
+RB-03 & Downgrade & Offer only RSA-kx, CBC and 3DES suites & ECDHE+AEAD only & TC-17 \\
+RB-04 & Downgrade & Full TLS scan, one suite at a time & TLS policy & TC-18 \\
+RB-05 & Chain \& trust & Upload with no client certificate & \texttt{SSLVerifyClient require} & TC-06 \\
+RB-06 & Chain \& trust & Client cert from a look-alike ``Dhrubotara Lab Root CA'' & trust only the real chain & TC-02 \\
+RB-07 & Expiry \& revocation & Expired branch certificate & validity check & TC-07 \\
+RB-08 & Expiry \& revocation & Stolen, revoked branch certificate & CRL check & TC-07 \\
+RB-09 & Wrong issuance & Server certificate used as client certificate & EKU clientAuth & TC-07 \\
+RB-10 & Chain \& trust & Evil-twin portal with untrusted certificate & client trust store & TC-02 \\
+RB-11 & Chain \& trust & Hostname mismatch & SAN check & TC-03 \\
+RB-12 & Report signing & Edit HbA1c in a signed PDF & PAdES integrity & TC-11 \\
+RB-13 & Report signing & Append a fake result after signing & coverage check & TC-19 \\
+RB-14 & Report signing & Sign with look-alike CA & lab root only & TC-20 \\
+RB-15 & Expiry \& revocation & Sign with stolen revoked pathologist key & CRL on signer & TC-12 \\
+RB-16 & AI-driven threat & ``MD'' phones for the key files & no export workflow & TC-13 \\
+RB-17 & AI-driven threat & Deepfake call: revoke a pathologist now & call-back + 2nd officer & TC-21 \\
+RB-18 & Wrong issuance & Insider signs a 5-year non-\texttt{.test} cert with \texttt{openssl ca} & CA-db watcher, auto-revoke & TC-05 \\
+\bottomrule
+\end{longtable}
+
+\subsection{Blue-Team Detection and Response}
+\begin{longtable}{@{}L{4.3cm}L{4.6cm}L{5.4cm}@{}}
+\caption{What the blue team reads and how it responds.}\label{tab:blue}\\
+\toprule
+\textbf{Source} & \textbf{Detections} & \textbf{Automatic response} \\
+\midrule\endfirsthead
+\toprule\textbf{Source} & \textbf{Detections} & \textbf{Automatic response} \\\midrule\endhead
+Apache error logs (\texttt{ssl:info}) & TLS downgrade attempt; weak cipher attempt; TLS scan detected; mTLS no cert / untrusted CA / expired cert / revoked cert / wrong type & logged; per-IP count toward containment \\
+Report verifier log & forged report detected; revoked signer report & SHA-256 added to the public forged-report bulletin \\
+Approval events & social engineering suspected; key export refused; call-back failed; approval blocked & nothing executed; officers alerted \\
+CA \texttt{index.txt} files & out-of-policy certificate & revoke, regenerate and publish CRL, rebuild bundle, reload OCSP \\
+\texttt{issuance.log} & audit chain broken & critical alert; log preserved \\
+Any attacker IP & $N$ distinct attack types in 10 min (default 12) & \texttt{ufw insert 1 deny from <ip>} for 15 min, then released \\
+\bottomrule
+\end{longtable}
+The server, the Client VM and the host PC are on an allowlist and are never contained. The SOC dashboard at \path{https://dhrubotara.test/soc/} is reachable only from those three addresses.
+
+\subsection{Running the Exercise}
+\begin{cmd}
+# Server VM: build and hand over the red kit
+~/redblue/defender/make_red_kit.sh <user>@192.168.56.5
+sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old}; sudo systemctl restart dhrubotara-blue
+journalctl -fu dhrubotara-blue                           # live blue-team console
+# Client VM browser: https://dhrubotara.test/soc/
+# Attacker VM
+tar -xf ~/red-kit.tar -C ~
+~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --kit ~/red-kit --interactive
+# Server VM: insider drill, then the purple-team report
+~/redblue/defender/insider_drill.sh
+scp <user>@192.168.56.5:red-results/red_results_latest.json .
+python3 /usr/local/lib/dhrubotara/purple_report.py --red red_results_latest.json --out ~/exercise_report.html
+\end{cmd}
+
+\subsection{Results}
+\begin{longtable}{@{}L{1.1cm}L{3.6cm}L{2.6cm}L{3.9cm}L{1.4cm}L{1.2cm}@{}}
+\caption{Exercise results --- fill from \texttt{exercise\_report.html} after the VM run.}\label{tab:rbresults}\\
+\toprule
+\textbf{ID} & \textbf{Expected} & \textbf{Red outcome} & \textbf{Blue detection} & \textbf{Detect (s)} & \textbf{Result} \\
+\midrule\endfirsthead
+\toprule\textbf{ID} & \textbf{Expected} & \textbf{Red outcome} & \textbf{Blue detection} & \textbf{Detect (s)} & \textbf{Result} \\\midrule\endhead
+RB-01 & refused & \fillin{} & TLS downgrade attempt & \fillin{} & \fillin{} \\
+RB-02 & refused & \fillin{} & TLS downgrade attempt & \fillin{} & \fillin{} \\
+RB-03 & refused & \fillin{} & Weak cipher attempt & \fillin{} & \fillin{} \\
+RB-04 & only policy suites & \fillin{} & TLS scan detected & \fillin{} & \fillin{} \\
+RB-05 & refused & \fillin{} & mTLS no cert & \fillin{} & \fillin{} \\
+RB-06 & refused & \fillin{} & mTLS untrusted CA & \fillin{} & \fillin{} \\
+RB-07 & refused & \fillin{} & mTLS expired cert & \fillin{} & \fillin{} \\
+RB-08 & refused & \fillin{} & mTLS revoked cert & \fillin{} & \fillin{} \\
+RB-09 & refused & \fillin{} & mTLS wrong type & \fillin{} & \fillin{} \\
+RB-10 & refused & \fillin{} & client-side (none) & --- & \fillin{} \\
+RB-11 & refused & \fillin{} & client-side (none) & --- & \fillin{} \\
+RB-12 & TAMPERED & \fillin{} & Forged report detected & \fillin{} & \fillin{} \\
+RB-13 & TAMPERED & \fillin{} & Forged report detected & \fillin{} & \fillin{} \\
+RB-14 & UNTRUSTED & \fillin{} & Forged report detected & \fillin{} & \fillin{} \\
+RB-15 & REVOKED\_SIGNER & \fillin{} & Revoked signer report & \fillin{} & \fillin{} \\
+RB-16 & REFUSED & \fillin{} & Key export refused & \fillin{} & \fillin{} \\
+RB-17 & not executed & \fillin{} & Social engineering suspected & \fillin{} & \fillin{} \\
+RB-18 & auto-revoked & \fillin{} & Out-of-policy certificate & \fillin{} & \fillin{} \\
+\midrule
+\multicolumn{6}{@{}L{15.5cm}}{\textbf{Summary:} stopped \fillin{} of 18 \quad detected \fillin{} of 16 \quad median time to detect \fillin{} s \quad attacker contained \fillin{yes or no}} \\
+\bottomrule
+\end{longtable}
+
+\section{Sanitized Configurations and Source Code}\label{app:configs}
+Excerpts from the files the installers write on the Server VM. Passphrases and keys are never shown.
+
+\subsection{Apache Virtual Host Configurations}\label{app:apache}
+
+\begin{conf}[/etc/apache2/sites-available/000-default.conf (port 80)]
+<VirtualHost *:80>
+    ServerName dhrubotara.test
+    ServerAlias *.dhrubotara.test local-demo.test www.local-demo.test
+    DocumentRoot /var/www/html
+    CustomLog /var/log/apache2/access.log combined
+
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/RootCA\.pem$
+    RewriteCond %{REQUEST_URI} !^/ACMERootCA\.pem$
+    RewriteCond %{REQUEST_URI} !^/server-pgp\.asc$
+    RewriteCond %{REQUEST_URI} !^/crl/
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{QUERY_STRING} !download=
+    RewriteRule ^/(.*)$ https://%{HTTP_HOST}/$1 [R=302,L]
+</VirtualHost>
+\end{conf}
+
+\begin{conf}[/etc/apache2/sites-available/dhrubotara.test-ssl.conf]
+<VirtualHost *:443>
+    ServerName dhrubotara.test
+    ServerAlias www.dhrubotara.test ca.dhrubotara.test
+    DocumentRoot /var/www/html
+    CustomLog /var/log/apache2/access.log combined
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/wildcard-dhrubotara.test-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/wildcard-dhrubotara.test.key
+    SSLUseStapling on
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+\end{conf}
+
+\begin{conf}[/etc/apache2/sites-available/upload.dhrubotara.test-ssl.conf]
+<VirtualHost *:443>
+    ServerName upload.dhrubotara.test
+    DocumentRoot /var/www/upload
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/certs/wildcard-dhrubotara.test-chain.pem
+    SSLCertificateKeyFile /etc/ssl/private/wildcard-dhrubotara.test.key
+    SSLVerifyClient require
+    SSLVerifyDepth 2
+    SSLCACertificateFile /etc/ssl/certs/dhrubotara-ca-chain.pem
+    SSLCARevocationCheck chain
+    SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem
+    SSLOptions +ExportCertData +StdEnvVars
+    SSLUseStapling on
+    # R6: TLS-layer refusals (missing/untrusted/expired/revoked) are logged here; blue_team.py reads it
+    ErrorLog /var/log/apache2/upload-ssl-error.log
+    LogLevel warn ssl:info
+    <Directory /var/www/upload>
+        Options -Indexes +FollowSymLinks
+        Require all granted
+    </Directory>
+</VirtualHost>
+\end{conf}
+
+\subsection{BIND9 Zone Files}\label{app:bind}
+
+\begin{conf}[/etc/bind/db.dhrubotara.test]
+$TTL 604800
+@   IN  SOA ns1.dhrubotara.test. admin.dhrubotara.test. (
+            6       ; Serial
+            604800  ; Refresh
+            86400   ; Retry
+            2419200 ; Expire
+            604800 ); Negative Cache TTL
+;
+@        IN  NS  ns1.dhrubotara.test.
+ns1      IN  A   192.168.56.3
+@        IN  A   192.168.56.3
+client   IN  A   $CLIENT_IP
+e2e-test IN  A   $CLIENT_IP
+*        IN  A   192.168.56.3
+\end{conf}
+
+\begin{conf}[/etc/bind/db.192.168.56]
+$TTL 604800
+@   IN  SOA ns1.dhrubotara.test. admin.dhrubotara.test. (
+            6       ; Serial
+            604800  ; Refresh
+            86400   ; Retry
+            2419200 ; Expire
+            604800 ); Negative Cache TTL
+;
+@       IN  NS  ns1.dhrubotara.test.
+3   IN  PTR server.dhrubotara.test.
+\end{conf}
+
+\subsection{UFW Rules}\label{app:ufw}
+
+\begin{conf}[Phase 7 of setup\_server.sh]
+sudo ufw --force reset
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow "3000/tcp"
+sudo ufw limit "3000/tcp"
+sudo ufw allow 53
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 8888/tcp
+sudo ufw allow 8889/tcp
+sudo ufw allow 8890/tcp
+sudo ufw allow 9000/tcp
+\end{conf}
+
+\subsection{Suricata Custom Rules}\label{app:suricata}
+
+\begin{conf}[/etc/suricata/rules/local.rules]
+# Rule 1: SYN Flood to HTTPS port 443 (sid:1000001)
+alert tcp any any -> /home/<user>_NET 443 (msg:"POSSIBLE SYN FLOOD to HTTPS"; flags:S; threshold: type both, track by_src, count 20, seconds 5; sid:1000001; rev:1;)
+
+# Rule 2: SSH Brute-Force / Scan on hardened port 3000 (sid:1000002)
+alert tcp any any -> /home/<user>_NET 3000 (msg:"POSSIBLE SSH BRUTE FORCE / SCAN ON PORT 3000"; threshold: type threshold, track by_src, count 5, seconds 60; sid:1000002; rev:1;)
+
+# Rule 3: ICMP Flood (sid:1000003)
+alert icmp any any -> /home/<user>_NET any (msg:"POSSIBLE ICMP FLOOD"; threshold: type both, track by_src, count 30, seconds 10; sid:1000003; rev:1;)
+\end{conf}
+
+\subsection{OpenSSL Issuing CA Configuration}\label{app:openssl}
+
+The same file is generated for the DV, OV and EV issuing CAs with their own directory and OCSP port (8888, 8889, 8890).
+
+\begin{conf}[/home/<user>/pki/dvsubca/openssl.cnf]
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir = /home/<user>/pki/dvsubca
+certs = $dir/certs
+crl_dir = $dir/crl
+new_certs_dir = $dir/newcerts
+database = $dir/index.txt
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+private_key = $dir/private/dvsubca-nopass.key
+certificate = $dir/certs/dvsubca.crt
+default_md = sha256
+default_days = 365
+default_crl_days = 30
+preserve = no
+unique_subject = no
+policy = policy_loose
+copy_extensions = copy
+x509_extensions = usr_cert
+
+[ policy_loose ]
+countryName = optional
+stateOrProvinceName = optional
+localityName = optional
+organizationName = optional
+organizationalUnitName = optional
+commonName = supplied
+emailAddress = optional
+
+[ usr_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth, clientAuth
+crlDistributionPoints = URI:http://192.168.56.3/crl/dvsubca.crl
+authorityInfoAccess = OCSP;URI:http://192.168.56.3:8888
+
+[ server_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+crlDistributionPoints = URI:http://192.168.56.3/crl/dvsubca.crl
+authorityInfoAccess = OCSP;URI:http://192.168.56.3:8888
+
+[ client_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature
+extendedKeyUsage = clientAuth
+crlDistributionPoints = URI:http://192.168.56.3/crl/dvsubca.crl
+authorityInfoAccess = OCSP;URI:http://192.168.56.3:8888
+
+[ doc_sign_cert ]
+basicConstraints = CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, nonRepudiation
+extendedKeyUsage = 1.3.6.1.5.5.7.3.36, emailProtection
+crlDistributionPoints = URI:http://192.168.56.3/crl/dvsubca.crl
+authorityInfoAccess = OCSP;URI:http://192.168.56.3:8888
+\end{conf}
+
+\subsection{Selected Source Code}\label{app:code}
+
+\begin{conf}[CA portal: spending a one-time approval code (index.php)]
+function pki_consume_approval(string $code, string $requester, string $action): bool {
+    if ($code === '' || !is_executable('/usr/local/bin/pki-approval')) return false;
+    $proc = proc_open(['sudo', '-n', '/usr/local/bin/pki-approval', 'consume',
+                       '--code', $code, '--requester', $requester, '--action', $action],
+                      [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) return false;
+    stream_get_contents($pipes[1]); fclose($pipes[1]);
+    stream_get_contents($pipes[2]); fclose($pipes[2]);
+    return proc_close($proc) === 0;
+}
+\end{conf}
+
+\begin{conf}[Approvals/pki\_approval.py: approve (two-person rule)]
+def cmd_approve(args):
+    con = db()
+    approver = args.approver
+    authenticate(con, approver, read_password(args, f"Password for {approver}: "))
+    req = con.execute("SELECT * FROM requests WHERE id=?", (args.id,)).fetchone()
+    if req is None:
+        die("unknown request id")
+    if req["status"] == "PENDING_VERIFICATION":
+        event("APPROVAL_BLOCKED", request=args.id, approver=approver, why="external request not call-back verified")
+        die("this request came from an unverified channel: an officer must 'adopt' it after a call-back first")
+    if req["status"] != "PENDING":
+        die(f"request is {req['status']}, not PENDING")
+    if req["requester"] == approver:
+        event("APPROVAL_BLOCKED", request=args.id, approver=approver, why="same person as requester")
+        die("two-person rule: the approver must be a different officer from the requester")
+    code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
+    ttl = CODE_TTL["urgent"] if req["urgent"] or req["action"] == "ISSUE_URGENT" else CODE_TTL["default"]
+    con.execute("INSERT INTO codes VALUES (?,?,?,?,?,NULL)",
+                (hashlib.sha256(code.encode()).hexdigest(), args.id, req["requester"], req["action"], now() + ttl))
+    con.execute("UPDATE requests SET status='APPROVED', approver=?, decided=? WHERE id=?", (approver, now(), args.id))
+    con.commit()
+    event("APPROVED", request=args.id, requester=req["requester"], approver=approver, action=req["action"],
+          code_valid_minutes=ttl // 60)
+    print(f"APPROVED {args.id}. One-time code for {req['requester']} ({req['action']}), valid {ttl // 60} min:")
+    print(f"    {code}")
+    print("Give the code to the requester in person or on their directory number. It works once.")
+\end{conf}
+
+\begin{conf}[ReportSigning/verify\_report.py: verdict logic]
+            if not st.intact:
+                res["verdict"] = "TAMPERED"
+                res["detail"] = "Signed bytes do not match the signature (content edited)."
+                return res
+            if st.coverage is None or st.coverage.name != "ENTIRE_FILE":
+                if st.modification_level is None or st.modification_level.name not in ("NONE", "LTA_UPDATES"):
+                    res["verdict"] = "TAMPERED"
+                    res["detail"] = "Content was appended after signing (incremental update)."
+                    return res
+            if not st.trusted:
+                res["verdict"] = "UNTRUSTED"
+                res["detail"] = "Signer certificate does not chain to the Dhrubotara lab root."
+                return res
+            ekus = set()
+            ext = signer_cert.extended_key_usage_value
+            if ext is not None:
+                ekus = {e.dotted if e.native == e.dotted else e.native for e in ext}
+                ekus |= {e.dotted for e in ext}
+            if signer_cert.key_usage_value is None or "non_repudiation" not in signer_cert.key_usage_value.native \
+                    or not (ekus & DOC_SIGNING_EKUS):
+                res["verdict"] = "WRONG_KEY_TYPE"
+                res["detail"] = f"Signer EKU {sorted(ekus) or 'none'} is not documentSigning/emailProtection."
+                return res
+
+            # Pass 2 - revocation: look the signer up in the CRLs we were given (date + reason shown to the doctor)
+            rev_date, reason = revocation_info(signer_cert, crls)
+            if rev_date is not None:
+                res["verdict"] = "REVOKED_SIGNER"
+                res["revoked_at"] = rev_date.isoformat()
+                res["revocation_reason"] = reason
+                ts = res.get("timestamp")
+                if ts and datetime.fromisoformat(ts) < rev_date:
+                    res["detail"] = ("Timestamp shows it was signed BEFORE the key was revoked; "
+                                     "policy: treat as suspect and ask the lab to re-sign.")
+                else:
+                    res["detail"] = "Signed after (or without proof of time before) the revocation."
+                return res
+            res["verdict"] = "GENUINE"
+\end{conf}
+
+\begin{conf}[RedBlue/defender/blue\_team.py: mod\_ssl error codes and parser]
+MTLS_ERRORS = {  # OpenSSL X509_V_ERR codes as logged by mod_ssl AH02276
+    "2": "MTLS_UNTRUSTED_CA", "18": "MTLS_UNTRUSTED_CA", "19": "MTLS_UNTRUSTED_CA", "20": "MTLS_UNTRUSTED_CA",
+    "21": "MTLS_UNTRUSTED_CA", "7": "MTLS_UNTRUSTED_CA",
+    "10": "MTLS_EXPIRED_CERT", "9": "MTLS_EXPIRED_CERT",
+    "23": "MTLS_REVOKED_CERT",
+    "26": "MTLS_WRONG_TYPE",
+}
+
+    def parse_apache(self, line):
+        m = RE_APACHE.match(line)
+        if not m:
+            return
+        pid, ip, msg = m["pid"], m["ip"], m["msg"]
+        if ip:
+            self.pid_client[pid] = ip
+        else:
+            ip = self.pid_client.get(pid)
+        v = RE_VERIFY.search(msg)
+        if v:
+            dtype = MTLS_ERRORS.get(v["code"], "MTLS_UNTRUSTED_CA")
+            self.emit(dtype, ip, f"mod_ssl: error {v['code']} {v['why'].strip()} subject={v['subj'].strip()}",
+                      extra={"cert_subject": v["subj"].strip()})
+            self._mark_handshake_fail(ip)
+            return
+        if "SSL Library Error" in msg:
+            if "unsupported protocol" in msg or "wrong version number" in msg or "version too low" in msg:
+                self.emit("TLS_DOWNGRADE_ATTEMPT", ip, msg.split("SSL Library Error: ")[-1])
+            elif "no shared cipher" in msg or "no suitable signature algorithm" in msg:
+                self.emit("WEAK_CIPHER_ATTEMPT", ip, msg.split("SSL Library Error: ")[-1])
+            elif "peer did not return a certificate" in msg:
+                self.emit("MTLS_NO_CERT", ip, msg.split("SSL Library Error: ")[-1])
+            self._mark_handshake_fail(ip)
+\end{conf}
+
+\subsection{Log Formats}\label{app:logs}
+
+The lines below show the \emph{format} each control writes. Paste real lines from your own VM run in place of these templates.
+
+\begin{conf}[Apache error log (ssl:info) -- mTLS refusal]
+[<date>] [ssl:info] [pid <n>] [client 192.168.56.5:<port>] AH02276: Certificate Verification: Error (23): certificate revoked [subject: CN=branch-revoked.dhrubotara.test,...]
+\end{conf}
+
+\begin{conf}[/var/log/pki-approvals/events.jsonl]
+{"event": "INTAKE", "action": "KEY_EXPORT", "channel": "phone", "risk_score": 4, "status": "REFUSED", "source_ip": "192.168.56.5", ...}
+{"event": "KEY_EXPORT_REFUSED", "request": "REQ-YYYYMMDD-XXXXXX", ...}
+\end{conf}
+
+\begin{conf}[/var/log/dhrubotara-blue/detections.jsonl]
+{"id": "D-00001", "type": "MTLS_REVOKED_CERT", "severity": "critical", "tc": "TC-07", "src_ip": "192.168.56.5", "control": "CRL check", "response": "...", ...}
+\end{conf}
+
+
+\section{Testing Authorization Statement}\label{app:auth}
+\begin{tcolorbox}[colback=shotbg,colframe=tealx,title=Testing authorization (signed by all group members)]
+We authorize the tests in Table~\ref{tab:tests} and \texttt{RedBlue/scenarios.json} \emph{only} against the virtual machines we own on the isolated VirtualBox host-only network \texttt{192.168.56.0/24}, and only for names under \texttt{.test}.
+\begin{itemize}[nosep]
+  \item No university, third-party or public system is touched.
+  \item Traffic capture is limited to the lab network.
+  \item All data is synthetic.
+  \item The ``stolen'' credentials are lab test credentials.
+  \item AI-impersonation tests use written role-play only; no synthetic voice or video of any person is made.
+  \item Lab CA keys will be destroyed at the end of the semester.
+\end{itemize}
+\vspace{4pt}
+Names, IDs, signatures, date: \rule{8cm}{0.4pt}
+\end{tcolorbox}
+
+\section{AI and External Resource Declaration (Form B)}\label{app:formb}
+
+\begin{longtable}{@{}L{2.6cm}L{4.6cm}L{3.2cm}L{4.0cm}@{}}
+\caption{AI and external resource disclosure (Form B).}\label{tab:ai}\\
+\toprule
+\textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\
+\midrule\endfirsthead
+\toprule\textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\\midrule\endhead
+Claude (Anthropic) & Audit against the specification; v10 code (two-person approval, PAdES/TSA, root ceremony, red/blue exercise, SOC, purple report); report drafting & \fillin{describe prompts} & \fillin{what each member re-ran on the VMs and changed} \\
+\fillin{other AI tools} & \fillin{} & \fillin{} & \fillin{} \\
+OpenSSL, Apache, BIND9, Suricata, pyHanko, step-ca documentation & Directive and command syntax & official documentation sites & cross-checked against \texttt{configtest}, \texttt{named-checkconf}, \texttt{suricata -T} and test runs \\
+\bottomrule
+\end{longtable}
+
+No private key, passphrase or real personal data was given to any AI tool. Group 7 members (Pulok Akibuzzaman, Nusrat Aurna, Tirtho Das, Faria Tasnim Era, and Ibna Jiam) confirm that every member can explain the code and report included in this submission.
+
+\section{Controls Summary and Verification Checklist}\label{app:check}
+
+\begin{longtable}{@{}L{12.6cm}c@{}}
+\caption{Implemented controls.}\label{tab:controls}\\
+\toprule
+\textbf{Control} & \textbf{Status} \\
+\midrule\endfirsthead
+\toprule\textbf{Control} & \textbf{Status} \\\midrule\endhead
+Root CA key AES-256 encrypted and kept on a powered-off VM; root CRL published & \cmark \\
+Issuing CAs with \texttt{pathlen:0}; one purpose per certificate type & \cmark \\
+TLS 1.2/1.3 only, ECDHE + AEAD suites, HSTS, HTTP$\rightarrow$HTTPS (CRL and ACME paths exempt) & \cmark \\
+OCSP responders per CA, OCSP stapling, Must-Staple on the portal certificate & \cmark \\
+Branch uploads require mTLS with CRL check and \texttt{clientAuth}; refusals logged with reason & \cmark \\
+Revoke-removes-HTTPS; pre-revoked demo site; daily 14-day expiry warning & \cmark \\
+Reports signed inside the PDF with per-pathologist keys and RFC 3161 timestamps & \cmark \\
+Doctor verifier with plain verdicts; forged-report hash bulletin & \cmark \\
+Two-person approval with call-back; single-use codes; key export refused & \cmark \\
+Argon2id, lockout, CSRF tokens, single-use reset tokens, ownership checks & \cmark \\
+Browser-side key generation (WebCrypto) & \cmark \\
+Hash-chained, append-only issuance log; CA-database watcher with auto-revoke & \cmark \\
+BIND9 authoritative DNS; split DNS on the client & \cmark \\
+SSH on 3000, no root login; UFW default-deny; Suricata custom rules & \cmark \\
+Automated red vs.\ blue exercise with containment and SOC dashboard & \cmark \\
+Random secrets at install, stored root-only; no secrets in the repository & \cmark \\
+\bottomrule
+\end{longtable}
+
+Tick each item once its screenshot is in place.
+\begin{longtable}{@{}L{12.6cm}c@{}}
+\caption{Verification checklist.}\label{tab:checklist}\\
+\toprule
+\textbf{Item} & \textbf{Verified} \\
+\midrule\endfirsthead
+\toprule\textbf{Item} & \textbf{Verified} \\\midrule\endhead
+Four VMs configured; the Root CA VM has no network adapter (Fig.~\ref{fig:S01}) & \tick \\
+Lab names resolve through BIND9; PTR correct; internet still resolves (Fig.~\ref{fig:S10}, \ref{fig:S11}) & \tick \\
+SSH: 22 refused, 3000 open (Fig.~\ref{fig:S16}) & \tick \\
+UFW default-deny and rules (Fig.~\ref{fig:S17}) & \tick \\
+Suricata config valid; custom rules fire (Fig.~\ref{fig:S18}, \ref{fig:S19}) & \tick \\
+Root self-signed, CA:TRUE; three issuing CAs verify; \texttt{pathlen:0} (Fig.~\ref{fig:S20}--\ref{fig:S22}) & \tick \\
+Root key moved off the server (Fig.~\ref{fig:S23}--\ref{fig:S25}) & \tick \\
+TLS 1.3 and 1.2 negotiate; OCSP stapled; HSTS; redirect (Fig.~\ref{fig:S26}--\ref{fig:S29}) & \tick \\
+Old protocols and weak ciphers refused; TLS scan passes (Fig.~\ref{fig:S30}, \ref{fig:S31}) & \tick \\
+mTLS: valid accepted; five bad certificates refused, logged, nothing stored (Fig.~\ref{fig:S32}--\ref{fig:S34}) & \tick \\
+OCSP good/revoked; browser blocks revoked site; revoke removes HTTPS (Fig.~\ref{fig:S35}--\ref{fig:S38}) & \tick \\
+Expiry warning (Fig.~\ref{fig:S39}) & \tick \\
+Portal: Argon2id, WebCrypto, lockout (Fig.~\ref{fig:S40}--\ref{fig:S43}) & \tick \\
+Two-person approval enforced (Fig.~\ref{fig:S44}--\ref{fig:S46}) & \tick \\
+Reports: genuine, edited, revoked signer, PDF reader (Fig.~\ref{fig:S47}--\ref{fig:S50}) & \tick \\
+Audit log append-only; tamper detected (Fig.~\ref{fig:S51}, \ref{fig:S52}) & \tick \\
+ACME 5-minute certificate renewed without interruption (Fig.~\ref{fig:S53}, \ref{fig:S54}) & \tick \\
+Red vs.\ blue: all scenarios run, detections, containment, purple report (Fig.~\ref{fig:S55}--\ref{fig:S60}) & \tick \\
+End-to-end audit script passes (Fig.~\ref{fig:S61}) & \tick \\
+Nmap and Wireshark evidence (Fig.~\ref{fig:S62}--\ref{fig:S65}) & \tick \\
+\bottomrule
+\end{longtable}

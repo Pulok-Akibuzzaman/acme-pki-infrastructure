@@ -1,0 +1,349 @@
+================================================================================
+ CSE487 Track 2 (Dhrubotara PKI) - Complete Step-by-Step Guide  [UPDATED v2]
+ 2-VM SETUP: Server VM (192.168.56.3) + Client VM (192.168.56.4)
+ PRIMARY DOMAIN IN THIS GUIDE: pulok.test
+ Covers: Server setup -> Client setup -> Red vs Blue attack exercise
+================================================================================
+
+ABOUT THE DOMAIN
+  Your primary domain is pulok.test (NOT dhrubotara.test).
+  The blue-team service name and log paths still contain the word "dhrubotara"
+  (e.g. service "dhrubotara-blue", log dir /var/log/dhrubotara-blue) - that is
+  just a name, leave it alone.
+  Whenever a script says "--domain" or "DOMAIN=...", use pulok.test:
+      red_team.py    -> --domain pulok.test
+      setup_attacker -> DOMAIN=pulok.test ./setup_attacker.sh
+      make_red_kit   -> DOMAIN=pulok.test ./make_red_kit.sh
+  (If a script supports neither, it auto-detects the domain from Apache.)
+
+OTHER FACTS
+  Repo cloned at : ~/Downloads/dhrubotara-pki/dhrubotara-pki
+  User on both VMs: pulok
+  Server SSH port: 3000 (NOT 22)
+
+
+================================================================================
+PART 1 - VIRTUALBOX NETWORK (do once, VMs powered off)
+================================================================================
+
+For BOTH Server VM and Client VM -> Settings -> Network:
+
+  Adapter 1 : NAT              (internet access / package install)
+  Adapter 2 : Host-Only Adapter (Server <-> Client communication)
+
+IP addresses:
+  Server VM : 192.168.56.3/24
+  Client VM : 192.168.56.4/24
+  Host PC   : 192.168.56.1 (VirtualBox Host-Only gateway)
+
+Check on each VM:
+  hostname -I
+
+Check client can reach server (on Client VM):
+  ping -c 2 192.168.56.3
+
+
+================================================================================
+PART 2 - SERVER VM SETUP
+================================================================================
+
+On the SERVER VM:
+
+  cd ~/Downloads/dhrubotara-pki/dhrubotara-pki
+
+  # 2.1 Base server install (only if rebuilding from scratch)
+  chmod +x Server/setup_server.sh
+  DOMAIN=pulok.test ./Server/setup_server.sh
+
+  # 2.2 Track 2 v10 upgrade (approvals, PAdES, blue team, SOC, red tools)
+  bash Upgrade/install_track2_upgrade.sh
+
+  # 2.3 UPDATE THE BLUE-TEAM CODE (fixes JSONDecodeError crash-loop
+  #     when ca_baseline.json is empty/corrupt; also writes it atomically)
+  sudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py
+  cp RedBlue/defender/blue_team.py ~/redblue/defender/
+  sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json
+  sudo systemctl reset-failed dhrubotara-blue
+  sudo systemctl restart dhrubotara-blue
+  systemctl status dhrubotara-blue --no-pager
+
+  # 2.4 Confirm the blue team is healthy
+  sudo journalctl -fu dhrubotara-blue
+    -> expect: "[blue] Dhrubotara blue team watching ... CA databases. ..."
+    -> NO Python traceback.
+  curl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo
+
+  Keep "sudo journalctl -fu dhrubotara-blue" open in a separate terminal for
+  the attack demo. NOTE: it MUST be run with sudo (else you only see a hint
+  "You are currently not seeing messages from other users and the system").
+
+Server SSH login uses port 3000:
+  ssh -p 3000 pulok@192.168.56.3
+
+
+================================================================================
+PART 3 - CLIENT VM SETUP
+================================================================================
+
+On the CLIENT VM:
+
+  cd ~/Downloads/dhrubotara-pki/dhrubotara-pki
+
+  chmod +x Client/setup_client.sh
+  ./Client/setup_client.sh
+    -> Prompts:
+       domain        : pulok.test
+       server IP     : 192.168.56.3
+       client IP     : 192.168.56.4
+       server SSH    : 3000
+       passwordless  : y
+       nmap/hping3   : Y
+       client PGP    : defaults
+       run demos now : Y
+
+  IMPORTANT: log out and log back in once after setup finishes.
+
+  Quick checks:
+    dig portal.pulok.test +short           -> 192.168.56.3
+    curl -sI https://pulok.test/home.html | head -1   -> HTTP/2 200
+
+
+================================================================================
+PART 4 - ATTACK (RED vs BLUE) SETUP  -  ***USE DOMAIN pulok.test***
+================================================================================
+
+No third "attacker" VM is needed: the Client VM acts as the attacker.
+
+--------------------------------------------------------------------------------
+4.1 On the CLIENT VM - install attacker tools WITH YOUR DOMAIN
+--------------------------------------------------------------------------------
+  cd ~/Downloads/dhrubotara-pki/dhrubotara-pki/RedBlue/attacker
+  DOMAIN=pulok.test ./setup_attacker.sh
+
+  WHY: the script bakes the domain into the look-alike certs in
+  ~/red-kit/rogue (rogue-branch, evil-portal for *.pulok.test).
+  If you forget DOMAIN=pulok.test those certs will say dhrubotara.test.
+
+  This creates:
+    ~/redblue/attacker/red_team.py   (the attack program)
+    ~/red-kit/rogue/                 (look-alike CA + rogue certs)
+
+  Check pyhanko (needed for PDF attack scenarios RB-12..RB-15):
+    python3 -c "import pyhanko; print('pyhanko ok')"
+  If missing:
+    pip3 install --user --break-system-packages "pyhanko>=0.25"
+
+  NOTE: setup_attacker.sh renames the hostname to "attacker" (harmless).
+        Ignore its hint mentioning 192.168.56.5 - no such VM exists.
+
+--------------------------------------------------------------------------------
+4.2 On the SERVER VM - build the red kit WITH YOUR DOMAIN
+--------------------------------------------------------------------------------
+  cd ~/Downloads/dhrubotara-pki/dhrubotara-pki/RedBlue/defender
+  DOMAIN=pulok.test ./make_red_kit.sh
+
+  WHY: the kiosk-display server cert and the rules file use the domain.
+  Creates: /home/pulok/red-kit.tar
+
+--------------------------------------------------------------------------------
+4.3 Copy the red kit from Server to Client
+--------------------------------------------------------------------------------
+  The Client has no SSH server on port 22, so PULL the kit from the Client
+  using the Server's SSH port 3000.
+
+  On the CLIENT VM:
+    scp -P 3000 pulok@192.168.56.3:red-kit.tar ~/
+    tar -xf ~/red-kit.tar -C ~
+    ls ~/red-kit/public ~/red-kit/stolen ~/red-kit/rogue
+
+  (Enter the server user's password when prompted.)
+
+  Check the rogue certs show pulok.test:
+    openssl x509 -in ~/red-kit/rogue/evil-portal.crt -noout -subject -ext subjectAltName
+      -> subject CN=portal.pulok.test, SAN DNS:portal.pulok.test
+
+
+================================================================================
+PART 5 - RUN THE ATTACKS  -  ALWAYS PASS --domain pulok.test
+================================================================================
+
+5.1 Open the live SOC dashboard (Client VM browser):
+      https://pulok.test/soc/
+
+    And keep the Server log open in a terminal:
+      sudo journalctl -fu dhrubotara-blue
+
+5.2 Smoke test - ONE scenario first (Client VM):
+
+      ~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain pulok.test --kit ~/red-kit --only RB-08
+
+    RB-08 = stolen revoked branch certificate upload.
+    Expected:
+      - Header says: "1 scenarios against 192.168.56.3 (pulok.test)"
+      - Red result: BLOCKED / CONTROL HELD for a revocation / certificate
+        reason (NOT "no alternative certificate subject name matches").
+      - Server journal shows: MTLS_REVOKED_CERT, src_ip 192.168.56.4
+      - /var/www/upload/received unchanged
+
+    IMPORTANT: if you see
+      "SSL: no alternative certificate subject name matches target hostname
+       'upload.dhrubotara.test'"
+    it means you forgot "--domain pulok.test" (red_team.py defaulted to
+    dhrubotara.test). Stop and re-run with the flag above.
+
+5.3 Full 18-scenario campaign (Client VM):
+
+      ~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain pulok.test --kit ~/red-kit --interactive
+
+    Press ENTER before each attack so you can explain it while watching
+    the SOC dashboard and the server journal.
+
+    Scenario map:
+      RB-01..RB-04  TLS downgrade / weak ciphers / TLS policy scan
+      RB-05..RB-09  mTLS uploads: missing cert, rogue CA, expired,
+                    revoked, wrong certificate type
+      RB-10..RB-11  Evil-twin portal and hostname mismatch
+      RB-12..RB-15  Forged/edited signed PDF, look-alike signer CA,
+                    revoked pathologist signing key
+      RB-16..RB-17  AI impersonation (written role-play)
+      RB-18         Insider out-of-policy issuance (server-side drill, 5.4)
+
+    Results saved on Client:
+      ~/red-results/red_results_latest.json
+
+    Each result should be BLOCKED / FLAGGED / REVOKED (not BYPASSED).
+
+5.4 RB-18 insider drill - run on the SERVER VM:
+
+      cd ~/Downloads/dhrubotara-pki/dhrubotara-pki/RedBlue/defender
+      ./insider_drill.sh
+
+    Signs a 5-year cert for a non-.test name directly with openssl ca.
+    Blue team should detect OUT_OF_POLICY_CERT, auto-revoke it and
+    publish the CRL within ~1-2 seconds.
+
+--------------------------------------------------------------------------------
+ABOUT UFW CONTAINMENT IN THE 2-VM SETUP
+--------------------------------------------------------------------------------
+  dhrubotara-blue.service starts with --allowlist that includes the Client
+  IP (192.168.56.4/32). So the Client is NEVER contained by UFW, but ALL
+  detections, auto-revocations and SOC updates still work.
+
+  If you want to demonstrate containment too (optional):
+    On SERVER VM:
+      sudo systemctl edit --full dhrubotara-blue.service
+        - in ExecStart remove "192.168.56.4/32" from --allowlist
+        - optionally change "--contain-after 12" to "--contain-after 4"
+      sudo systemctl daemon-reload
+      sudo systemctl restart dhrubotara-blue
+
+    Then run attacks from Client. After N attack types:
+      sudo ufw status       -> shows DENY from 192.168.56.4
+
+    Watch SOC from the WINDOWS HOST browser:
+      Add to C:\Windows\System32\drivers\etc\hosts:
+        192.168.56.3 pulok.test
+      Open: https://pulok.test/soc/
+      (Host IP 192.168.56.1 is allowlisted and never contained.)
+
+    Release the Client (Server VM):
+      sudo ufw delete deny from 192.168.56.4
+    Then restore the service file to its original ExecStart line.
+
+
+================================================================================
+PART 6 - PURPLE TEAM REPORT
+================================================================================
+
+6.1 On the CLIENT VM - upload red results to Server:
+
+      scp -P 3000 ~/red-results/red_results_latest.json pulok@192.168.56.3:~/
+
+6.2 On the SERVER VM - generate report:
+
+      python3 /usr/local/lib/dhrubotara/purple_report.py \
+        --red ~/red_results_latest.json --out ~/exercise_report.html
+
+6.3 Open the report:
+      - On Server: xdg-open ~/exercise_report.html
+      - Or copy to Client:
+          scp -P 3000 pulok@192.168.56.3:~/exercise_report.html ~/
+
+
+================================================================================
+PART 7 - RESET FOR A FRESH RUN / CLEAN UP
+================================================================================
+
+Fresh demo (clear blue-team detections) - SERVER VM:
+  sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old}
+  sudo systemctl restart dhrubotara-blue
+
+If blue-team service will not start - SERVER VM:
+  sudo systemctl status dhrubotara-blue --no-pager
+  sudo journalctl -u dhrubotara-blue -n 60 --no-pager | tail -40
+  # if you see JSONDecodeError / empty ca_baseline.json:
+  sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json
+  sudo systemctl reset-failed dhrubotara-blue
+  sudo systemctl start dhrubotara-blue
+
+Rebuild red kit after changes - SERVER VM:
+  cd ~/Downloads/dhrubotara-pki/dhrubotara-pki/RedBlue/defender
+  DOMAIN=pulok.test ./make_red_kit.sh
+
+Remove red kit after the exercise - CLIENT VM:
+  shred -u ~/red-kit/*/*.key && rm -rf ~/red-kit ~/red-kit.tar ~/red-results
+
+If UFW blocked the Client (e.g. after viva_demo option 8 auto-ban test):
+  sudo ufw delete deny from 192.168.56.4        (on SERVER VM)
+
+
+================================================================================
+QUICK TROUBLESHOOTING
+================================================================================
+
+Problem: RB-08 says
+  "SSL: no alternative certificate subject name matches target hostname
+   'upload.dhrubotara.test'"
+  Cause: red_team.py was run WITHOUT --domain pulok.test (its default is
+         dhrubotara.test), so it asked for the wrong hostname.
+  Fix  : re-run with:
+         ~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain pulok.test --kit ~/red-kit --only RB-08
+         Also make sure setup_attacker.sh and make_red_kit.sh were run with
+         DOMAIN=pulok.test, then re-copy + re-extract ~/red-kit.tar.
+
+Problem: blue team crash-loops with "JSONDecodeError: Expecting value:
+         line 1 column 1 (char 0)" and "Failed with result 'exit-code'"
+  Cause: /var/log/dhrubotara-blue/ca_baseline.json is empty/truncated.
+  Fix  : sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json
+         sudo systemctl reset-failed dhrubotara-blue
+         sudo systemctl start dhrubotara-blue
+         (and install the updated blue_team.py from step 2.3)
+
+Problem: "journalctl -fu dhrubotara-blue" only prints
+         "Hint: You are currently not seeing messages from other users..."
+  Fix  : use sudo:  sudo journalctl -fu dhrubotara-blue
+
+Problem: scp: "No route to host" or "Connection refused"
+  Cause: used 192.168.56.5 (no attacker VM) or port 22.
+  Fix  : from Client run:
+         scp -P 3000 pulok@192.168.56.3:red-kit.tar ~/
+
+Problem: "ssh: connect to host 192.168.56.3 port 22: Connection refused"
+  Fix  : server SSH is on port 3000 -> ssh -p 3000 pulok@192.168.56.3
+
+Problem: RB-12..15 fail with "ModuleNotFoundError: pyhanko"
+  Fix  : pip3 install --user --break-system-packages "pyhanko>=0.25"
+
+Problem: make_red_kit.sh fails on /etc/dhrubotara-signing or mtls-samples
+  Fix  : re-run on Server: bash Upgrade/install_track2_upgrade.sh
+
+Problem: SOC page 403 Forbidden
+  Fix  : open from Client VM (192.168.56.4) or Windows host (192.168.56.1)
+
+Problem: Client can no longer reach Server after firewall tests
+  Fix  : sudo ufw delete deny from 192.168.56.4   (on Server VM)
+         also check "sudo ufw status numbered"
+
+Problem: setup_attacker.sh hint says to scp to 192.168.56.5
+  Fix  : ignore it. You have 2 VMs; pull the kit from the Client as in 4.3.
+================================================================================

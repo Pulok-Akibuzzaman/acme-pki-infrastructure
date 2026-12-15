@@ -16,6 +16,7 @@
         <a href="index.html">Overview</a>
         <a href="server.html">Server VM</a>
         <a href="client.html" class="active">Client VM</a>
+        <a href="redblue.html">Red vs. Blue (2-VM)</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html">Verify &amp; Viva</a>
       </nav>
@@ -170,8 +171,14 @@
             {
               mode: 'quick',
               label: 'Interactive Prompt Values to Enter During One-Click Setup',
-              note: 'Generated from your form inputs above (copy/reference only)',
-              cmd: `# 1. Server primary domain:         ${c.domain}\n# 2. Server VM Host-Only IP:      ${c.serverIp}\n# 3. Client VM Host-Only IP:      ${c.clientIp}\n# 4. Server SSH Port:               ${c.sshPort}\n# 5. Passwordless SSH (${c.serverUser}):     ${c.setupSsh === 'yes' ? 'y' : 'N'}\n# 6. Client PGP Name / Email:       ${c.clientPgpName} <${c.clientPgpEmail}>\n# 7. Run Bonus Demos Now:           Y`
+              note: 'Generated from your form inputs above; log out and back in once setup finishes',
+              cmd: `# 1. Server primary domain:         ${c.domain}\n# 2. Server VM Host-Only IP:      ${c.serverIp}\n# 3. Client VM Host-Only IP:      ${c.clientIp}\n# 4. Server SSH Port:               ${c.sshPort}\n# 5. Passwordless SSH (${c.serverUser}):     ${c.setupSsh === 'yes' ? 'y' : 'N'}\n# 6. Install Nmap & hping3:         Y\n# 7. Client PGP Name / Email:       ${c.clientPgpName} <${c.clientPgpEmail}>\n# 8. Run Bonus Demos Now:           Y`
+            },
+            {
+              mode: 'quick',
+              label: '2-VM Red vs. Blue Attacker Setup (Install Attacker Tools & Pull Red Kit)',
+              note: `Runs setup_attacker.sh with DOMAIN=${c.domain} and pulls red-kit.tar via SSH port ${c.sshPort}`,
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh\npython3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25"\nscp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~`
             },
             {
               mode: 'quick',

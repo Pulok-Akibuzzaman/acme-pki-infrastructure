@@ -1,0 +1,73 @@
+\section{Screenshot Checklist}\label{app:shots}
+Save each screenshot as a PNG with exactly the file name below in the \texttt{shots/} folder, next to \texttt{main.tex}. On the next compile it replaces the dashed placeholder box automatically --- no LaTeX editing needed. Take every screenshot on your own VMs; nothing may be staged.
+\begin{longtable}{@{}L{1.7cm}L{11.0cm}L{1.2cm}c@{}}
+\caption{All screenshot slots in this report.}\label{tab:shots}\\
+\toprule \textbf{File} & \textbf{What to capture} & \textbf{Figure} & \textbf{Done} \\ \midrule\endfirsthead
+\toprule \textbf{File} & \textbf{What to capture} & \textbf{Figure} & \textbf{Done} \\ \midrule\endhead
+\texttt{S01.png} & VirtualBox Manager showing the four VMs and, for one VM, Settings $\rightarrow$ Network with Adapter 1 = NAT and Adapter 2 = Host-only; the Root CA VM's network page showing no adapter enabled. & Fig.~\ref{fig:S01} & \tick \\
+\texttt{S02.png} & Terminal on the Server VM: \texttt{hostnamectl} showing hostname \texttt{server}, OS and kernel. & Fig.~\ref{fig:S02} & \tick \\
+\texttt{S03.png} & \texttt{ip address} showing the NAT interface and the host-only interface with 192.168.56.3. & Fig.~\ref{fig:S03} & \tick \\
+\texttt{S04.png} & End of \texttt{setup\_server.sh}: the green completion banner and the line ``Secrets saved to /root/dhrubotara-lab-secrets.txt (root only)''. Do NOT show the file's contents. & Fig.~\ref{fig:S04} & \tick \\
+\texttt{S05.png} & Client VM terminal: hostnamectl + ip address showing 192.168.56.4. & Fig.~\ref{fig:S05} & \tick \\
+\texttt{S06.png} & Attacker VM terminal: hostnamectl + ip address showing 192.168.56.5. & Fig.~\ref{fig:S06} & \tick \\
+\texttt{S07.png} & Client VM: \texttt{ping -c 4 192.168.56.3}. & Fig.~\ref{fig:S07} & \tick \\
+\texttt{S08.png} & Attacker VM: \texttt{ping -c 4 192.168.56.3}. & Fig.~\ref{fig:S08} & \tick \\
+\texttt{S09.png} & Server VM: \texttt{named-checkconf} (no output) and both \texttt{named-checkzone} commands returning ``OK''. & Fig.~\ref{fig:S09} & \tick \\
+\texttt{S10.png} & Client VM: \texttt{dig portal.dhrubotara.test +short}, \texttt{dig upload.dhrubotara.test +short}, \texttt{dig -x 192.168.56.3 +short}. & Fig.~\ref{fig:S10} & \tick \\
+\texttt{S11.png} & Client VM: \texttt{dig google.com +short} returning public addresses. & Fig.~\ref{fig:S11} & \tick \\
+\texttt{S12.png} & Server VM: \texttt{sudo apache2ctl configtest} (Syntax OK) and \texttt{sudo apache2ctl -S} listing the virtual hosts above. & Fig.~\ref{fig:S12} & \tick \\
+\texttt{S13.png} & \texttt{grep www-data /etc/passwd}. & Fig.~\ref{fig:S13} & \tick \\
+\texttt{S14.png} & Firefox on the Client VM at \path{https://dhrubotara.test/home.html} with the padlock visible. & Fig.~\ref{fig:S14} & \tick \\
+\texttt{S15.png} & Server VM: \texttt{sudo ss -tlnp | grep ssh}. & Fig.~\ref{fig:S15} & \tick \\
+\texttt{S16.png} & Client VM: \texttt{ssh <user>@192.168.56.3} refused, then \texttt{ssh -p 3000 <user>@192.168.56.3} logging in. & Fig.~\ref{fig:S16} & \tick \\
+\texttt{S17.png} & Server VM: \texttt{sudo ufw status verbose} showing ``Default: deny (incoming)'' and the rules above. & Fig.~\ref{fig:S17} & \tick \\
+\texttt{S18.png} & Server VM: \texttt{sudo suricata -T -c /etc/suricata/suricata.yaml} ending in success. & Fig.~\ref{fig:S18} & \tick \\
+\texttt{S19.png} & \texttt{fast.log} lines for SIDs 1000001, 1000002, 1000003 after running \texttt{viva\_demo.sh} option 12 (rate-limited hping3, no \texttt{--flood}). & Fig.~\ref{fig:S19} & \tick \\
+\texttt{S20.png} & Server VM: \texttt{openssl x509 -in rootca.crt -noout -subject -issuer -dates -ext basicConstraints,keyUsage} --- subject = issuer ``Dhrubotara Lab Root CA'', 10-year validity, CA:TRUE, keyCertSign, cRLSign. & Fig.~\ref{fig:S20} & \tick \\
+\texttt{S21.png} & The \texttt{for t in dv ov ev; do openssl verify ...} loop printing three ``OK'' lines. & Fig.~\ref{fig:S21} & \tick \\
+\texttt{S22.png} & \texttt{openssl x509 -in dvsubca.crt -noout -ext basicConstraints,crlDistributionPoints}. & Fig.~\ref{fig:S22} & \tick \\
+\texttt{S23.png} & Server VM: \texttt{root\_ceremony.sh export-from-server} printing the bundle SHA-256 and, after typing SHRED, the line that the key was removed. & Fig.~\ref{fig:S23} & \tick \\
+\texttt{S24.png} & Root CA VM terminal running \texttt{import} with ``OK'' from \texttt{sha256sum -c}; optionally the VM's network settings showing no adapter. & Fig.~\ref{fig:S24} & \tick \\
+\texttt{S25.png} & ``Root private key is NOT on this machine (offline)'' and the three issuing CAs still verifying OK. & Fig.~\ref{fig:S25} & \tick \\
+\texttt{S26.png} & Client VM: the \texttt{-tls1\_3 -status} command showing TLSv1.3, the cipher, ``Verify return code: 0 (ok)'' and ``OCSP Response Status: successful''. & Fig.~\ref{fig:S26} & \tick \\
+\texttt{S27.png} & Client VM: the \texttt{-tls1\_2} command showing TLSv1.2 and an ECDHE \ldots GCM cipher. & Fig.~\ref{fig:S27} & \tick \\
+\texttt{S28.png} & \texttt{curl -sI http://dhrubotara.test/} showing 302 Found and the https Location. & Fig.~\ref{fig:S28} & \tick \\
+\texttt{S29.png} & \texttt{curl -sI https://portal.dhrubotara.test/} showing Strict-Transport-Security. & Fig.~\ref{fig:S29} & \tick \\
+\texttt{S30.png} & Client or Attacker VM: the four commands above, each ending with a handshake failure / alert (no ``Cipher is'' line with a real cipher). & Fig.~\ref{fig:S30} & \tick \\
+\texttt{S31.png} & Output of \texttt{tls\_policy\_scan.sh}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, the list of accepted suites (all ``in policy''), and the final line ``RESULT: PASS --- nothing below policy accepted''. & Fig.~\ref{fig:S31} & \tick \\
+\texttt{S32.png} & Client VM: \texttt{viva\_demo.sh} option 3 output --- valid upload accepted, then the five attack certificates each rejected. & Fig.~\ref{fig:S32} & \tick \\
+\texttt{S33.png} & Server VM: \texttt{sudo grep AH02276 /var/log/apache2/error.log | tail} showing errors 10, 19/20, 23 and 26. & Fig.~\ref{fig:S33} & \tick \\
+\texttt{S34.png} & Server VM: \texttt{ls -l /var/www/upload/received} before and after, and \texttt{tail /var/log/dhrubotara-upload.log}. & Fig.~\ref{fig:S34} & \tick \\
+\texttt{S35.png} & Client VM: \texttt{viva\_demo.sh} option 4. & Fig.~\ref{fig:S35} & \tick \\
+\texttt{S36.png} & Firefox on the Client VM at \path{https://local-demo.test} showing SEC\_ERROR\_REVOKED\_CERTIFICATE. & Fig.~\ref{fig:S36} & \tick \\
+\texttt{S37.png} & CA portal confirmation after clicking Revoke for revoke-demo.dhrubotara.test. & Fig.~\ref{fig:S37} & \tick \\
+\texttt{S38.png} & Client VM: \texttt{curl https://revoke-demo.dhrubotara.test} failing, and \texttt{openssl crl -in dvsubca.crl -noout -text} showing the serial with its reason. & Fig.~\ref{fig:S38} & \tick \\
+\texttt{S39.png} & Server VM: \texttt{sudo /usr/local/bin/check\_cert\_expiry.sh; cat /var/log/pki-audit/expiry\_warnings.log} showing [EXPIRY-WARNING] for expiring-soon.dhrubotara.test. & Fig.~\ref{fig:S39} & \tick \\
+\texttt{S40.png} & Firefox at https://dhrubotara.test/index.php: the logged-in admin dashboard. & Fig.~\ref{fig:S40} & \tick \\
+\texttt{S41.png} & Server VM: \texttt{sudo sqlite3 /var/lib/ca-portal/portal.db "SELECT username, substr(password\_hash,1,30) FROM users;"} showing \texttt{\$argon2id\$}. & Fig.~\ref{fig:S41} & \tick \\
+\texttt{S42.png} & Browser DevTools Network tab open while generating a key pair and CSR: no request sent at the moment of generation (TC-14). & Fig.~\ref{fig:S42} & \tick \\
+\texttt{S43.png} & The portal's lockout message, and the \texttt{failed\_attempts}/\texttt{locked\_until} row in SQLite (TC-15). & Fig.~\ref{fig:S43} & \tick \\
+\texttt{S44.png} & Server VM: \texttt{pki-approval approve} refused for the requester themselves, then \texttt{adopt} refused with a caller-supplied number, then a valid \texttt{approve} by officer2 printing a one-time code. & Fig.~\ref{fig:S44} & \tick \\
+\texttt{S45.png} & CA portal with Urgent ticked and a wrong/blank code: the red ``needs a one-time approval code from a SECOND IT officer'' message. & Fig.~\ref{fig:S45} & \tick \\
+\texttt{S46.png} & The same request with the officer2 code succeeding; resubmitting the same code is refused. & Fig.~\ref{fig:S46} & \tick \\
+\texttt{S47.png} & Client VM Firefox at https://doctor.dhrubotara.test/verify-pdf.php with \texttt{report-2001-signed.pdf} (or the Genuine sample button). & Fig.~\ref{fig:S47} & \tick \\
+\texttt{S48.png} & Same page with \texttt{report-2001-EDITED.pdf} (HbA1c changed from 9.1\% HIGH to 5.1\% normal). & Fig.~\ref{fig:S48} & \tick \\
+\texttt{S49.png} & Same page with \texttt{report-2002-revoked-signer.pdf}. & Fig.~\ref{fig:S49} & \tick \\
+\texttt{S50.png} & \texttt{report-2001-signed.pdf} open in Okular or Acrobat Reader: the visible signature box and the signature panel saying the signature is valid (after trusting the lab root). & Fig.~\ref{fig:S50} & \tick \\
+\texttt{S51.png} & Server VM: \texttt{lsattr} showing the \texttt{a} flag and \texttt{sed -i} failing with ``Operation not permitted''. & Fig.~\ref{fig:S51} & \tick \\
+\texttt{S52.png} & The \texttt{blue\_team.py --once} run on the edited copy printing CRITICAL AUDIT\_CHAIN\_BROKEN. & Fig.~\ref{fig:S52} & \tick \\
+\texttt{S53.png} & Client VM: \texttt{viva\_demo.sh} option 2 and \texttt{step certificate inspect --short} showing a 5-minute validity. & Fig.~\ref{fig:S53} & \tick \\
+\texttt{S54.png} & Output of \texttt{acme\_renewal\_probe.sh}: several ``serving certificate serial \ldots'' lines and the final ``requests ok=\ldots{} failed=0 renewals\_seen=\ldots{} RESULT: PASS''. & Fig.~\ref{fig:S54} & \tick \\
+\texttt{S55.png} & Attacker VM terminal during \texttt{red\_team.py --interactive}: several scenarios with ``BLOCKED $\rightarrow$ CONTROL HELD'' in green, and the final ``N/N attacks stopped by the controls'' line. & Fig.~\ref{fig:S55} & \tick \\
+\texttt{S56.png} & Client VM Firefox at https://dhrubotara.test/soc/ during the campaign: KPI tiles, live feed with severity chips and test IDs, the attacker panel showing CONTAINED, and control health. & Fig.~\ref{fig:S56} & \tick \\
+\texttt{S57.png} & Coloured detection lines with test IDs and a RESPONSE CONTAINED line. & Fig.~\ref{fig:S57} & \tick \\
+\texttt{S58.png} & Server VM: \texttt{insider\_drill.sh} printing ``REVOKED $\rightarrow$ CONTROL HELD detected and revoked in X s; on published CRL: yes''. & Fig.~\ref{fig:S58} & \tick \\
+\texttt{S59.png} & \texttt{exercise\_report.html} in a browser: KPI row and the scenario table with PASS results. & Fig.~\ref{fig:S59} & \tick \\
+\texttt{S60.png} & Attacker VM after containment: \texttt{red\_team.py --only RB-08} now reporting CONTAINED (server unreachable); Server VM \texttt{sudo ufw status numbered} showing the DENY rule for 192.168.56.5. & Fig.~\ref{fig:S60} & \tick \\
+\texttt{S61.png} & Client VM: end of \texttt{Verification/test\_cse487\_end\_to\_end.sh} showing the 10 check groups passing and the path of the saved log file. & Fig.~\ref{fig:S61} & \tick \\
+\texttt{S62.png} & Client VM: \texttt{sudo nmap -sS -sV 192.168.56.3} listing the ports above; 22 absent. & Fig.~\ref{fig:S62} & \tick \\
+\texttt{S63.png} & Client VM: \texttt{-p-} result and \texttt{-sU -p 53} showing 53/udp open. & Fig.~\ref{fig:S63} & \tick \\
+\texttt{S64.png} & Wireshark on the Client VM, filter \texttt{ip.addr == 192.168.56.3 \&\& tls}. & Fig.~\ref{fig:S64} & \tick \\
+\texttt{S65.png} & Wireshark with the (Pre)-Master-Secret log file set, showing decrypted HTTP. & Fig.~\ref{fig:S65} & \tick \\
+\bottomrule
+\end{longtable}

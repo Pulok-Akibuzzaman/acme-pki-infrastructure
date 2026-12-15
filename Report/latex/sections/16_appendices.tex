@@ -73,7 +73,7 @@ alert tcp any any -> $HOME_NET 3000 (msg:"POSSIBLE SSH BRUTE FORCE / SCAN ON POR
 alert icmp any any -> $HOME_NET any (msg:"POSSIBLE ICMP FLOOD"; threshold: type both, track by_src, count 30, seconds 10; sid:1000003; rev:1;)
 
 # /etc/sudoers.d/dhrubotara-pki
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh, /usr/local/bin/pki-approval
 \end{lstlisting}
 
 \section{CA Portal SQLite Schema \& OpenSSL EKU Profiles}
@@ -106,16 +106,19 @@ CREATE TABLE audit_log (
 );
 \end{lstlisting}
 
-\section{Form B: Declaration of Generative AI Use}
+\section{Form B: Declaration of Generative AI Use (Group 7)}
 \begin{table}[H]
 \centering
 \scriptsize
-\caption{Form B --- Generative AI and external resource declaration.}
+\caption{Form B --- Generative AI and external resource declaration (EA1).}
 \begin{tabularx}{\linewidth}{@{} l X X X @{}}
 \toprule
 \textbf{AI Tool Used} & \textbf{Purpose \& Scope} & \textbf{Verification Performed} & \textbf{Secrets / Keys Rule} \\
 \midrule
-Gemini (Google) / Antigravity & Assisted with OpenSSL configuration profiles, PHP 4-tab UI and WebCrypto CSR builder, bash automation refinement, and LaTeX report drafting & All shell scripts (\texttt{bash -n}), PHP logic, OpenSSL commands, and TLS/mTLS tests verified independently; no private keys or real data shared & Confirmed zero private keys, passphrases, or real personal data entered into any AI prompt \\
+Gemini (Google) / Antigravity & Assisted with OpenSSL profiles, PHP 4-tab UI and WebCrypto CSR builder, 2-VM automation guides, Command Hub website updates, and LaTeX report alignment with CSE487 Evidences format & All shell scripts (\texttt{bash -n}), PHP logic, OpenSSL/OCSP checks, and 2-VM Red/Blue runs verified independently by Group 7 members on live VMs & Confirmed zero private keys, passphrases, or real personal data entered into any AI prompt \\
+Claude (Anthropic) & Spec-compliance audit of the repository; v10 upgrade scaffolding (two-person approval, PAdES/TSA signing, offline-root ceremony, red/blue exercise, SOC dashboard, purple report) & Group 7 members re-ran \texttt{setup\_server.sh}, \texttt{install\_track2\_upgrade.sh}, \texttt{setup\_client.sh}, \texttt{setup\_attacker.sh}, and \texttt{make\_red\_kit.sh} on VirtualBox VMs and verified every control & Only synthetic lab data and repository code shared; zero live keys or passphrases \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\noindent\textit{Attestation (Group 7):} Pulok Akibuzzaman, Nusrat Aurna, Tirtho Das, Faria Tasnim Era, and Ibna Jiam confirm that no private key, passphrase, or real personal data was given to any AI tool, and every member can explain and defend the submitted code and report.

@@ -38,15 +38,15 @@ Figures~\ref{fig:at1} and~\ref{fig:at2} decompose the two mandatory attack goals
 \toprule
 \textbf{ID} & \textbf{Threat (STRIDE)} & \textbf{Asset} & \textbf{L} & \textbf{I} & \textbf{Risk} & \textbf{Planned Control} & \textbf{Test} \\
 \midrule
-T-01 & Wrongly issued cert (rogue CSR or Sub-CA abuse) [S/E] & A-01, A-03 & 3 & 5 & 15 (High) & Offline Root \texttt{chmod 000}; \texttt{pathlen:0}; EKU split; SHA-256 audit log & TC-01, TC-04 \\
+T-01 & Wrongly issued cert (rogue CSR or Sub-CA abuse) [S/E] & A-01, A-03 & 3 & 5 & 15 (High) & Root key on powered-off VM; \texttt{pathlen:0}; EKU split; CA-database watcher with auto-revoke & TC-01, TC-04, TC-05 \\
 T-02 & Wrong-type cert (\texttt{clientAuth} as server / \texttt{serverAuth} as branch mTLS) [S/E] & A-05, A-06 & 4 & 4 & 16 (High) & Strict OpenSSL EKU profiles + PHP EKU inspection on \texttt{upload.} & TC-03, TC-07 \\
 T-03 & Expired or revoked cert still accepted (portal or branch) [I/D] & A-08, A-09 & 4 & 5 & 20 (Crit) & CRL + OCSP \texttt{:8888} + OCSP Stapling + Revoke-Removes-HTTPS + 14d scanner & TC-08, TC-09 \\
 T-04 & Protocol downgrade to TLS 1.0/1.1 or weak cipher (old branch PC) [I] & A-10, A-11 & 4 & 5 & 20 (Crit) & \texttt{SSLProtocol -all +TLSv1.2 +TLSv1.3}, AEAD suites, HSTS & TC-10 \\
 T-05 & Attacker intercepts branch HTTP upload or spoofs rogue CA cert [S/T] & A-11 & 3 & 5 & 15 (High) & mTLS (\texttt{SSLVerifyClient require}) + CA chain + CRL verification & TC-06, TC-07 \\
 T-06 & Hostname mismatch / wildcard abuse during interception [S] & A-05 & 3 & 4 & 12 (High) & Strict SAN matching; \texttt{openssl x509 -checkhost} check & TC-02 \\
-T-07 & Forged/edited PDF lab report passes doctor/employer check [T/R] & A-10 & 4 & 5 & 20 (Crit) & OpenSSL CMS (\texttt{.p7s}) signing + Doctor Portal CRL check & TC-11, TC-12 \\
+T-07 & Forged/edited PDF lab report passes doctor/employer check [T/R] & A-10 & 4 & 5 & 20 (Crit) & PAdES signing + RFC 3161 timestamp + verifier CRL check + forged-hash bulletin & TC-11, TC-12, TC-19, TC-20 \\
 T-08 & Private key theft from shared drive or server keygen exposure [I] & A-05, A-07 & 3 & 5 & 15 (High) & Browser WebCrypto keygen (never leaves browser) + \texttt{chmod 600 root:root} & TC-14 \\
-T-09 & AI voice clone / deepfake coerces emergency issuance or key export [S/D] & A-03, A-05 & 3 & 5 & 15 (High) & Dual-Approval PIN \texttt{2026} + out-of-band callback + no key export & TC-13 \\
+T-09 & AI voice clone / deepfake coerces emergency issuance or key export [S/D] & A-03, A-05 & 3 & 5 & 15 (High) & Two-person approval (\texttt{pki-approval}) + directory call-back + no key-export workflow & TC-13, TC-21 \\
 T-10 & Attacker tampers with issuance logs or hijacks applicant account [T/E] & A-12, A-13 & 3 & 4 & 12 (High) & \texttt{chattr +a} SHA-256 chain + Argon2id + 5-try lockout + ownership 403 & TC-15 \\
 T-11 & SSH brute-force / Nmap reconnaissance / SYN or ICMP flood [I/D] & A-15, A-16 & 4 & 4 & 16 (High) & SSH on port 3000, UFW default-deny, Suricata custom rules, \texttt{auto\_defense.sh} & TC-16 \\
 \bottomrule

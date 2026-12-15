@@ -16,6 +16,7 @@
         <a href="index.html">Overview</a>
         <a href="server.html">Server VM</a>
         <a href="client.html">Client VM</a>
+        <a href="redblue.html">Red vs. Blue (2-VM)</a>
         <a href="custom-domain.html">Custom Domain</a>
         <a href="verify.html" class="active">Verify &amp; Viva</a>
       </nav>
@@ -157,6 +158,12 @@
             },
             {
               mode: 'tls',
+              label: 'Run Full TLS Policy Scan (Tests/tls_policy_scan.sh — RB-04 / TC-18)',
+              note: 'Tests all protocols and ~90 cipher suites; expects RESULT: PASS',
+              cmd: `ROOT_CA=~/client-certs/RootCA.pem bash ~/acme-pki-infrastructure/Tests/tls_policy_scan.sh portal.${c.domain} ${c.serverIp}`
+            },
+            {
+              mode: 'tls',
               label: 'Prove Wrong Certificate Usage Is Rejected (Branch Client EKU Used as Server)',
               note: 'Verify branch1-valid.crt only has clientAuth, not serverAuth',
               cmd: `openssl x509 -in ~/client-certs/mtls/branch1-valid.crt -noout -ext extendedKeyUsage`
@@ -214,6 +221,12 @@
               label: 'Verify Genuine Report, Reject Tampered PDF & Flag Revoked Signer (CLI + Doctor Portal)',
               note: 'All 3 outcomes checked via OpenSSL CMS and CRL',
               cmd: `T=$(mktemp -d) && cat ~/client-certs/dvsubca.crt ~/client-certs/ovsubca.crt ~/client-certs/RootCA.pem > $T/ca.pem\ncurl -fsSL https://portal.${c.domain}/reports/report-1001.pdf -o $T/r1.pdf\ncurl -fsSL https://portal.${c.domain}/reports/report-1001.pdf.p7s -o $T/r1.p7s\ncurl -fsSL https://portal.${c.domain}/reports/report-1001-tampered.pdf -o $T/r1_bad.pdf\necho "--- Genuine (expect OK) ---" && openssl cms -verify -binary -in $T/r1.p7s -inform DER -content $T/r1.pdf -CAfile $T/ca.pem -out /dev/null\necho "--- Tampered (expect FAIL) ---" && (openssl cms -verify -binary -in $T/r1.p7s -inform DER -content $T/r1_bad.pdf -CAfile $T/ca.pem -out /dev/null || echo "REJECTED AS EXPECTED")\necho "--- Revoked Signer Check ---" && curl -s -X POST -d "sample_case=revoked" https://doctor.${c.domain}/ | grep -oE "FLAGGED[^<]*"\nrm -rf "$T"`
+            },
+            {
+              mode: 'pdf',
+              label: 'Open Embedded PAdES Verifier & Forged-Report Bulletin (R8)',
+              note: 'Tests report-2001-signed.pdf (GENUINE), edited (TAMPERED), lookalike CA (UNTRUSTED), and revoked signer',
+              cmd: `$(command -v firefox-esr || command -v firefox || command -v librewolf || command -v chromium) \\\n  "https://portal.${c.domain}/reports/pades/" \\\n  "https://doctor.${c.domain}/verify-pdf.php" \\\n  "https://doctor.${c.domain}/forged-reports.json" &`
             }
           ]
         },
@@ -238,6 +251,12 @@
               label: 'Verify Blocked Port 23 & Send 25 Rapid 404 Probes (Triggers UFW Ban)',
               note: 'Client VM will lose Server access until unbanned on Server',
               cmd: `nc -zv -w 2 ${c.serverIp} 23 || echo "Port 23 blocked as expected"\nfor i in $(seq 1 25); do curl -s -o /dev/null -w "%{http_code} " "http://${c.serverIp}/fuzz-$i"; done; echo ""\nsleep 3 && (ping -c 1 -W 2 ${c.serverIp} || echo "BANNED by Server UFW Auto-Defense!")`
+            },
+            {
+              mode: 'bonus',
+              label: 'Run 2-VM Automated 18-Scenario Red vs. Blue Exercise + Open SOC',
+              note: 'See the dedicated Red vs. Blue (2-VM) tab for full setup, insider drill & purple report',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-08\n~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --interactive`
             },
             {
               mode: 'bonus',

@@ -14,7 +14,9 @@ OpenSSL 3.x CLI & Tool & Two-tier CA, CMS signing, OCSP & Direct hands-on PKI tr
 Apache2 (\texttt{mod\_ssl}) & Tool & HTTPS portals, mTLS, HSTS, Stapling & Mature production web server & Single-CRL directive required combined-CRL script \\
 BIND9 \& \texttt{dnsmasq} & Tool & Authoritative DNS \& split-DNS & Real zone resolution without \texttt{/etc/hosts} & Split-DNS needs matching config on new clients \\
 \texttt{step-ca} / \texttt{step-cli} & Tool & Automated 5-min ACME certificates & Standard RFC 8555 automation & Uses separate ACME root on \texttt{:9000} \\
-Suricata IDS \& UFW & Tool & IDS rules + perimeter firewall & Supported on modern Debian/Ubuntu & Passive IDS; requires \texttt{auto\_defense.sh} to block \\
+pyHanko \& \texttt{openssl ts} & Tool & Embedded PAdES signing + RFC 3161 TSA & Matches Adobe/Okular PDF verification & Lab TSA not publicly accredited \\
+Python 3 (\texttt{pki-approval}, Red/Blue) & Tool & Two-person AI guard, 18-scenario Red/Blue \& SOC & Transparent, zero external agent dependencies & Requires strict \texttt{.test} / lab IP guardrails \\
+Suricata IDS \& UFW & Tool & IDS rules + perimeter firewall & Supported on modern Debian/Ubuntu & Passive IDS; paired with \texttt{blue\_team.py} / \texttt{auto\_defense.sh} \\
 NIST SP 800-52r2 / 800-57 & Standard & TLS policy \& key cryptoperiods & Authoritative baseline & Written for US federal contexts \\
 Bangladesh CCA / ICT Act & Law & Legal effect of private CA & Official statutory source & Private enterprise CAs lack statutory status \\
 \bottomrule
@@ -32,19 +34,20 @@ In strict compliance with Project Specification Sections 6 and 14:
 \subsection{Conclusion}
 By uniting an offline-locked two-tier OpenSSL PKI, strict EKU separation across server/branch/document-signing certificates, hardened TLS 1.2/1.3 with HSTS and OCSP Stapling, browser-side WebCrypto key generation, Argon2id authentication with persistent 5-attempt lockout, OpenSSL CMS PDF report verification, AI-impersonation dual approval, hardened SSH (\texttt{:3000}), default-deny UFW, and Suricata IDS inside a lightweight dual-VM lab, our architecture resolves every vulnerability identified at Dhrubotara Diagnostics while staying practical for two general IT officers to operate.
 
-\subsection{Group Member Contributions}
+\subsection{Group 7 Member Contributions (EA1)}
 \begin{table}[H]
 \centering
-\small
-\caption{Group member responsibilities and contribution summary (update names/IDs before submission).}
+\scriptsize
+\caption{Group 7 member responsibilities and equal contribution summary (update Student IDs before submission).}
 \begin{tabularx}{\linewidth}{@{} l l X c @{}}
 \toprule
 \textbf{Member} & \textbf{Student ID} & \textbf{Primary Responsibilities} & \textbf{Share} \\
 \midrule
-[Member 1 Name] & [ID] & Two-tier OpenSSL PKI, BIND9, Apache TLS/HSTS, mTLS, SSH:3000 \& Suricata & $\sim$25\% \\
-[Member 2 Name] & [ID] & Client split-DNS, trust stores, \texttt{step-ca} ACME, Nmap/hping3 \& E2E script & $\sim$25\% \\
-[Member 3 Name] & [ID] & STRIDE threat model, attack trees, CMS PDF signing/verifier, Legal \& Ethics & $\sim$25\% \\
-[Member 4 Name] & [ID] & CA Portal WebCrypto CSR, Argon2id/lockout, AI guard, Command Hub \& Report & $\sim$25\% \\
+Pulok Akibuzzaman & {[202X-X-60-XXX]} & Two-tier OpenSSL PKI, \texttt{setup\_server.sh}, BIND9, Apache TLS/HSTS, mTLS, SSH:3000, Command Hub website \& integration & 20\% \\
+Nusrat Aurna & {[202X-X-60-XXX]} & Client split-DNS (\texttt{setup\_client.sh}), OS/browser trust stores, live OCSP enforcement, \texttt{step-ca} ACME \& E2E verification & 20\% \\
+Tirtho Das & {[202X-X-60-XXX]} & 2-VM Red vs.\ Blue exercise (\texttt{setup\_attacker.sh}, \texttt{make\_red\_kit.sh}, \texttt{blue\_team.py}, SOC), UFW/Suricata, Nmap/hping3 \& Purple report & 20\% \\
+Faria Tasnim Era & {[202X-X-60-XXX]} & STRIDE threat model, 3 attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Bangladeshi Legal \& Ethical analysis & 20\% \\
+Ibna Jiam & {[202X-X-60-XXX]} & CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, \texttt{pki-approval} AI guard, Standards gaps, Adaptation plan \& Overleaf report & 20\% \\
 \bottomrule
 \end{tabularx}
 \end{table}

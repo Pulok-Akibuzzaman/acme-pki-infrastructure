@@ -25,3 +25,11 @@ We analyze this dilemma as a conflict between two defensible duties: \textbf{Dut
 \end{enumerate}
 
 \textit{Secondary Dilemma Note (Key Compromise on the Eve of Eid):} Following the same ACM 1.2 (Avoid Harm) and 1.3 (Honesty) principles, if a pathologist's signing key were suspected compromised before Eid, we would \textbf{immediately revoke that single pathologist's certificate} (using per-pathologist certs so the other 11 pathologists continue emergency coverage uninterrupted) and notify affected referring doctors/employers to re-verify reports issued during the suspected exposure window.
+
+\subsection{Consequences of the Security Design Itself (EA4)}
+Ethical and societal impact analysis under CEA Attribute \textbf{EA4} covers not only the harm of a security failure (\S11), but also the operational and human consequences introduced by the security controls themselves:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Availability Impact of Fail-Closed mTLS \& Automated Containment:} Strict CRL checks on \texttt{upload.dhrubotara.test} and automated UFW blocking in \texttt{dhrubotara-blue} could delay urgent patient specimen registrations if a branch certificate expires unnoticed or a shared branch NAT IP triggers false-positive probes. \textit{Safeguard:} 14-day early expiry alerts (\texttt{dhrubotara-expiry.timer}), explicit HTTP 403 reason codes, allowlisting of known branch/admin IPs, and automatic 15-minute UFW ban expiry.
+  \item \textbf{Employee Privacy vs.\ Forensic Auditability:} Retaining connection metadata, IP addresses, and approval logs creates surveillance risk if misused by management. \textit{Safeguard:} Blanket TLS MITM interception was rejected; monitoring is restricted to boundary metadata and PKI audit events under a transparent Acceptable Use Policy.
+  \item \textbf{Trust Misplaced in Private Roots:} Issuing a private laboratory Root CA could mislead patients or embassies into assuming statutory public-trust recognition. \textit{Safeguard:} Clear UI disclaimers, PAdES verification guidance (\texttt{how-to-verify.html}), and a management recommendation to adopt a CCA-licensed CA for external statutory filings.
+\end{itemize}

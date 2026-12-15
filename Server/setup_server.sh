@@ -158,19 +158,27 @@ export SSH_PORT="${INPUT_SSH_PORT:-3000}"
 
 echo ""
 while true; do
-    read -rsp "4. Enter passphrase for Sub-CA private keys (min 4 chars) [default: cybersec123]: " SUBCA_PASS
+    read -rsp "4. Enter passphrase for Sub-CA private keys (min 4 chars) [Enter = generate a random one]: " SUBCA_PASS
     echo ""
-    SUBCA_PASS="${SUBCA_PASS:-cybersec123}"
+    SUBCA_PASS="${SUBCA_PASS:-$(openssl rand -base64 18 | tr -d '/+=')}"
     [[ ${#SUBCA_PASS} -ge 4 ]] && break
     warn "Passphrase must be at least 4 characters."
 done
 
 while true; do
-    read -rsp "5. Enter password for step-ca ACME server [default: cybersec123]: " STEP_PASS
+    read -rsp "5. Enter password for step-ca ACME server [Enter = generate a random one]: " STEP_PASS
     echo ""
-    STEP_PASS="${STEP_PASS:-cybersec123}"
+    STEP_PASS="${STEP_PASS:-$(openssl rand -base64 18 | tr -d '/+=')}"
     [[ ${#STEP_PASS} -ge 4 ]] && break
     warn "Password must be at least 4 characters."
+done
+
+while true; do
+    read -rsp "4b. Enter passphrase for the ROOT CA key (kept on the offline Root VM) [Enter = generate a random one]: " ROOT_PASS
+    echo ""
+    ROOT_PASS="${ROOT_PASS:-$(openssl rand -base64 24 | tr -d '/+=')}"
+    [[ ${#ROOT_PASS} -ge 8 ]] && break
+    warn "Root passphrase must be at least 8 characters."
 done
 
 echo ""
@@ -178,9 +186,9 @@ echo "6. CA Web Portal Admin Login Credentials:"
 read -rp "   Portal Admin Username [default: admin]: " PORTAL_ADMIN_USER
 PORTAL_ADMIN_USER="${PORTAL_ADMIN_USER:-admin}"
 while true; do
-    read -rsp "   Portal Admin Password (min 4 chars) [default: admin123]: " PORTAL_ADMIN_PASS
+    read -rsp "   Portal Admin Password (min 4 chars) [Enter = generate a random one]: " PORTAL_ADMIN_PASS
     echo ""
-    PORTAL_ADMIN_PASS="${PORTAL_ADMIN_PASS:-admin123}"
+    PORTAL_ADMIN_PASS="${PORTAL_ADMIN_PASS:-$(openssl rand -base64 12 | tr -d '/+=')}"
     [[ ${#PORTAL_ADMIN_PASS} -ge 4 ]] && break
     warn "Portal password must be at least 4 characters."
 done
@@ -203,6 +211,11 @@ if [[ "${HAS_CLIENT_PGP:-N}" =~ ^[Yy]$ ]]; then
 fi
 
 echo ""
+# Lab secrets are written once to a root-only file, never to the repo or the screen log
+sudo install -m 600 -o root -g root /dev/null /root/dhrubotara-lab-secrets.txt
+printf 'ROOT_CA_PASSPHRASE=%s\nSUBCA_PASSPHRASE=%s\nSTEP_CA_PASSWORD=%s\nPORTAL_ADMIN=%s\nPORTAL_PASSWORD=%s\n' \
+  "$ROOT_PASS" "$SUBCA_PASS" "$STEP_PASS" "$PORTAL_ADMIN_USER" "$PORTAL_ADMIN_PASS" | sudo tee /root/dhrubotara-lab-secrets.txt > /dev/null
+ok "Secrets saved to /root/dhrubotara-lab-secrets.txt (root only). Read with: sudo cat /root/dhrubotara-lab-secrets.txt"
 ok "Configuration locked: DOMAIN=$DOMAIN | SERVER_IP=$SERVER_IP | CLIENT_IP=$CLIENT_IP | SSH_PORT=$SSH_PORT | USER=$USER"
 
 # ==============================================================================
@@ -391,18 +404,20 @@ touch "$HOME/pki"/{rootca,dvsubca,ovsubca,evsubca}/index.txt
 echo "unique_subject = no" | tee "$HOME/pki"/{rootca,dvsubca,ovsubca,evsubca}/index.txt.attr > /dev/null
 echo 1000 | tee "$HOME/pki"/{rootca,dvsubca,ovsubca,evsubca}/{serial,crlnumber} > /dev/null
 
-openssl req -x509 -sha256 -days 3650 -newkey rsa:4096 -nodes \
+openssl req -x509 -sha256 -days 3650 -newkey rsa:4096 \
+  -passout "pass:$ROOT_PASS" \
   -keyout "$HOME/pki/rootca/private/rootca.key" \
   -out "$HOME/pki/rootca/certs/rootca.crt" \
-  -subj "/C=BD/ST=Dhaka/L=Dhaka/O=ACME CA Bangladesh/CN=ACME RootCA"
+  -subj "/C=BD/ST=Dhaka/L=Dhaka/O=Dhrubotara Diagnostics Ltd (Lab PKI)/CN=Dhrubotara Lab Root CA"
 chmod 400 "$HOME/pki/rootca/private/rootca.key"
 
-cat << 'EOF' > "$HOME/pki/subca.ext"
+cat << EOF > "$HOME/pki/subca.ext"
 [ v3_subca ]
 basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid:always, issuer
+crlDistributionPoints = URI:http://$SERVER_IP/crl/rootca.crl
 EOF
 
 declare -A TIER_OCSP_PORT=( ["dv"]="8888" ["ov"]="8889" ["ev"]="8890" )
@@ -419,12 +434,12 @@ for TIER in dv ov ev; do
       -key "$HOME/pki/${TIER}subca/private/${TIER}subca.key" \
       -passin "pass:$SUBCA_PASS" \
       -out "$HOME/pki/${TIER}subca/${TIER}subca.csr" \
-      -subj "/C=BD/ST=Dhaka/O=ACME CA Bangladesh/CN=ACME ${UPPER_TIER}SubCA"
+      -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd (Lab PKI)/CN=Dhrubotara ${UPPER_TIER} Issuing CA"
 
     openssl x509 -req \
       -in "$HOME/pki/${TIER}subca/${TIER}subca.csr" \
       -CA "$HOME/pki/rootca/certs/rootca.crt" \
-      -CAkey "$HOME/pki/rootca/private/rootca.key" \
+      -CAkey "$HOME/pki/rootca/private/rootca.key" -passin "pass:$ROOT_PASS" \
       -CAcreateserial \
       -out "$HOME/pki/${TIER}subca/certs/${TIER}subca.crt" \
       -days 3650 -sha256 -extfile "$HOME/pki/subca.ext" -extensions v3_subca
@@ -496,15 +511,47 @@ basicConstraints = CA:FALSE
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 keyUsage = critical, digitalSignature, nonRepudiation
-extendedKeyUsage = codeSigning, emailProtection
+extendedKeyUsage = 1.3.6.1.5.5.7.3.36, emailProtection
 crlDistributionPoints = URI:http://$SERVER_IP/crl/${TIER}subca.crl
 authorityInfoAccess = OCSP;URI:http://$SERVER_IP:$OCSP_PORT
 EOF
 done
 
+# Root CA database + CRL so an issuing CA can be revoked later from the offline Root VM (R4, R7)
+cat << EOF > "$HOME/pki/rootca/openssl.cnf"
+[ ca ]
+default_ca = CA_root
+[ CA_root ]
+dir = $HOME/pki/rootca
+database = \$dir/index.txt
+new_certs_dir = \$dir/newcerts
+serial = \$dir/serial
+crlnumber = \$dir/crlnumber
+certificate = \$dir/certs/rootca.crt
+private_key = \$dir/private/rootca.key
+default_md = sha256
+default_crl_days = 180
+policy = policy_any
+unique_subject = no
+[ policy_any ]
+commonName = supplied
+[ v3_subca ]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, digitalSignature, cRLSign, keyCertSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always, issuer
+crlDistributionPoints = URI:http://$SERVER_IP/crl/rootca.crl
+EOF
+for TIER in dv ov ev; do
+    openssl ca -config "$HOME/pki/rootca/openssl.cnf" -passin "pass:$ROOT_PASS" \
+      -valid "$HOME/pki/${TIER}subca/certs/${TIER}subca.crt" 2>/dev/null || true
+done
+openssl ca -config "$HOME/pki/rootca/openssl.cnf" -passin "pass:$ROOT_PASS" -gencrl \
+  -out "$HOME/pki/rootca/crl/rootca.crl"
+
 # Take Root CA private key offline after signing Sub-CAs (R4)
 chmod 000 "$HOME/pki/rootca/private/rootca.key"
-echo "Root CA private key locked (chmod 000) and taken offline at $(date -u '+%Y-%m-%d %H:%M:%S UTC') after signing DV/OV/EV Issuing Sub-CAs." > "$HOME/pki/rootca/OFFLINE_STATUS.txt"
+echo "Root CA private key (AES-256 encrypted) locked (chmod 000). Move it to the powered-off Root CA VM with: RootCA/root_ceremony.sh export-from-server. Locked at $(date -u '+%Y-%m-%d %H:%M:%S UTC') after signing DV/OV/EV Issuing Sub-CAs." > "$HOME/pki/rootca/OFFLINE_STATUS.txt"
 ok "Two-Tier PKI (Offline RootCA + Online DV:8888, OV:8889, EV:8890 Sub-CAs) built."
 
 # ==============================================================================
@@ -592,10 +639,10 @@ openssl req -new -newkey rsa:2048 -nodes \
   -keyout "$HOME/pki/docsign/pathologist-revoked.key" \
   -out "$HOME/pki/docsign/pathologist-revoked.csr" \
   -subj "/C=BD/ST=Dhaka/O=Dhrubotara Diagnostics Ltd/OU=Pathology/CN=Dr. Revoked Signer/emailAddress=pathologist-revoked@$DOMAIN"
-openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -extensions doc_sign_cert \
+openssl ca -config "$HOME/pki/ovsubca/openssl.cnf" -extensions doc_sign_cert \
   -in "$HOME/pki/docsign/pathologist-revoked.csr" \
   -out "$HOME/pki/docsign/pathologist-revoked.crt" -batch
-openssl ca -config "$HOME/pki/dvsubca/openssl.cnf" -revoke "$HOME/pki/docsign/pathologist-revoked.crt" -crl_reason keyCompromise
+openssl ca -config "$HOME/pki/ovsubca/openssl.cnf" -revoke "$HOME/pki/docsign/pathologist-revoked.crt" -crl_reason keyCompromise
 
 # Branch mTLS Client Certificates (R6: valid, revoked, expired)
 openssl req -new -newkey rsa:2048 -nodes \
@@ -1150,7 +1197,7 @@ sudo openssl cms -sign -binary -in /var/www/portal/reports/report-1001.pdf \
   -certfile "$HOME/pki/ovsubca/certs/ovsubca.crt" -outform DER -out /var/www/portal/reports/report-1001.pdf.p7s
 sudo openssl cms -sign -binary -in /var/www/portal/reports/report-1002-revoked.pdf \
   -signer "$HOME/pki/docsign/pathologist-revoked.crt" -inkey "$HOME/pki/docsign/pathologist-revoked.key" \
-  -certfile "$HOME/pki/dvsubca/certs/dvsubca.crt" -outform DER -out /var/www/portal/reports/report-1002-revoked.pdf.p7s
+  -certfile "$HOME/pki/ovsubca/certs/ovsubca.crt" -outform DER -out /var/www/portal/reports/report-1002-revoked.pdf.p7s
 sudo chmod 644 /var/www/portal/reports/*
 
 # Doctor Portal: OpenSSL CMS PDF Report Verifier (R8)
@@ -1381,6 +1428,7 @@ sudo tee /etc/apache2/sites-available/000-default.conf > /dev/null << EOF
     RewriteCond %{REQUEST_URI} !^/ACMERootCA\.pem$
     RewriteCond %{REQUEST_URI} !^/server-pgp\.asc$
     RewriteCond %{REQUEST_URI} !^/crl/
+    RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/
     RewriteCond %{QUERY_STRING} !download=
     RewriteRule ^/(.*)$ https://%{HTTP_HOST}/\$1 [R=302,L]
 </VirtualHost>
@@ -1448,6 +1496,9 @@ sudo tee "/etc/apache2/sites-available/upload.$DOMAIN-ssl.conf" > /dev/null << E
     SSLCARevocationFile /etc/ssl/certs/dhrubotara-all-crls.pem
     SSLOptions +ExportCertData +StdEnvVars
     SSLUseStapling on
+    # R6: TLS-layer refusals (missing/untrusted/expired/revoked) are logged here; blue_team.py reads it
+    ErrorLog /var/log/apache2/upload-ssl-error.log
+    LogLevel warn ssl:info
     <Directory /var/www/upload>
         Options -Indexes +FollowSymLinks
         Require all granted
@@ -1482,7 +1533,7 @@ EOF
 sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
+cat /var/www/html/crl/rootca.crl /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
   > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
 chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
 EOF
@@ -1492,6 +1543,7 @@ for TIER in dv ov ev; do
     openssl ca -config "$HOME/pki/${TIER}subca/openssl.cnf" -gencrl -out "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl"
     sudo cp "$HOME/pki/${TIER}subca/crl/${TIER}subca.crl" "/var/www/html/crl/${TIER}subca.crl"
 done
+sudo cp "$HOME/pki/rootca/crl/rootca.crl" /var/www/html/crl/rootca.crl
 sudo /usr/local/bin/rebuild_combined_crl.sh
 
 sudo apt install -y php libapache2-mod-php php-sqlite3 php-mbstring
@@ -1758,7 +1810,7 @@ EOF
 sudo chmod 750 /usr/local/sbin/pki_deploy_site.sh
 
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'EOF'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh, /usr/local/bin/pki-approval
 EOF
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 
@@ -1770,7 +1822,7 @@ domain = sys.argv[1]
 server_ip = sys.argv[2]
 
 lines = [
-    "ACME CA Bangladesh - SSL Certificate Installation & Verification Guide",
+    "Dhrubotara Lab CA - SSL Certificate Installation & Verification Guide",
     "======================================================================",
     f"Primary Domain: {domain}   |   Server IP: {server_ip}",
     "",
@@ -1934,6 +1986,20 @@ function csrf_token(): string {
 function verify_csrf(): bool {
     $tok = $_POST['csrf_token'] ?? '';
     return is_string($tok) && hash_equals($_SESSION['csrf_token'] ?? '', $tok);
+}
+
+// Two-person approval (R13). Replaces the old shared PIN. The code is produced by
+// `pki-approval approve` run by a DIFFERENT officer, is bound to this user and this
+// action, works once, and expires after 15-30 minutes.
+function pki_consume_approval(string $code, string $requester, string $action): bool {
+    if ($code === '' || !is_executable('/usr/local/bin/pki-approval')) return false;
+    $proc = proc_open(['sudo', '-n', '/usr/local/bin/pki-approval', 'consume',
+                       '--code', $code, '--requester', $requester, '--action', $action],
+                      [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) return false;
+    stream_get_contents($pipes[1]); fclose($pipes[1]);
+    stream_get_contents($pipes[2]); fclose($pipes[2]);
+    return proc_close($proc) === 0;
 }
 
 function pki_portal_secret(): string {
@@ -2473,15 +2539,15 @@ if ($logged_in && isset($_POST['submit_csr']) && verify_csrf()) {
 
     if (empty($csr_pem)) {
         $msg = "Error: Please paste a valid PEM CSR."; $msg_cls = "err";
-    } elseif ($urgent_req && $dual_pin !== '2026') {
+    } elseif ($urgent_req && !pki_consume_approval($dual_pin, $uname, 'ISSUE_URGENT')) {
         shell_exec("sudo /usr/local/bin/pki_audit_log.sh AI_THREAT_BLOCKED " . escapeshellarg("user=$uname urgent_override_without_dual_approval"));
-        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'AI_THREAT_BLOCKED', '-', 'Urgent request blocked without dual-approval PIN')")->execute([$uname]);
-        $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency certificate issuance requires 2nd IT Officer Dual-Approval PIN. Attempt logged!";
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'AI_THREAT_BLOCKED', '-', 'Urgent request blocked: no valid second-officer approval code')")->execute([$uname]);
+        $msg = "BLOCKED (AI-Impersonation / Social-Engineering Guard — R13): Urgent/Emergency issuance needs a one-time approval code from a SECOND IT officer (pki-approval approve). Attempt logged!";
         $msg_cls = "err";
-    } elseif ($total_secs > (365 * 86400) && $dual_pin !== '2026') {
+    } elseif (!$urgent_req && $total_secs > (365 * 86400) && !pki_consume_approval($dual_pin, $uname, 'ISSUE_LONG_VALIDITY')) {
         shell_exec("sudo /usr/local/bin/pki_audit_log.sh POLICY_ALERT " . escapeshellarg("user=$uname requested=$dur_label exceeds_365d_policy"));
-        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'POLICY_ALERT', '-', ?)")->execute([$uname, "Requested {$dur_label} > 365d without PIN"]);
-        $msg = "POLICY ALERT (Extension X4): Requested validity ($dur_label) exceeds 365-day policy without Dual-Approval PIN. Blocked and logged!";
+        $db->prepare("INSERT INTO audit_log (actor, action, target_serial, result) VALUES (?, 'POLICY_ALERT', '-', ?)")->execute([$uname, "Requested {$dur_label} > 365d without approval code"]);
+        $msg = "POLICY ALERT (Extension X4): Requested validity ($dur_label) exceeds the 365-day policy without a second-officer approval code. Blocked and logged!";
         $msg_cls = "err";
     } else {
         // Verify CSR cryptographically via proc_open (no shell interpolation)
@@ -2835,7 +2901,7 @@ $csrf = csrf_token();
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ACME CA Bangladesh — Subscriber &amp; Admin Portal</title>
+  <title>Dhrubotara Lab CA — Subscriber &amp; Admin Portal</title>
   <link rel="stylesheet" href="/portal-theme.css">
   <script>
   function dlText(elementId, filename) {
@@ -3180,7 +3246,7 @@ $csrf = csrf_token();
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="brand">ACME CA Bangladesh <span class="brand-pill">Multi-Domain PKI Portal</span></div>
+    <div class="brand">Dhrubotara Lab CA <span class="brand-pill">Multi-Domain PKI Portal</span></div>
     <nav class="nav">
       <a href="/home.html">Lab Home</a>
       <a href="/index.php" class="active">CA Portal</a>
@@ -3545,8 +3611,8 @@ $csrf = csrf_token();
           <textarea id="submit_csr_pem" name="csr_pem" rows="4" placeholder="Paste CSR or click 'Generate Keypair & Fill CSR'..."><?= htmlspecialchars($gen_csr) ?></textarea>
           <details class="compact">
             <summary>Dual-Approval Guard (R13) &amp; Optional Site Auto-Deploy</summary>
-            <label style="font-weight:normal;"><input type="checkbox" name="urgent_override" value="1"> Urgent Override (requires PIN <code>2026</code> for urgent or &gt;365d)</label>
-            <input type="password" name="dual_pin" placeholder="2nd IT Officer Dual-Approval PIN">
+            <label style="font-weight:normal;"><input type="checkbox" name="urgent_override" value="1"> Urgent Override (urgent or &gt;365d needs a one-time code from a second IT officer: <code>pki-approval approve</code>)</label>
+            <input type="password" name="dual_pin" placeholder="One-time approval code from 2nd officer (XXXX-XXXX-XXXX)">
             <?php if ($urole === 'admin'): ?>
               <label>Optional Unencrypted Private Key (Auto-Configures BIND9 + Apache HTTPS)</label>
               <textarea name="deploy_key" rows="3" placeholder="-----BEGIN PRIVATE KEY----- (optional)"></textarea>
@@ -3905,7 +3971,7 @@ sudo update-ca-certificates
 
 for PROF_DIR in "$HOME"/.librewolf/*.default* "$HOME"/.mozilla/firefox/*.default*; do
     if [[ -d "$PROF_DIR" ]]; then
-        certutil -A -n "ACME RootCA" -t "CT,C,C" -i "$HOME/pki/rootca/certs/rootca.crt" -d "sql:$PROF_DIR" 2>/dev/null || true
+        certutil -A -n "Dhrubotara Lab Root CA" -t "CT,C,C" -i "$HOME/pki/rootca/certs/rootca.crt" -d "sql:$PROF_DIR" 2>/dev/null || true
         certutil -A -n "CyberSec ACME CA" -t "CT,C,C" -i "$HOME/.step/certs/root_ca.crt" -d "sql:$PROF_DIR" 2>/dev/null || true
     fi
 done
@@ -4159,7 +4225,7 @@ echo -e "  Doctor Verifier:   ${CYAN}https://doctor.$DOMAIN/${NC}"
 echo -e "  Branch Upload mTLS:${CYAN}https://upload.$DOMAIN/${NC}"
 echo -e "  Revoke-Demo Site:  ${CYAN}https://revoke-demo.$DOMAIN/${NC}"
 echo -e "  Pre-Revoked Demo:  ${CYAN}https://local-demo.test${NC}"
-echo -e "  Admin Credentials: ${GREEN}$PORTAL_ADMIN_USER / $PORTAL_ADMIN_PASS${NC}"
+echo -e "  Admin Credentials: ${GREEN}$PORTAL_ADMIN_USER / (sudo cat /root/dhrubotara-lab-secrets.txt)${NC}"
 echo -e "  Hardened SSH Port: ${GREEN}$SSH_PORT${NC} (Port 22 disabled; PermitRootLogin no)"
 echo ""
 ss -tulpn | grep -E ":(53|80|443|$SSH_PORT|8888|8889|8890|9000)\b" || true
@@ -4266,7 +4332,7 @@ PYEOF
 sudo tee /usr/local/bin/rebuild_combined_crl.sh > /dev/null << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-cat /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
+cat /var/www/html/crl/rootca.crl /var/www/html/crl/dvsubca.crl /var/www/html/crl/ovsubca.crl /var/www/html/crl/evsubca.crl \
   > /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
 chmod 644 /etc/ssl/certs/dhrubotara-all-crls.pem 2>/dev/null || true
 EOF
@@ -4292,7 +4358,7 @@ sudo chmod 755 /usr/local/bin/reload_ocsp.sh
 sudo /usr/local/bin/reload_ocsp.sh all || true
 
 sudo tee /etc/sudoers.d/dhrubotara-pki > /dev/null << 'SUDOERS'
-www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh
+www-data ALL=(root) NOPASSWD: /usr/local/bin/revoke_and_disable_https.sh, /usr/local/bin/pki_audit_log.sh, /usr/local/bin/check_cert_expiry.sh, /usr/local/sbin/pki_deploy_site.sh, /usr/local/bin/rebuild_combined_crl.sh, /usr/local/bin/reload_ocsp.sh, /usr/local/bin/pki-approval
 SUDOERS
 sudo chmod 440 /etc/sudoers.d/dhrubotara-pki
 sudo visudo -cf /etc/sudoers.d/dhrubotara-pki

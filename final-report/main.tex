@@ -1,0 +1,83 @@
+\documentclass[11pt,a4paper]{article}
+\input{preamble}
+
+\begin{document}
+
+% =============================================================== TITLE PAGE ==
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{0cm}
+{\large\bfseries EAST WEST UNIVERSITY\par}
+\vspace{2pt}
+{\normalsize Department of Computer Science and Engineering\par}
+\vspace{0.6cm}
+{\color{navy}\rule{\linewidth}{1.4pt}}\par
+\vspace{0.6cm}
+{\color{navy}\fontsize{26}{30}\selectfont\bfseries CSE487\par}
+{\color{navy}\fontsize{22}{27}\selectfont\bfseries Cybersecurity, Law \& Ethics\par}
+\vspace{0.8cm}
+{\Large\bfseries Dhrubotara Diagnostics:\\ Clinical PKI, Secure Branch Network\\ \& Automated Red vs.\ Blue Defence\par}
+\vspace{0.45cm}
+{\normalsize Course Project Report --- Track 2 (Public Key Infrastructure) \textbf{--- Group 7}\par}
+\vspace{0.6cm}
+{\color{navy}\rule{\linewidth}{1.4pt}}\par
+\vspace{0.7cm}
+\begin{tabular}{@{}>{\bfseries}l l@{}}
+Course Code      & CSE487 (CO2--CO6; PO4, PO6, PO8, PO10, PO12) \\
+Group            & Group 7 (5 Members) \\
+Semester         & Fall 2026 \\
+Submission Date  & \fillin{DD Month 2026} \\
+Platform         & Oracle VirtualBox \fillin{version} \\
+Operating System & \fillin{distribution and version} (Server, Client/Attacker, and Offline Root CA VMs) \\
+Repository       & \texttt{github.com/Pulok-Akibuzzaman/acme-pki-infrastructure} \\
+\end{tabular}
+
+\vspace{0.7cm}
+\begin{minipage}[t]{0.46\linewidth}
+\raggedright
+{\large\bfseries Submitted To\par}\vspace{4pt}
+\fillin{Instructor name}\\
+\fillin{Designation}\\
+Department of Computer Science and Engineering\\
+East West University\\
+Dhaka, Bangladesh
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\raggedleft
+{\large\bfseries Submitted By (Group 7)\par}\vspace{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Name} & \textbf{Student ID} \\
+\midrule
+Pulok Akibuzzaman & \fillin{202X-X-60-XXX} \\
+Nusrat Aurna & \fillin{202X-X-60-XXX} \\
+Tirtho Das & \fillin{202X-X-60-XXX} \\
+Faria Tasnim Era & \fillin{202X-X-60-XXX} \\
+Ibna Jiam & \fillin{202X-X-60-XXX} \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\vfill
+{\bfseries Project Infrastructure\par}\vspace{4pt}
+{\small Offline Root CA $\bullet$ DV/OV/EV Issuing CAs $\bullet$ Apache2 TLS \& mTLS $\bullet$ BIND9 $\bullet$ OpenSSH $\bullet$ UFW\\
+Suricata IDS $\bullet$ CRL/OCSP $\bullet$ PAdES + RFC 3161 $\bullet$ Two-Person Approval $\bullet$ Red vs.\ Blue\par}
+\vspace{0.3cm}
+{\color{navy}\rule{\linewidth}{1.4pt}}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\input{parts/body}
+
+\clearpage
+\appendix
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
+\input{parts/appendices}
+\input{parts/shotlist}
+
+\end{document}

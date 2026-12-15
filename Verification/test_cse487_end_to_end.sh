@@ -167,7 +167,7 @@ fi
 
 echo "--- HTTPS Portal Login Page Check ---"
 HTTPS_BODY=$(curl -s "https://www.${DOMAIN}/index.php" || true)
-if echo "$HTTPS_BODY" | grep -q "ACME CA Bangladesh"; then
+if echo "$HTTPS_BODY" | grep -q "Dhrubotara Lab CA"; then
     pass "HTTPS CA Portal rendered properly over TLS."
 else
     fail "HTTPS CA Portal did not return expected title."

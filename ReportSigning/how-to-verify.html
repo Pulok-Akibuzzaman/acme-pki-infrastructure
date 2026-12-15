@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to check a Dhrubotara report</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;line-height:1.5;color:#1d2430}
+li{margin:8px 0} .ok{color:#1b7f3b;font-weight:600} .bad{color:#b3261e;font-weight:600} code{background:#f1f3f6;padding:1px 4px;border-radius:4px}</style>
+</head><body>
+<h1>How to check that a Dhrubotara report is genuine</h1>
+<p>Every report is digitally signed by the pathologist who approved it. The signature is inside the PDF,
+so it still works after the file is forwarded on WhatsApp, Messenger or e-mail. You do not need a certificate of your own.</p>
+
+<h2>Option 1 — upload it (30 seconds, any device)</h2>
+<ol>
+ <li>Open <code>https://doctor.__DOMAIN__/verify-pdf.php</code>.</li>
+ <li>Tap <b>Choose file</b>, pick the PDF exactly as you received it, then tap <b>Check report</b>.</li>
+ <li><span class="ok">Green "GENUINE"</span> — safe to rely on. Note the pathologist's name shown.</li>
+ <li><span class="bad">Red "TAMPERED" or "UNTRUSTED"</span> — do not use it. Call the lab on the number printed on our letterhead
+     (not a number in the message that brought you the file).</li>
+ <li><span style="color:#b26a00;font-weight:600">Amber "REVOKED_SIGNER"</span> — the pathologist's key was withdrawn. Ask the lab for a re-signed copy.</li>
+</ol>
+
+<h2>Option 2 — in your PDF reader</h2>
+<ol>
+ <li>Open the PDF in Adobe Acrobat Reader, Foxit or Okular.</li>
+ <li>Look for the signature bar at the top, or the box "Digitally signed by Dr. …" at the bottom of the page.</li>
+ <li>A green tick / "Signed and all signatures are valid" means the file is unchanged.
+     "Document has been altered" or a red cross means it was edited.</li>
+ <li>The reader needs to trust the Dhrubotara lab root certificate once (lab machines only). In the real deployment
+     this would be a certificate from a CCA-licensed certifying authority, so no set-up would be needed.</li>
+</ol>
+<p><small>Lab exercise only — all names and data are synthetic.</small></p>
+</body></html>

@@ -1,11 +1,15 @@
 # ACME PKI Infrastructure (Server & Client VMs — CSE487 Fall 2026 Track 2)
 
-> **CSE487 Fall 2026 Mini Project — Track 2 (Dhrubotara Diagnostics):** Strictly uses **1 Server VM (`192.168.56.3`) + 1 Client VM (`192.168.56.4`)**:
+> **Using this code in a new repository:** run `bash set-repo.sh <your-github-user>/<your-repo>` once before the first push. It rewrites every GitHub link (README, `website/` one-line installers, report) to your repository, so the installers download this version of the scripts.
+
+> **v10 spec-compliance upgrade (December 2026):** offline Root CA ceremony on a powered-off 4th VM, encrypted root key, two-person approval (`pki-approval`) instead of a shared PIN, signatures **inside** the PDF (PAdES) with RFC 3161 timestamps, `documentSigning` EKU, TLS policy scan, and an **automated Red vs Blue exercise** with a third (attacker) VM, a blue-team detection/response service, a live SOC dashboard and a purple-team report. See [Step 2b](#step-2b-v10-spec-compliance-upgrade-server-vm) and [`RedBlue/README.md`](./RedBlue/README.md).
+
+> **CSE487 Fall 2026 Mini Project — Track 2 (Dhrubotara Diagnostics):** **Server VM (`192.168.56.3`) + Client VM (`192.168.56.4`)**, plus an **Attacker VM (`192.168.56.5`)** for the red-team exercise and a powered-off **Root CA VM**:
 > - **Two-Tier OpenSSL PKI:** Offline Root CA (`rootca.key` locked `chmod 000`) + Online DV/OV/EV Issuing Sub-CAs with strict EKU separation (`serverAuth`, `clientAuth`, `codeSigning`/`emailProtection`).
 > - **Strict TLS 1.2/1.3 + Strong Ciphers + HSTS + HTTP→HTTPS Redirect** (TLS 1.0/1.1 & weak ciphers refused).
 > - **Dummy Portals for `dhrubotara.test` (or any chosen domain):** `portal.<domain>` (Patient Portal + OpenSSL CMS-signed PDFs), `doctor.<domain>` (Doctor Portal + PDF Report Verifier), `upload.<domain>` (Mutual TLS branch upload service rejecting missing/untrusted/expired/revoked/wrong-type certs), `revoke-demo.<domain>` (live HTTPS site where revoking removes its Apache HTTPS VirtualHost), and `local-demo.test` (pre-revoked browser CRL demo).
-> - **Core Extensions Integrated:** `step-ca` ACME (`:9000`), OCSP Stapling + Must-Staple, live OCSP responders (`8888`–`8890`), and Append-only SHA-256 hash-chained Issuance Audit Log (`/var/log/pki-audit/issuance.log`, `chattr +a`) + Out-of-Policy / AI-Impersonation Dual-Approval Guard (`PIN: 2026`).
-> - **1 Bonus:** **Red Team vs. Blue Team Automated Defense** (`UFW` Firewall + `Suricata` IDS + `auto_defense.sh` automated IP ban).
+> - **Core Extensions Integrated:** `step-ca` ACME (`:9000`), OCSP Stapling + Must-Staple, live OCSP responders (`8888`–`8890`), and Append-only SHA-256 hash-chained Issuance Audit Log (`/var/log/pki-audit/issuance.log`, `chattr +a`) + Out-of-Policy alerts + AI-impersonation two-person approval (`pki-approval`, per-officer passwords, directory call-back, single-use codes).
+> - **Red Team vs. Blue Team:** 18 automated attack scenarios mapped to the spec's Section 7 test categories (`RedBlue/attacker/red_team.py`), a detection + automated-response service (`RedBlue/defender/blue_team.py`: UFW containment, auto-revocation of out-of-policy certificates, forged-report bulletin), live SOC dashboard, and a purple-team report — plus the original UFW + Suricata + `auto_defense.sh`.
 
 ## What Is This Project? (In Simple Words)
 
@@ -13,9 +17,9 @@ This project builds a **miniature, private version of how real-world internet se
 
 - **What happens on the Server VM (`192.168.56.3`):**
   - Acts as your own **DNS server** (BIND9) so `dhrubotara.test`, `*.dhrubotara.test` (`portal.`, `doctor.`, `upload.`, `ca.`, `revoke-demo.`), and `local-demo.test` resolve to `192.168.56.3`, while `client.dhrubotara.test` & `e2e-test.dhrubotara.test` point to the Client VM (`192.168.56.4`) for ACME validation.
-  - Acts as your **Two-Tier OpenSSL PKI** with an **Offline Root CA** (`rootca.key` locked `chmod 000` after signing) and three Online Issuing Sub-CAs (**DV**, **OV**, **EV**) with strict EKU separation (`serverAuth`, `clientAuth`, `codeSigning`/`emailProtection`).
-  - Hosts **dummy Dhrubotara Diagnostics web portals** + **CA Web Portal** (Apache2 + PHP + SQLite) with strict TLS 1.2/1.3, strong ciphers, **HSTS**, **OCSP Stapling**, HCI remote-key warning gate, Cryptool-style utilities, AI-impersonation Dual-Approval Guard (`PIN: 2026`), expiry warnings, and PGP mutual signing:
-    - `https://portal.dhrubotara.test` — Synthetic Patient Portal & OpenSSL CMS-signed PDF lab reports.
+  - Acts as your **Two-Tier OpenSSL PKI** with an **Offline Root CA** (AES-256 encrypted key, moved to a powered-off Root CA VM by `RootCA/root_ceremony.sh`) and three Online Issuing CAs (**DV**, **OV**, **EV**) with strict EKU separation (`serverAuth`, `clientAuth`, `documentSigning`/`emailProtection`).
+  - Hosts **dummy Dhrubotara Diagnostics web portals** + **CA Web Portal** (Apache2 + PHP + SQLite) with strict TLS 1.2/1.3, strong ciphers, **HSTS**, **OCSP Stapling**, HCI remote-key warning gate, Cryptool-style utilities, AI-impersonation two-person approval (`pki-approval`), expiry warnings, and PGP mutual signing:
+    - `https://portal.dhrubotara.test` — Synthetic Patient Portal & signed PDF lab reports (PAdES with RFC 3161 timestamps in `/reports/pades/`; legacy CMS `.p7s` samples kept for comparison).
     - `https://doctor.dhrubotara.test` — Referring Doctor Portal & PDF Report Signature Verifier (detects genuine, tampered, and revoked-signer reports).
     - `https://upload.dhrubotara.test` — **Mutual TLS (mTLS)** Branch Upload Service (`SSLVerifyClient require` + CRL + `clientAuth` EKU check).
     - `https://revoke-demo.dhrubotara.test` — Live HTTPS site where revoking its certificate in the CA Portal **removes its Apache HTTPS VirtualHost**.
@@ -53,8 +57,16 @@ acme-pki-infrastructure/
 ├── Verification/
 │   ├── test_cse487_end_to_end.sh
 │   └── End-to-End System Verification Guide.pdf
-└── Guides/
-    └── Custom Domain Certificate & Website Viva Guide.pdf
+├── Guides/
+│   └── Custom Domain Certificate & Website Viva Guide.pdf
+├── Upgrade/install_track2_upgrade.sh     # v10: one-command spec-compliance upgrade (Server VM)
+├── Approvals/                            # pki-approval (two-person rule) + change-request.php intake
+├── ReportSigning/                        # PAdES signing, RFC 3161 TSA, verifier, doctor how-to
+├── RootCA/root_ceremony.sh               # move the root key to a powered-off VM; root CRL; revoke an issuing CA
+├── RedBlue/                              # scenarios.json, attacker/, defender/ (blue team, SOC), purple_report.py
+├── Tests/                                # tls_policy_scan.sh, acme_renewal_probe.sh
+├── Extensions/acme_autorenew.sh          # X1: ACME renewal without interrupting service
+├── Report/final-report/                  # v10 LaTeX report with 65 screenshot slots (see its README)
 ├── Report/
 │   ├── CSE487_Track2_Dhrubotara_PKI_Report.pdf
 │   ├── CSE487_Track2_Dhrubotara_PKI_Report.docx
@@ -89,6 +101,8 @@ acme-pki-infrastructure/
 | --- | --- | --- | --- |
 | **Server VM** | `server` | `192.168.56.3/24` | DNS, Root/Sub-CAs, HTTPS Web Portal, `local-demo.test` revoked demo, `step-ca` ACME, OCSP (`8888`–`8890`), Firewall & Auto-Defense |
 | **Client VM** | `client` | `192.168.56.4/24` | Split-DNS (`dnsmasq`), Browser/OS trust & `policies.json`, Wireshark decryption, ACME client, OCSP/CRL & probe tests |
+| **Attacker VM** | `attacker` | `192.168.56.5/24` | Red team: `red_team.py`, look-alike CA, red kit (lab test credentials) |
+| **Root CA VM** | `rootca` | none (no NIC) | Powered off; root key used only in `root_ceremony.sh` ceremonies |
 | **Host PC** | `host` | `192.168.56.1` | VirtualBox Host-Only gateway |
 
 - **Supported OS (Debian-Based + Lightweight Distros):** Peppermint OS, Debian 12/13 (Xfce/LXQt/Netinst), Lubuntu, Xubuntu, Linux Mint XFCE, Q4OS, Bodhi Linux, MX Linux (booted with `systemd`), Ubuntu 22.04/24.04, or Kali Linux (`apt` + `systemd` + `nmcli`).
@@ -130,9 +144,12 @@ Run [`Server/setup_server.sh`](./Server/setup_server.sh) on the **Server VM** as
 1. **Primary domain:** `dhrubotara.test`
 2. **Server IP / Client IP:** Auto-detects Host-Only IP (e.g., `192.168.56.3`) and defaults `192.168.56.4` (Client ACME DNS)
 3. **Hardened SSH Port:** `3000` (migrates OpenSSH off port `22`, sets `PermitRootLogin no`, disables `ssh.socket`, and updates `ufw` + Suricata rules)
-4. **Sub-CA passphrase:** `cybersec123`
-5. **`step-ca` ACME password:** `cybersec123`
-6. **Web Portal Admin login:** `admin` / `admin123` (stored as Argon2id hash with 5-attempt lockout & 15-min password reset tokens)
+4. **Sub-CA passphrase:** press Enter to generate a random one
+4b. **Root CA passphrase:** press Enter to generate a random one (the root key is now AES-256 encrypted)
+5. **`step-ca` ACME password:** press Enter to generate a random one
+6. **Web Portal Admin login:** `admin` / press Enter for a random password (Argon2id hash, 5-attempt lockout, 15-min reset tokens)
+
+   All generated secrets are written once to `/root/dhrubotara-lab-secrets.txt` (root-only). Read them with `sudo cat /root/dhrubotara-lab-secrets.txt`. No default passwords are published any more (spec Section 14).
 7. **Server PGP details:** `Dhrubotara Diagnostics CA` / `admin@dhrubotara.test` (leave passphrase blank for demo)
 8. **Client PGP key now?:** `N` (you can sign it later via the Web Portal or `Client/setup_client.sh`)
 
@@ -148,8 +165,32 @@ Run [`Server/setup_server.sh`](./Server/setup_server.sh) on the **Server VM** as
 - **Offline Root CA (`chmod 000`) + DV / OV / EV Issuing Sub-CAs** in `~/pki` + real `/var/www/html/instructions.pdf`
 - **ACME Server (`step-ca`)** (`9000`) issuing 5-minute certificates
 - **Live OCSP Responders** (`8888` DV, `8889` OV, `8890` EV) & **CRL files** (`/crl/{dv,ov,ev}subca.crl`)
-- **Core Monitoring & Guard:** Append-only SHA-256 Issuance Audit Log (`/var/log/pki-audit/issuance.log`), daily expiry scanner (`dhrubotara-expiry.timer`), and AI-Impersonation Dual-Approval Guard (`PIN: 2026`)
+- **Core Monitoring & Guard:** Append-only SHA-256 Issuance Audit Log (`/var/log/pki-audit/issuance.log`), daily expiry scanner (`dhrubotara-expiry.timer`), and two-person approval for urgent / long-validity issuance
 - **OS Hardening & Automated Defense:** Hardened OpenSSH on port **`3000`** (port `22` closed), `www-data` locked to `/usr/sbin/nologin`, **UFW Firewall** (with lab-subnet ICMP rule), **Suricata IDS** with custom Snort-compatible rules (`/etc/suricata/rules/local.rules`: `sid:1000001`–`1000003`), and deduplicated `auto_defense.sh` (all permanently enabled via `systemd`)
+
+---
+
+### Step 2b: v10 Spec-Compliance Upgrade (Server VM)
+
+Clone the repo on the Server VM and run the upgrade once (safe to re-run):
+
+```bash
+git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git && cd acme-pki-infrastructure
+bash Upgrade/install_track2_upgrade.sh
+```
+
+| Adds | Requirement | Try it |
+| --- | --- | --- |
+| `pki-approval` two-person approval + `change-request.php` intake | R13 | `sudo pki-approval list`; portal "Urgent Override" now needs a code from a second officer |
+| Reason-coded TLS/mTLS refusal logging | R6, R12 | `sudo tail /var/log/apache2/error.log` after a refused upload |
+| PAdES signing + RFC 3161 TSA (`:8318`, localhost) + `verify-pdf.php` + `how-to-verify.html` | R8 | `https://portal.dhrubotara.test/reports/pades/`, `https://doctor.dhrubotara.test/verify-pdf.php` |
+| Blue team service + SOC dashboard | R12, X4 | `journalctl -fu dhrubotara-blue`, `https://dhrubotara.test/soc/` (from the Client VM) |
+| Offline root ceremony | R4 | `root_ceremony.sh export-from-server /media/sf_root-transfer` then `root_ceremony.sh status` |
+| TLS policy scan | R5 | `bash Tests/tls_policy_scan.sh portal.dhrubotara.test 192.168.56.3` |
+| ACME auto-renewal (X1, optional) | X1 | `bash Extensions/acme_autorenew.sh` then `bash Tests/acme_renewal_probe.sh 12` |
+
+**Root CA VM (4th VM, stays off):** create a minimal Debian VM with **no network adapter**. Enable a VirtualBox shared folder only during a ceremony.
+On the server: `root_ceremony.sh export-from-server /media/sf_root-transfer` (shreds the key from the server). On the Root VM: `root_ceremony.sh import <bundle>.tar`, then `gen-crl`; bring `rootca.crl` back and run `root_ceremony.sh install-crl rootca.crl` on the server. Power the Root VM off.
 
 ---
 
@@ -236,7 +277,7 @@ Follow these 6 steps in order (keep Step 6 for **last**, because it bans your Cl
    openssl s_client -connect portal.dhrubotara.test:443 -servername portal.dhrubotara.test -tls1_2 < /dev/null 2>/dev/null | grep "Verify return code"
    openssl s_client -connect portal.dhrubotara.test:443 -servername portal.dhrubotara.test -tls1_3 -status < /dev/null 2>/dev/null | grep -E "Verify return code|OCSP Response Status"
    ```
-   Then open Firefox/LibreWolf → `https://dhrubotara.test/home.html` and `https://dhrubotara.test/index.php` (`admin` / `admin123`) → explore the Patient Portal, Doctor PDF Verifier, mTLS Branch Upload, AI-Impersonation Guard, Expiry Monitor, and Append-Only Audit Log.
+   Then open Firefox/LibreWolf → `https://dhrubotara.test/home.html` and `https://dhrubotara.test/index.php` (`admin` / password from `/root/dhrubotara-lab-secrets.txt`) → explore the Patient Portal, Doctor PDF Verifier, mTLS Branch Upload, AI-Impersonation Guard, Expiry Monitor, and Append-Only Audit Log.
 
 3. **Test 5-Minute ACME Certificates, mTLS Upload & PDF Verification:**
    Run the Client helper menu (`~/client-certs/viva_demo.sh`):
@@ -263,6 +304,36 @@ Follow these 6 steps in order (keep Step 6 for **last**, because it bans your Cl
      ```bash
      sudo ufw delete deny from 192.168.56.4
      ```
+
+---
+
+### Step 4b: Automated Red vs Blue Exercise (2-VM Client/Attacker or Dedicated Attacker VM)
+
+- **Recommended 2-VM Organized Guideline (Server `.3` + Client/Attacker `.4`):** [`Guides/2VM_Setup_and_RedBlue_Attack_Guide.md`](./Guides/2VM_Setup_and_RedBlue_Attack_Guide.md) (structured from [`RedBlue/ATTACK_GUIDE_2VM.txt`](./RedBlue/ATTACK_GUIDE_2VM.txt))
+- **3-VM / Demo Runbook:** [`RedBlue/README.md`](./RedBlue/README.md)
+
+**2-VM Quick Sequence (Client VM runs both Client & Attacker roles):**
+```bash
+# 1. Server VM: ensure v10 upgrade + latest blue_team.py
+bash Upgrade/install_track2_upgrade.sh
+sudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py
+sudo systemctl restart dhrubotara-blue
+
+# 2. Client VM: install attacker tools & rogue CA certs for your domain
+cd RedBlue/attacker && DOMAIN=dhrubotara.test ./setup_attacker.sh
+
+# 3. Server VM: build red kit for your domain
+cd RedBlue/defender && DOMAIN=dhrubotara.test ./make_red_kit.sh
+
+# 4. Client VM: pull kit over Server SSH port 3000 & run 18-scenario campaign
+scp -P 3000 <server_user>@192.168.56.3:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~
+~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --interactive
+
+# 5. Client VM -> push results to Server, then Server VM: insider drill + purple-team report
+scp -P 3000 ~/red-results/red_results_latest.json <server_user>@192.168.56.3:~/   # run on Client VM
+~/redblue/defender/insider_drill.sh                                                # run on Server VM
+python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html
+```
 
 ---
 
@@ -339,4 +410,5 @@ cat /etc/suricata/rules/local.rules
 
 - **Re-running `Server/setup_server.sh`:** Intentionally resets `~/pki` and `/var/lib/ca-portal/portal.db` (Phase 4) for clean redeployment while keeping matching `~/.step/config/ca.json` (and rebuilding stale `~/.step` configs if `SERVER_IP` or `DOMAIN` changed).
 - **Platform Scope (Linux Lab VMs):** Browser CRL enforcement (`policies.json` + `user.js`) targets Firefox / LibreWolf on Debian/Ubuntu Linux (`~/.pki/nssdb` is also updated for Chrome/Chromium). Windows Registry (`chrome_revocation.reg`) and macOS Safari `defaults write` commands from the reference notes are not executed in Linux scripts.
-- **Lab-Only Signing Posture:** Sub-CA automated signing uses `*-nopass.key` files and `/var/lib/ca-portal/gnupg` for interactive lab demonstration only.
+- **Lab-Only Signing Posture:** Sub-CA automated signing uses `*-nopass.key` files and `/var/lib/ca-portal/gnupg` for interactive lab demonstration only. Production would keep issuing-CA keys in a TPM / HSM (extension X2) — see the report's remaining risks.
+- **Spec audit and change log:** see the two audit reports delivered with the v10 upgrade (before / after).

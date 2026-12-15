@@ -34,3 +34,12 @@ INCLUDED DIAGRAMS ALREADY RENDERED IN figures/:
   attack_tree_forged_pdf.png  (Section 4.2)
   attack_tree_ai_threat.png   (Section 5.1)
 =============================================================================
+
+--- v10 additions (red vs blue exercise and spec-compliance upgrade) ---
+E-19.png  Attacker VM terminal: RB-01..RB-04 (TLS 1.0/1.1 refused, weak suites refused) + Tests/tls_policy_scan.sh "RESULT: PASS"
+E-20.png  doctor.dhrubotara.test/verify-pdf.php: GENUINE (green), TAMPERED (red), REVOKED_SIGNER (amber); plus the signed PDF open in Okular/Acrobat showing the signature panel
+E-21.png  Server terminal: pki-approval refusing self-approval, refusing a caller-supplied call-back number, then approve -> one-time code; and the RB-17 result line on the attacker
+E-22.png  blue_team journal: AUDIT_CHAIN_BROKEN on a COPY of issuance.log (never edit the real one)
+E-23.png  Client VM browser: https://dhrubotara.test/soc/ during the red campaign (KPIs, live feed, attacker CONTAINED)
+E-24.png  exercise_report.html produced by purple_report.py after the run
+E-25.png  root_ceremony.sh status on the Server VM: "Root private key is NOT on this machine", chain still verifies
