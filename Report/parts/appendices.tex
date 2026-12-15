@@ -1046,8 +1046,8 @@ Names, IDs, signatures, date: \rule{8cm}{0.4pt}
 \textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\
 \midrule\endfirsthead
 \toprule\textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\\midrule\endhead
-Claude (Anthropic) & Audit against the specification; v10 code (two-person approval, PAdES/TSA, root ceremony, red/blue exercise, SOC, purple report); report drafting & \fillin{describe prompts} & \fillin{what each member re-ran on the VMs and changed} \\
-\fillin{other AI tools} & \fillin{} & \fillin{} & \fillin{} \\
+Gemini (Google) & OpenSSL/Apache/BIND9/Client automation refinement, 4-tab WebCrypto CA Portal UI, Vercel Command Hub (\texttt{website/}), 2-VM guide, and LaTeX/Evidences alignment & Prompts for bash hardening, UI layout, 2-VM guide structure, and CSE487 MPO/CEP/CEA mapping & Checked every shell script with \texttt{bash -n}, tested live VirtualBox 2-VM runs, and verified zero unescaped LaTeX/broken links \\
+Claude (Anthropic) & Spec-compliance audit; v10 add-ons (\texttt{pki-approval}, PAdES/TSA, \texttt{root\_ceremony.sh}, Red/Blue exercise, SOC, purple report) and report structure & Prompts for Track 2 spec audit and Red/Blue + PAdES Python modules & Group 7 members re-ran \texttt{setup\_server.sh}, \texttt{install\_track2\_upgrade.sh}, \texttt{setup\_client.sh}, \texttt{setup\_attacker.sh}, and \texttt{make\_red\_kit.sh} on live VMs \\
 OpenSSL, Apache, BIND9, Suricata, pyHanko, step-ca documentation & Directive and command syntax & official documentation sites & cross-checked against \texttt{configtest}, \texttt{named-checkconf}, \texttt{suricata -T} and test runs \\
 \bottomrule
 \end{longtable}

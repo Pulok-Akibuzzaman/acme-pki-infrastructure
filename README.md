@@ -80,7 +80,13 @@ python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.js
 
 ---
 
-## Report & Group 7
+## Report, Credits & AI Disclosure (Group 7)
 
 - **Report & Overleaf Files:** [`Report/`](./Report) ([`Report/CSE487_Track2_Overleaf.zip`](./Report/CSE487_Track2_Overleaf.zip), [`Report/CSE487_Track2_Final_Report_v10_placeholders.pdf`](./Report/CSE487_Track2_Final_Report_v10_placeholders.pdf))
-- **Members:** Pulok Akibuzzaman (`2023-3-60-051`), Nusrat Rahman Aurna (`2023-3-60-057`), Tirtho Das, Faria Tasnim Era, Ibna Jiam
+- **Equal Team Credits (20% Each):**
+  - **Pulok Akibuzzaman (`2023-3-60-051`)** — Server PKI (`setup_server.sh`), BIND9, Apache TLS/mTLS, SSH:3000, Command Hub website & integration (20%)
+  - **Nusrat Rahman Aurna (`2023-3-60-057`)** — Client split-DNS (`setup_client.sh`), OS/browser trust, live OCSP, `step-ca` ACME & `viva_demo.sh` verification (20%)
+  - **Tirtho Das** — 2-VM Red vs. Blue exercise (`setup_attacker.sh`, `make_red_kit.sh`, `blue_team.py`, SOC), UFW/Suricata & Purple report (20%)
+  - **Faria Tasnim Era** — STRIDE threat model, attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Legal & Ethical analysis (20%)
+  - **Ibna Jiam** — CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, `pki-approval` AI guard, Standards gaps, Adaptation & Report (20%)
+- **AI Assistance Disclosure (Form B):** Built and verified with assistance from **Gemini (Google)** and **Claude (Anthropic)**; zero private keys, passphrases, or real personal data were shared with any AI tool.
