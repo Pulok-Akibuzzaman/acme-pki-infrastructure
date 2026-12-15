@@ -312,7 +312,7 @@ openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 -cipher 'DES-CBC3-S
 \end{cmd}
 
 \begin{cmd}
-ROOT_CA=~/client-certs/RootCA.pem bash Tests/tls_policy_scan.sh portal.dhrubotara.test 192.168.56.3
+~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --only RB-04
 \end{cmd}
 
 \subsection{Mutual TLS for Branch Uploads}
@@ -438,8 +438,12 @@ sudo python3 /usr/local/lib/dhrubotara/blue_team.py --once --from-start --audit-
 \subsection{ACME Short-Lived Certificates}
 
 \begin{cmd}
-bash Extensions/acme_autorenew.sh                    # Server VM
-bash Tests/acme_renewal_probe.sh 12 192.168.56.3     # Client VM, 12 minutes
+# Client VM: request a 5-minute ACME cert via step-cli & watch live renewal
+sudo step ca certificate client.dhrubotara.test ~/client-certs/acme.crt ~/client-certs/acme.key \
+  --provisioner acme --ca-url https://192.168.56.3:9000 --root ~/client-certs/ACMERootCA.pem --standalone --force
+step certificate inspect --short ~/client-certs/acme.crt
+step ca renew --daemon ~/client-certs/acme.crt ~/client-certs/acme.key \
+  --ca-url https://192.168.56.3:9000 --root ~/client-certs/ACMERootCA.pem
 \end{cmd}
 
 \subsection{Network Scanning and Traffic Analysis}
@@ -544,7 +548,7 @@ Screenshots that support the tests in Table~\ref{tab:tests} and are not already 
 
 \subsection{ACME Short-Lived Certificates}
 
-\shotpair[4.2cm]{S53}{A 5-minute ACME certificate issued over HTTP-01.}{Client VM: \texttt{viva\_demo.sh} option 2 and \texttt{step certificate inspect --short} showing a 5-minute validity.}{S54}{Renewal without interruption.}{Output of \texttt{acme\_renewal\_probe.sh}: several ``serving certificate serial \ldots'' lines and the final ``requests ok=\ldots{} failed=0 renewals\_seen=\ldots{} RESULT: PASS''.}
+\shotpair[4.2cm]{S53}{A 5-minute ACME certificate issued over HTTP-01.}{Client VM: \texttt{viva\_demo.sh} option 2 and \texttt{step certificate inspect --short} showing a 5-minute validity.}{S54}{Renewal without interruption.}{Output of \texttt{step ca renew} + \texttt{curl} loop showing rotated serials and zero failed HTTP requests.}
 
 \subsection{Automated Red vs.\ Blue Exercise}
 
@@ -552,7 +556,7 @@ Screenshots that support the tests in Table~\ref{tab:tests} and are not already 
 
 \subsection{Test Results}
 
-\shot[4.6cm]{S61}{Client VM: end of \texttt{Verification/test\_cse487\_end\_to\_end.sh} showing the 10 check groups passing and the path of the saved log file.}{Automated end-to-end audit from the Client VM.}
+\shot[4.6cm]{S61}{Client VM: \texttt{viva\_demo.sh} and OpenSSL/OCSP/mTLS verification summary passing all checks.}{Automated and manual checks from the Client VM.}
 
 \subsection{Network Scanning and Traffic Analysis}
 
@@ -607,20 +611,22 @@ Any attacker IP & $N$ distinct attack types in 10 min (default 12) & \texttt{ufw
 \end{longtable}
 The server, the Client VM and the host PC are on an allowlist and are never contained. The SOC dashboard at \path{https://dhrubotara.test/soc/} is reachable only from those three addresses.
 
-\subsection{Running the Exercise}
+\subsection{Running the Exercise (2-VM Client/Attacker Workflow)}
 \begin{cmd}
-# Server VM: build and hand over the red kit
-~/redblue/defender/make_red_kit.sh <user>@192.168.56.5
-sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old}; sudo systemctl restart dhrubotara-blue
-journalctl -fu dhrubotara-blue                           # live blue-team console
+# Client VM (192.168.56.4): install attacker tools & rogue material for your domain
+cd RedBlue/attacker && DOMAIN=dhrubotara.test ./setup_attacker.sh
+# Server VM (192.168.56.3): build the red kit & watch live blue-team detections
+cd RedBlue/defender && DOMAIN=dhrubotara.test ./make_red_kit.sh
+sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old} 2>/dev/null || true
+sudo systemctl restart dhrubotara-blue && sudo journalctl -fu dhrubotara-blue
 # Client VM browser: https://dhrubotara.test/soc/
-# Attacker VM
-tar -xf ~/red-kit.tar -C ~
-~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --kit ~/red-kit --interactive
-# Server VM: insider drill, then the purple-team report
-~/redblue/defender/insider_drill.sh
-scp <user>@192.168.56.5:red-results/red_results_latest.json .
-python3 /usr/local/lib/dhrubotara/purple_report.py --red red_results_latest.json --out ~/exercise_report.html
+# Client VM: pull red-kit.tar over SSH port 3000 & run 18-scenario campaign
+scp -P 3000 <server_user>@192.168.56.3:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~
+~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --interactive
+# Client VM -> Server VM: push red results, run RB-18 insider drill, generate purple report
+scp -P 3000 ~/red-results/red_results_latest.json <server_user>@192.168.56.3:~/   # on Client
+~/redblue/defender/insider_drill.sh                                                # on Server
+python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html
 \end{cmd}
 
 \subsection{Results}
@@ -1026,7 +1032,7 @@ OpenSSL, Apache, BIND9, Suricata, pyHanko, step-ca documentation & Directive and
 \bottomrule
 \end{longtable}
 
-No private key, passphrase or real personal data was given to any AI tool. Group 7 members (Pulok Akibuzzaman, Nusrat Aurna, Tirtho Das, Faria Tasnim Era, and Ibna Jiam) confirm that every member can explain the code and report included in this submission.
+No private key, passphrase or real personal data was given to any AI tool. Group 7 members (Pulok Akibuzzaman [2023-3-60-051], Nusrat Rahman Aurna [2023-3-60-057], Tirtho Das, Faria Tasnim Era, and Ibna Jiam) confirm that every member can explain the code and report included in this submission.
 
 \section{Controls Summary and Verification Checklist}\label{app:check}
 

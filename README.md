@@ -1,8 +1,6 @@
 # ACME PKI Infrastructure — Dhrubotara Diagnostics (CSE487 Track 2 • Group 7)
 
 > **Interactive Command Hub (Vercel Website):** Use the `website/` app to enter your domain (e.g. `dhrubotara.test` or `pulok.test`), IPs, and usernames — it generates copy-ready **One-Line** and **Manual** commands under **Server**, **Client**, **Attack**, **Defend**, **Custom Domain**, and **Verify & Viva**.
->
-> **Forking to your own repo?** Run `bash set-repo.sh <your-github-user>/<your-repo>` once before pushing so every link and one-line installer points to your repository.
 
 ---
 
@@ -61,23 +59,17 @@ python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.js
 | [`Upgrade/install_track2_upgrade.sh`](./Upgrade/install_track2_upgrade.sh) | Track 2 v10 upgrade: `pki-approval` two-person AI guard, `ssl:info` refusal reason logging, PAdES + RFC 3161 TSA (`:8318`), `blue_team.py` + SOC (`/soc/`), and `~/redblue/` tools | `cd ~/acme-pki-infrastructure && bash Upgrade/install_track2_upgrade.sh` |
 | [`ReportSigning/setup_report_signing.sh`](./ReportSigning/setup_report_signing.sh) | Standalone installer for PAdES embedded PDF signing (`pyhanko`), localhost RFC 3161 TSA (`:8318`), and `verify-pdf.php` | `cd ~/acme-pki-infrastructure && bash ReportSigning/setup_report_signing.sh` |
 | [`RootCA/root_ceremony.sh`](./RootCA/root_ceremony.sh) | Offline Root CA ceremony: exports AES-256 `rootca.key` bundle, shreds key from server, imports on offline VM, generates root CRL, installs CRL back on server | `sudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh status` |
-| [`Server/fix_must_staple.sh`](./Server/fix_must_staple.sh) | Re-issues the wildcard server certificate with OCSP Must-Staple (`tlsfeature = status_request`) and reloads Apache | `cd ~/acme-pki-infrastructure && bash Server/fix_must_staple.sh` |
-| [`Extensions/acme_autorenew.sh`](./Extensions/acme_autorenew.sh) | Extension X1: enables automated zero-downtime 5-minute ACME certificate renewal (`step ca renew --daemon`) | `cd ~/acme-pki-infrastructure && bash Extensions/acme_autorenew.sh` |
-| [`Deploy/deploy_site.sh`](./Deploy/deploy_site.sh) | Creates `~/deploy_site.sh` helper to dynamically deploy a newly issued portal cert into BIND9 + Apache HTTPS | `cd ~/acme-pki-infrastructure && bash Deploy/deploy_site.sh` |
 
 ### Client Scripts
 | Script | Purpose | One-Line Command (Run on Client VM) |
 | --- | --- | --- |
 | [`Client/setup_client.sh`](./Client/setup_client.sh) | Pure-client cleanup, NAT+Host-Only isolation, `dnsmasq` split-DNS, OS + Firefox/LibreWolf `policies.json` (live OCSP) + Chrome NSS trust, 5-min ACME, mTLS samples, `pki-install://`, revocation watcher, `viva_demo.sh` | `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)` |
-| [`Verification/test_cse487_end_to_end.sh`](./Verification/test_cse487_end_to_end.sh) | Automated 10-step E2E audit (DNS, PKI chain, TLS 1.2/1.3, HSTS, downgrade refusal, mTLS 5-attack checks, PDF verify, ACME, OCSP/CRL, SSH `:3000`, Suricata) | `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh)` |
 
 ### Attack Scripts (Client VM in 2-VM Setup)
 | Script | Purpose | One-Line Command (Run on Client VM) |
 | --- | --- | --- |
 | [`RedBlue/attacker/setup_attacker.sh`](./RedBlue/attacker/setup_attacker.sh) | Installs `red_team.py`, `scenarios.json`, `pyhanko`, and generates look-alike rogue CA/leaf certs for your domain | `cd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=dhrubotara.test ./setup_attacker.sh` |
-| [`RedBlue/attacker/red_team.py`](./RedBlue/attacker/red_team.py) | Runs `RB-08` smoke test or all 18 Section 7 attack scenarios (`--interactive`) against `192.168.56.3` | `~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --interactive` |
-| [`Tests/tls_policy_scan.sh`](./Tests/tls_policy_scan.sh) | Scans all TLS versions & ~90 cipher suites (`RB-04` / `TC-18`); expects `RESULT: PASS` | `ROOT_CA=~/client-certs/RootCA.pem bash ~/acme-pki-infrastructure/Tests/tls_policy_scan.sh portal.dhrubotara.test 192.168.56.3` |
-| [`Tests/acme_renewal_probe.sh`](./Tests/acme_renewal_probe.sh) | Probes `acme-demo.<domain>` continuously to confirm zero dropped requests during live ACME renewal | `cd ~/acme-pki-infrastructure && bash Tests/acme_renewal_probe.sh 12` |
+| [`RedBlue/attacker/red_team.py`](./RedBlue/attacker/red_team.py) | Runs `RB-08` smoke test, `RB-04` TLS policy scan, or all 18 Section 7 attack scenarios (`--interactive`) against `192.168.56.3` | `~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --interactive` |
 
 ### Defend Scripts (Server VM)
 | Script | Purpose | One-Line Command (Run on Server VM) |
@@ -95,20 +87,15 @@ python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.js
 ```text
 acme-pki-infrastructure/
 ├── README.md
-├── set-repo.sh                           # Rewrite GitHub links if forked
 ├── vercel.json                           # Vercel deployment config (outputDirectory: website)
 ├── website/                              # Interactive Command Hub (Server, Client, Attack, Defend, Custom Domain, Verify)
-├── Server/                               # setup_server.sh, fix_must_staple.sh, Server VM guide PDF
-├── Client/                               # setup_client.sh, Client VM guide PDF
+├── Server/                               # setup_server.sh
+├── Client/                               # setup_client.sh
 ├── Upgrade/                              # install_track2_upgrade.sh (v10 upgrade)
 ├── Approvals/                            # pki_approval.py, change-request.php
-├── ReportSigning/                        # PAdES signing, RFC 3161 TSA, verify-pdf.php, how-to-verify.html
+├── ReportSigning/                        # setup_report_signing.sh, pades_sign.py, tsa_server.py, verify-pdf.php, verify_report.py
 ├── RootCA/                               # root_ceremony.sh (offline Root CA lifecycle)
 ├── RedBlue/                              # ATTACK_GUIDE_2VM.txt, README.md, scenarios.json, attacker/, defender/, purple_report.py
-├── Extensions/                           # acme_autorenew.sh (X1)
-├── Tests/                                # tls_policy_scan.sh, acme_renewal_probe.sh
-├── Deploy/                               # deploy_site.sh
-├── Verification/                         # test_cse487_end_to_end.sh, E2E Verification Guide PDF
 ├── Guides/                               # 2VM_Setup_and_RedBlue_Attack_Guide.md
 └── Report/                               # Single consolidated Group 7 report folder (LaTeX + PDF + DOCX + Overleaf.zip)
     ├── CSE487_Track2_Final_Report_v10_placeholders.pdf
@@ -157,8 +144,8 @@ acme-pki-infrastructure/
 
 ## Group 7 (CSE487 Fall 2026)
 
-- **Pulok Akibuzzaman**
-- **Nusrat Aurna**
+- **Pulok Akibuzzaman** (`2023-3-60-051`)
+- **Nusrat Rahman Aurna** (`2023-3-60-057`)
 - **Tirtho Das**
 - **Faria Tasnim Era**
 - **Ibna Jiam**

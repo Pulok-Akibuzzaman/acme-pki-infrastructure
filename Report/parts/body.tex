@@ -130,6 +130,8 @@ The specification warns of voice-cloned ``managing director'' calls, deepfake vi
 % ============================================================================
 \section{Security Design}\label{sec:design}
 % ============================================================================
+\noindent\emph{Note (CEP EP1):} Table~\ref{tab:ep1bounds} in Appendix~\ref{app:reqmap} summarizes the first-principles reason why each control works and its explicit failure boundaries.
+
 \subsection{CA Hierarchy}\label{sec:pki}
 \diagram[0.86\linewidth]{pki.png}{Two-tier hierarchy: an offline root signs three online issuing CAs; each certificate type has its own profile and purpose.}
 The root (RSA~4096, AES-256 key, 10 years) signs only issuing CAs and a 180-day root CRL, then leaves the server. The issuing CAs carry \texttt{pathlen:0}, so a leaked issuing-CA key can sign leaf certificates but never another CA; the root revokes that one CA and every certificate under it then fails. \textit{Why it works:} the most valuable key is never on a networked machine, and the damage of any online key is bounded.
@@ -281,7 +283,7 @@ Certificate details (subjects, extensions, validity) are printed by the commands
 % ============================================================================
 \section{Testing}\label{sec:tests}
 % ============================================================================
-TC-01 to TC-16 were run from the Client VM with \texttt{viva\_demo.sh} and \path{Verification/test_cse487_end_to_end.sh}; TC-17 to TC-22 come from the TLS scan and the red vs.\ blue exercise. Evidence figures are in this section or Appendix~\ref{app:evidence}.
+TC-01 to TC-16 were run from the Client VM with \texttt{viva\_demo.sh} and manual OpenSSL/Nmap/\texttt{hping3} verification; TC-17 to TC-22 come from the TLS policy scan (\texttt{RB-04}) and the automated 2-VM red vs.\ blue exercise. Evidence figures are in this section or Appendix~\ref{app:evidence}.
 
 \begingroup\small
 \begin{longtable}{@{}L{1.15cm}L{0.95cm}L{1.35cm}L{4.1cm}L{2.85cm}L{1.6cm}L{1.9cm}@{}}
@@ -307,7 +309,7 @@ TC-14 & R9 & T-08 & WebCrypto key generation & no network request & \fillin{} & 
 TC-15 & --- & T-10 & Lockout and ownership & locked; HTTP 403 & \fillin{} & Fig.~\ref{fig:S43} \\
 TC-16 & --- & T-11 & SSH 22/3000, Nmap, Suricata & 22 closed; alerts & \fillin{} & Fig.~\ref{fig:S16}, \ref{fig:S19} \\
 TC-17 & R5 & T-04 & Weak cipher suites & refused & \fillin{} & Fig.~\ref{fig:S30} \\
-TC-18 & R5 & T-04 & TLS policy scan & nothing below policy & \fillin{} & Fig.~\ref{fig:S31} \\
+TC-18 & R5 & T-04 & TLS policy scan (\texttt{RB-04} / OpenSSL) & nothing below policy & \fillin{} & Fig.~\ref{fig:S31} \\
 TC-19 & R8 & T-07 & Content appended after signing & TAMPERED & \fillin{} & Fig.~\ref{fig:S59} \\
 TC-20 & R8 & T-07 & Look-alike CA signature & UNTRUSTED & \fillin{} & Fig.~\ref{fig:S59} \\
 TC-21 & R13 & T-09 & Deepfake revoke; shortcut attempts & parked; refused & \fillin{} & Fig.~\ref{fig:S44} \\
@@ -415,7 +417,7 @@ Legal change & rules under the PDP Act 2026 or CCA changes & map each new duty t
 \midrule\endfirsthead
 \toprule\textbf{Date} & \textbf{Member} & \textbf{What was new} & \textbf{How we learned it} & \textbf{Principle} & \textbf{Evidence} \\\midrule\endhead
 \fillin{Week 3} & Pulok Akibuzzaman & key usage, EKU \& 2-VM split-DNS & RFC 5280; lab trials & least privilege for certificates & TC-03, TC-07 \\
-\fillin{Week 5} & Nusrat Aurna & OCSP stapling, fail-open vs.\ closed & RFC 6960; Apache docs & fail safe for critical paths & D-02, TC-08 \\
+\fillin{Week 5} & Nusrat Rahman Aurna & OCSP stapling, fail-open vs.\ closed & RFC 6960; Apache docs & fail safe for critical paths & D-02, TC-08 \\
 \fillin{Week 7} & Tirtho Das & why mTLS refusals had no reason in logs \& Red/Blue & Apache \texttt{ssl:info}; \texttt{blue\_team.py} & make controls observable & Fig.~\ref{fig:S33}, E-23 \\
 \fillin{Week 9} & Faria Tasnim Era & PAdES vs.\ detached signatures & ETSI EN 319 142; pyHanko & evidence must travel with data & D-05, TC-11 \\
 \fillin{Week 11} & Ibna Jiam & shared PIN is not two people \& WebCrypto CSR & role-play tests; W3C WebCrypto & separation of duties & TC-13, TC-14, TC-21 \\
@@ -454,11 +456,11 @@ bdlaws.minlaw.gov.bd; press reports & law & legal analysis & official texts & 20
 \textbf{Member} & \textbf{ID} & \textbf{Main contributions} \\
 \midrule\endfirsthead
 \toprule\textbf{Member} & \textbf{ID} & \textbf{Main contributions} \\\midrule\endhead
-Pulok Akibuzzaman & {\fillin{ID}} & Server PKI hierarchy (\texttt{setup\_server.sh}), BIND9, Apache TLS/mTLS, SSH:3000, Command Hub website \& integration (20\%) \\
-Nusrat Aurna & {\fillin{ID}} & Client split-DNS (\texttt{setup\_client.sh}), trust stores, live OCSP, \texttt{step-ca} ACME \& E2E verification (20\%) \\
-Tirtho Das & {\fillin{ID}} & 2-VM Red vs.\ Blue exercise (\texttt{setup\_attacker.sh}, \texttt{make\_red\_kit.sh}, \texttt{blue\_team.py}, SOC), UFW/Suricata \& Purple report (20\%) \\
-Faria Tasnim Era & {\fillin{ID}} & STRIDE threat model, attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Bangladeshi Legal \& Ethical analysis (20\%) \\
-Ibna Jiam & {\fillin{ID}} & CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, \texttt{pki-approval} AI guard, Standards gaps, Adaptation \& Report (20\%) \\
+Pulok Akibuzzaman & 2023-3-60-051 & Server PKI hierarchy (\texttt{setup\_server.sh}), BIND9, Apache TLS/mTLS, SSH:3000, Command Hub website \& integration (20\%) \\
+Nusrat Rahman Aurna & 2023-3-60-057 & Client split-DNS (\texttt{setup\_client.sh}), trust stores, live OCSP, \texttt{step-ca} ACME \& \texttt{viva\_demo.sh} verification (20\%) \\
+Tirtho Das & {\fillin{202X-X-60-XXX}} & 2-VM Red vs.\ Blue exercise (\texttt{setup\_attacker.sh}, \texttt{make\_red\_kit.sh}, \texttt{blue\_team.py}, SOC), UFW/Suricata \& Purple report (20\%) \\
+Faria Tasnim Era & {\fillin{202X-X-60-XXX}} & STRIDE threat model, attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Bangladeshi Legal \& Ethical analysis (20\%) \\
+Ibna Jiam & {\fillin{202X-X-60-XXX}} & CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, \texttt{pki-approval} AI guard, Standards gaps, Adaptation \& Report (20\%) \\
 \bottomrule
 \end{longtable}
 \endgroup

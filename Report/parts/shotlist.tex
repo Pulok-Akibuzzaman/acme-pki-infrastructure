@@ -34,7 +34,7 @@ Save each screenshot as a PNG with exactly the file name below in the \texttt{sh
 \texttt{S28.png} & \texttt{curl -sI http://dhrubotara.test/} showing 302 Found and the https Location. & Fig.~\ref{fig:S28} & \tick \\
 \texttt{S29.png} & \texttt{curl -sI https://portal.dhrubotara.test/} showing Strict-Transport-Security. & Fig.~\ref{fig:S29} & \tick \\
 \texttt{S30.png} & Client or Attacker VM: the four commands above, each ending with a handshake failure / alert (no ``Cipher is'' line with a real cipher). & Fig.~\ref{fig:S30} & \tick \\
-\texttt{S31.png} & Output of \texttt{tls\_policy\_scan.sh}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, the list of accepted suites (all ``in policy''), and the final line ``RESULT: PASS --- nothing below policy accepted''. & Fig.~\ref{fig:S31} & \tick \\
+\texttt{S31.png} & Output of \texttt{red\_team.py --only RB-04} (TLS policy scan): tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, only policy suites accepted, and final PASS status. & Fig.~\ref{fig:S31} & \tick \\
 \texttt{S32.png} & Client VM: \texttt{viva\_demo.sh} option 3 output --- valid upload accepted, then the five attack certificates each rejected. & Fig.~\ref{fig:S32} & \tick \\
 \texttt{S33.png} & Server VM: \texttt{sudo grep AH02276 /var/log/apache2/error.log | tail} showing errors 10, 19/20, 23 and 26. & Fig.~\ref{fig:S33} & \tick \\
 \texttt{S34.png} & Server VM: \texttt{ls -l /var/www/upload/received} before and after, and \texttt{tail /var/log/dhrubotara-upload.log}. & Fig.~\ref{fig:S34} & \tick \\
@@ -57,14 +57,14 @@ Save each screenshot as a PNG with exactly the file name below in the \texttt{sh
 \texttt{S51.png} & Server VM: \texttt{lsattr} showing the \texttt{a} flag and \texttt{sed -i} failing with ``Operation not permitted''. & Fig.~\ref{fig:S51} & \tick \\
 \texttt{S52.png} & The \texttt{blue\_team.py --once} run on the edited copy printing CRITICAL AUDIT\_CHAIN\_BROKEN. & Fig.~\ref{fig:S52} & \tick \\
 \texttt{S53.png} & Client VM: \texttt{viva\_demo.sh} option 2 and \texttt{step certificate inspect --short} showing a 5-minute validity. & Fig.~\ref{fig:S53} & \tick \\
-\texttt{S54.png} & Output of \texttt{acme\_renewal\_probe.sh}: several ``serving certificate serial \ldots'' lines and the final ``requests ok=\ldots{} failed=0 renewals\_seen=\ldots{} RESULT: PASS''. & Fig.~\ref{fig:S54} & \tick \\
+\texttt{S54.png} & Output of \texttt{step ca renew} + \texttt{curl} loop showing rotated certificate serials and zero failed HTTP requests. & Fig.~\ref{fig:S54} & \tick \\
 \texttt{S55.png} & Attacker VM terminal during \texttt{red\_team.py --interactive}: several scenarios with ``BLOCKED $\rightarrow$ CONTROL HELD'' in green, and the final ``N/N attacks stopped by the controls'' line. & Fig.~\ref{fig:S55} & \tick \\
 \texttt{S56.png} & Client VM Firefox at https://dhrubotara.test/soc/ during the campaign: KPI tiles, live feed with severity chips and test IDs, the attacker panel showing CONTAINED, and control health. & Fig.~\ref{fig:S56} & \tick \\
 \texttt{S57.png} & Coloured detection lines with test IDs and a RESPONSE CONTAINED line. & Fig.~\ref{fig:S57} & \tick \\
 \texttt{S58.png} & Server VM: \texttt{insider\_drill.sh} printing ``REVOKED $\rightarrow$ CONTROL HELD detected and revoked in X s; on published CRL: yes''. & Fig.~\ref{fig:S58} & \tick \\
 \texttt{S59.png} & \texttt{exercise\_report.html} in a browser: KPI row and the scenario table with PASS results. & Fig.~\ref{fig:S59} & \tick \\
 \texttt{S60.png} & Attacker VM after containment: \texttt{red\_team.py --only RB-08} now reporting CONTAINED (server unreachable); Server VM \texttt{sudo ufw status numbered} showing the DENY rule for 192.168.56.5. & Fig.~\ref{fig:S60} & \tick \\
-\texttt{S61.png} & Client VM: end of \texttt{Verification/test\_cse487\_end\_to\_end.sh} showing the 10 check groups passing and the path of the saved log file. & Fig.~\ref{fig:S61} & \tick \\
+\texttt{S61.png} & Client VM: \texttt{viva\_demo.sh} and OpenSSL/OCSP/mTLS verification summary passing all checks. & Fig.~\ref{fig:S61} & \tick \\
 \texttt{S62.png} & Client VM: \texttt{sudo nmap -sS -sV 192.168.56.3} listing the ports above; 22 absent. & Fig.~\ref{fig:S62} & \tick \\
 \texttt{S63.png} & Client VM: \texttt{-p-} result and \texttt{-sU -p 53} showing 53/udp open. & Fig.~\ref{fig:S63} & \tick \\
 \texttt{S64.png} & Wireshark on the Client VM, filter \texttt{ip.addr == 192.168.56.3 \&\& tls}. & Fig.~\ref{fig:S64} & \tick \\

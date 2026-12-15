@@ -72,7 +72,7 @@
       <div class="tabs" id="filter-tabs">
         <button type="button" class="tab active" data-mode="all">All Tests</button>
         <button type="button" class="tab" data-mode="sites">Dummy Websites &amp; SSL</button>
-        <button type="button" class="tab" data-mode="e2e">Automated E2E Script</button>
+        <button type="button" class="tab" data-mode="e2e">Viva Menu (viva_demo.sh)</button>
         <button type="button" class="tab" data-mode="tls">TLS, Downgrade &amp; Revocation</button>
         <button type="button" class="tab" data-mode="mtls">mTLS Upload (5 Attacks)</button>
         <button type="button" class="tab" data-mode="pdf">PDF Report Signing (R8)</button>
@@ -124,20 +124,14 @@
           ]
         },
         {
-          title: 'Automated 10-Step End-to-End Audit Script (Client VM)',
-          subtitle: 'Runs all checks automatically and saves timestamped report in ~/client-certs/logs/',
+          title: 'Client Interactive Viva Menu (viva_demo.sh)',
+          subtitle: 'Installed on Client VM by Client/setup_client.sh',
           items: [
             {
               mode: 'e2e',
-              label: 'Run Full E2E Audit Script Directly from GitHub (main)',
-              note: 'Tests DNS, CA chain, TLS 1.2/1.3, HSTS, Downgrade, mTLS, PDF Signing, ACME, OCSP/CRL, Firewall',
-              cmd: `bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh)`
-            },
-            {
-              mode: 'e2e',
-              label: 'Non-Interactive Batch Audit Run',
-              note: 'Skips prompts and tests against ' + c.domain,
-              cmd: `DOMAIN="${c.domain}" SERVER_IP="${c.serverIp}" CLIENT_IP="${c.clientIp}" SSH_PORT="${c.sshPort}" bash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Verification/test_cse487_end_to_end.sh) <<< $'\\n\\n\\n\\nN\\n'`
+              label: 'Open Interactive 13-Option Client Viva Demo Menu',
+              note: 'Tests DNS/TLS, 5-min ACME, mTLS 5-attacks, OCSP, PDF verify, Wireshark, ECC/RSA, Nmap & hping3',
+              cmd: `~/client-certs/viva_demo.sh`
             }
           ]
         },
@@ -159,9 +153,9 @@
             },
             {
               mode: 'tls',
-              label: 'Run Full TLS Policy Scan (Tests/tls_policy_scan.sh — RB-04 / TC-18)',
-              note: 'Tests all protocols and ~90 cipher suites; expects RESULT: PASS',
-              cmd: `ROOT_CA=~/client-certs/RootCA.pem bash ~/acme-pki-infrastructure/Tests/tls_policy_scan.sh portal.${c.domain} ${c.serverIp}`
+              label: 'Run Full TLS Policy Scan (red_team.py --only RB-04 / TC-18)',
+              note: 'Tests all protocols and ~90 cipher suites against policy',
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-04`
             },
             {
               mode: 'tls',

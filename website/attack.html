@@ -28,7 +28,7 @@
     <div class="page-head">
       <div>
         <h1>Attack Commands (Red Team — 2-VM Client/Attacker VM)</h1>
-        <p>Copy-paste <strong>One-Line Commands</strong> and <strong>Manual Step-by-Step Commands</strong> for <code>setup_attacker.sh</code>, <code>red_team.py</code>, <code>tls_policy_scan.sh</code>, <code>acme_renewal_probe.sh</code>, Nmap, and <code>hping3</code>.</p>
+        <p>Copy-paste <strong>One-Line Commands</strong> and <strong>Manual Step-by-Step Commands</strong> for <code>setup_attacker.sh</code>, <code>red_team.py</code> (all 18 scenarios + TLS scan), ACME probe, Nmap, and <code>hping3</code>.</p>
       </div>
       <span class="badge amber">Run on Client VM (192.168.56.4) &rarr; Target: 192.168.56.3</span>
     </div>
@@ -81,7 +81,7 @@
         <button type="button" class="tab" data-mode="quick">One-Line Commands</button>
         <button type="button" class="tab" data-mode="manual">Manual Step-by-Step</button>
         <button type="button" class="tab" data-mode="campaign">18-Scenario Campaign</button>
-        <button type="button" class="tab" data-mode="scans">TLS Scan, Probes &amp; Nmap (.sh)</button>
+        <button type="button" class="tab" data-mode="scans">TLS Scan, Probes &amp; Nmap</button>
         <button type="button" class="tab" data-mode="reset">Cleanup</button>
       </div>
     </div>
@@ -178,14 +178,14 @@
           ]
         },
         {
-          title: '4. Security Scans, Probes & Manual Attack Tests (.sh + CLI)',
-          subtitle: 'One-line + manual commands for Tests/tls_policy_scan.sh, Tests/acme_renewal_probe.sh, Nmap, and hping3',
+          title: '4. Security Scans, Probes & Manual Attack Tests',
+          subtitle: 'One-line + manual commands for RB-04 TLS policy scan, ACME probe, Nmap, and hping3',
           items: [
             {
               mode: 'scans',
-              label: 'One-Line: Full ~90-Suite TLS Policy Scan (Tests/tls_policy_scan.sh — RB-04 / TC-18)',
+              label: 'One-Line: Full ~90-Suite TLS Policy Scan (red_team.py --only RB-04 / TC-18)',
               note: 'Proves TLS 1.0/1.1 & weak ciphers fail while only ECDHE-AEAD + TLS 1.3 pass',
-              cmd: `ROOT_CA=~/client-certs/RootCA.pem bash ~/acme-pki-infrastructure/Tests/tls_policy_scan.sh portal.${c.domain} ${c.serverIp}`
+              cmd: `~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --only RB-04`
             },
             {
               mode: 'scans',
@@ -195,9 +195,9 @@
             },
             {
               mode: 'scans',
-              label: 'One-Line & Manual: ACME Renewal Probe (Tests/acme_renewal_probe.sh)',
-              note: 'Continuously curls acme-demo.' + c.domain + ' to confirm zero dropped requests during live renewal',
-              cmd: `# One-line script:\nbash ~/acme-pki-infrastructure/Tests/acme_renewal_probe.sh 12\n# Manual probe loop:\nfor i in $(seq 1 12); do curl -fsS -o /dev/null -w "probe $i: HTTP %{http_code} serial=" "https://acme-demo.${c.domain}/"; openssl s_client -connect ${c.serverIp}:443 -servername acme-demo.${c.domain} </dev/null 2>/dev/null | openssl x509 -noout -serial; sleep 5; done`
+              label: 'Manual: ACME Renewal Zero-Drop Probe Loop (step ca renew + curl)',
+              note: 'Continuously curls portal/ACME endpoint to verify zero dropped requests during renewal',
+              cmd: `for i in $(seq 1 12); do curl -fsS -o /dev/null -w "probe $i: HTTP %{http_code} serial=" "https://portal.${c.domain}/"; openssl s_client -connect ${c.serverIp}:443 -servername portal.${c.domain} </dev/null 2>/dev/null | openssl x509 -noout -serial; sleep 5; done`
             },
             {
               mode: 'scans',

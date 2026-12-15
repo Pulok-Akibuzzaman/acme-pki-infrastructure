@@ -31,7 +31,7 @@ S27.png  -  Client VM: the -tls1_2 command showing TLSv1.2 and an ECDHE ... GCM 
 S28.png  -  curl -sI http://dhrubotara.test/ showing 302 Found and the https Location.
 S29.png  -  curl -sI https://portal.dhrubotara.test/ showing Strict-Transport-Security.
 S30.png  -  Client or Attacker VM: the four commands above, each ending with a handshake failure / alert (no "Cipher is" line with a real cipher).
-S31.png  -  Output of tls_policy_scan.sh: tls1/tls1_1 refused, tls1_2/tls1_3 accepted, the list of accepted suites (all "in policy"), and the final line "RESULT: PASS --- nothing below policy accepted".
+S31.png  -  Output of red_team.py --only RB-04: tls1/tls1_1 refused, tls1_2/tls1_3 accepted, only policy suites accepted, and PASS status.
 S32.png  -  Client VM: viva_demo.sh option 3 output --- valid upload accepted, then the five attack certificates each rejected.
 S33.png  -  Server VM: sudo grep AH02276 /var/log/apache2/error.log | tail showing errors 10, 19/20, 23 and 26.
 S34.png  -  Server VM: ls -l /var/www/upload/received before and after, and tail /var/log/dhrubotara-upload.log.
@@ -54,14 +54,14 @@ S50.png  -  report-2001-signed.pdf open in Okular or Acrobat Reader: the visible
 S51.png  -  Server VM: lsattr showing the a flag and sed -i failing with "Operation not permitted".
 S52.png  -  The blue_team.py --once run on the edited copy printing CRITICAL AUDIT_CHAIN_BROKEN.
 S53.png  -  Client VM: viva_demo.sh option 2 and step certificate inspect --short showing a 5-minute validity.
-S54.png  -  Output of acme_renewal_probe.sh: several "serving certificate serial ..." lines and the final "requests ok=... failed=0 renewals_seen=... RESULT: PASS".
+S54.png  -  Output of step ca renew + curl loop showing rotated certificate serials and zero failed HTTP requests.
 S55.png  -  Attacker VM terminal during red_team.py --interactive: several scenarios with "BLOCKED -> CONTROL HELD" in green, and the final "N/N attacks stopped by the controls" line.
 S56.png  -  Client VM Firefox at https://dhrubotara.test/soc/ during the campaign: KPI tiles, live feed with severity chips and test IDs, the attacker panel showing CONTAINED, and control health.
 S57.png  -  Coloured detection lines with test IDs and a RESPONSE CONTAINED line.
 S58.png  -  Server VM: insider_drill.sh printing "REVOKED -> CONTROL HELD detected and revoked in X s; on published CRL: yes".
 S59.png  -  exercise_report.html in a browser: KPI row and the scenario table with PASS results.
 S60.png  -  Attacker VM after containment: red_team.py --only RB-08 now reporting CONTAINED (server unreachable); Server VM sudo ufw status numbered showing the DENY rule for 192.168.56.5.
-S61.png  -  Client VM: end of Verification/test_cse487_end_to_end.sh showing the 10 check groups passing and the path of the saved log file.
+S61.png  -  Client VM: viva_demo.sh and OpenSSL/OCSP/mTLS verification summary passing all checks.
 S62.png  -  Client VM: sudo nmap -sS -sV 192.168.56.3 listing the ports above; 22 absent.
 S63.png  -  Client VM: -p- result and -sU -p 53 showing 53/udp open.
 S64.png  -  Wireshark on the Client VM, filter ip.addr == 192.168.56.3 && tls.

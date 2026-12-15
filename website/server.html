@@ -248,24 +248,6 @@
               label: 'RootCA/root_ceremony.sh — Offline Root CA Ceremony (Export, Import, Root CRL)',
               note: 'Moves AES-256 rootca.key off Server VM to an air-gapped Root VM (no network adapter)',
               cmd: `# Check Root key status on Server VM:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh status\n# Export Root CA bundle to VirtualBox shared folder & shred key from Server:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh export-from-server /media/sf_root-transfer\n# On powered-off/isolated Root CA VM:\nsudo bash RootCA/root_ceremony.sh import /media/sf_root-transfer/rootca-transfer-*.tar\nsudo bash RootCA/root_ceremony.sh gen-crl\n# Back on Server VM — install signed rootca.crl:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh install-crl /media/sf_root-transfer/rootca.crl`
-            },
-            {
-              mode: 'addons',
-              label: 'Server/fix_must_staple.sh — Re-Issue Wildcard Cert With OCSP Must-Staple',
-              note: 'Adds tlsfeature = status_request to wildcard-' + c.domain + '.crt and reloads Apache',
-              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && bash Server/fix_must_staple.sh\n\n# Manual verification:\nopenssl x509 -in /etc/ssl/certs/wildcard-${c.domain}-chain.pem -noout -text | grep -A2 "TLS Feature"`
-            },
-            {
-              mode: 'addons',
-              label: 'Extensions/acme_autorenew.sh — Extension X1 Zero-Downtime ACME Auto-Renewal',
-              note: 'Runs step ca renew --daemon on acme-demo.' + c.domain,
-              cmd: `# One-Line:\ncd ~/acme-pki-infrastructure && bash Extensions/acme_autorenew.sh\n\n# Manual verification:\nsudo systemctl status dhrubotara-acme-renew --no-pager`
-            },
-            {
-              mode: 'addons',
-              label: 'Deploy/deploy_site.sh & set-repo.sh — Dynamic Site Deploy & Fork URL Updater',
-              note: 'Creates ~/deploy_site.sh for custom sites; set-repo.sh rewrites GitHub links if forked',
-              cmd: `# Create ~/deploy_site.sh and run it:\ncd ~/acme-pki-infrastructure && bash Deploy/deploy_site.sh && ~/deploy_site.sh\n\n# Only if you fork this repo to your own GitHub username/repo:\nbash ~/acme-pki-infrastructure/set-repo.sh <your-github-user>/<your-repo>`
             }
           ]
         },
