@@ -208,7 +208,7 @@ function titlePage() {
     borders: cellBorders(none), children: [new Paragraph({ spacing: { after: 20 }, children: [fill(h)] })] })) }));
   const members = new Table({ width: { size: 4400, type: WidthType.DXA }, columnWidths: [2400, 2000], borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none }, rows: memberRows });
   const leftCol = [new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: "Submitted To", bold: true, font: FONT, size: 26 })] }),
-    new Paragraph({ spacing: { after: 20 }, children: [fill("Instructor name")] }), new Paragraph({ spacing: { after: 20 }, children: [fill("Designation")] }),
+    new Paragraph({ spacing: { after: 20 }, children: [new TextRun({ text: "Rashedul Amin Tuhin", font: FONT, size: 22 })] }), new Paragraph({ spacing: { after: 20 }, children: [fill("Designation")] }),
     ...["Department of Computer Science and Engineering", "East West University", "Dhaka, Bangladesh"].map((s) => new Paragraph({ spacing: { after: 20 }, children: [t(s)] }))];
   const rightCol = [new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 80 }, children: [new TextRun({ text: "Submitted By", bold: true, font: FONT, size: 26 })] }), members];
   const sub = new Table({ width: { size: TEXT_W, type: WidthType.DXA }, columnWidths: [4800, TEXT_W - 4800],
