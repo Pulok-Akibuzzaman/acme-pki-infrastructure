@@ -6,9 +6,9 @@ S02.png  -  Terminal on the Server VM: hostnamectl showing hostname server, OS a
 S03.png  -  ip address showing the NAT interface and the host-only interface with 192.168.56.3.
 S04.png  -  End of setup_server.sh: the green completion banner and the line "Secrets saved to /root/dhrubotara-lab-secrets.txt (root only)". Do NOT show the file's contents.
 S05.png  -  Client VM terminal: hostnamectl + ip address showing 192.168.56.4.
-S06.png  -  Attacker VM terminal: hostnamectl + ip address showing 192.168.56.5.
+S06.png  -  Attacker/Client VM terminal: hostnamectl + ip address showing 192.168.56.4 (2-VM) or 192.168.56.5 (3-VM) with ~/redblue/attacker/ ready.
 S07.png  -  Client VM: ping -c 4 192.168.56.3.
-S08.png  -  Attacker VM: ping -c 4 192.168.56.3.
+S08.png  -  Attacker/Client VM: ping -c 4 192.168.56.3.
 S09.png  -  Server VM: named-checkconf (no output) and both named-checkzone commands returning "OK".
 S10.png  -  Client VM: dig portal.dhrubotara.test +short, dig upload.dhrubotara.test +short, dig -x 192.168.56.3 +short.
 S11.png  -  Client VM: dig google.com +short returning public addresses.
@@ -60,7 +60,7 @@ S56.png  -  Client VM Firefox at https://dhrubotara.test/soc/ during the campaig
 S57.png  -  Coloured detection lines with test IDs and a RESPONSE CONTAINED line.
 S58.png  -  Server VM: insider_drill.sh printing "REVOKED -> CONTROL HELD detected and revoked in X s; on published CRL: yes".
 S59.png  -  exercise_report.html in a browser: KPI row and the scenario table with PASS results.
-S60.png  -  Attacker VM after containment: red_team.py --only RB-08 now reporting CONTAINED (server unreachable); Server VM sudo ufw status numbered showing the DENY rule for 192.168.56.5.
+S60.png  -  Attacker/Client VM after containment (or 3rd Attacker VM .5): red_team.py --only RB-08 reporting CONTAINED (server unreachable); Server VM sudo ufw status numbered showing the DENY rule for the attacker IP. See Guides/SCREENSHOT_CAPTURE_GUIDE.txt for the 2-VM allowlist note.
 S61.png  -  Client VM: viva_demo.sh and OpenSSL/OCSP/mTLS verification summary passing all checks.
 S62.png  -  Client VM: sudo nmap -sS -sV 192.168.56.3 listing the ports above; 22 absent.
 S63.png  -  Client VM: -p- result and -sU -p 53 showing 53/udp open.

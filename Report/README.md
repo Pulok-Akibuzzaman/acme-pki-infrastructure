@@ -1,4 +1,4 @@
-# Final Report (LaTeX + PDF) — CSE487 Track 2, Group 7 (v10)
+# Final Report (LaTeX + PDF) — CSE487 Track 2, Section 2, Group 7 (v10)
 
 The main body follows the 16 sections of specification §11.1 in order and uses the templates A1–A9.
 

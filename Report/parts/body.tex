@@ -157,7 +157,7 @@ Only names under \texttt{.test} are allowed. Subscribers generate keys on their 
 \subsection{TLS for the Portal and Upload Service (R5)}\label{sec:tls}
 Apache allows only TLS~1.3 and TLS~1.2 with ECDHE key exchange and AEAD ciphers (AES-GCM, ChaCha20-Poly1305), sends HSTS for one year, serves the full chain, staples OCSP and redirects HTTP to HTTPS (only \path{/crl/} and the ACME challenge path stay on HTTP). TLS~1.2 is kept for clients that cannot yet do 1.3; every allowed suite is forward-secret. \textbf{Old branch PC (D-01):} the TLS~1.0 PC is \emph{not} allowed to weaken the server; it sits behind a local TLS~1.3 proxy until it is replaced. \textit{Why it works:} an attacker cannot negotiate down to a broken version or suite, which the policy scan confirms (TC-18).
 
-\shotpair[4.5cm]{S26}{TLS~1.3, verify code 0, OCSP stapled.}{Client VM: the \texttt{-tls1\_3 -status} command showing TLSv1.3, the cipher, ``Verify return code: 0 (ok)'' and ``OCSP Response Status: successful''.}{S31}{TLS scan: nothing below the policy accepted.}{Output of \texttt{tls\_policy\_scan.sh}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, the list of accepted suites (all ``in policy''), and the final line ``RESULT: PASS --- nothing below policy accepted''.}
+\shotpair[4.5cm]{S26}{TLS~1.3, verify code 0, OCSP stapled.}{Client VM: the \texttt{-tls1\_3 -status} command showing TLSv1.3, the cipher, ``Verify return code: 0 (ok)'' and ``OCSP Response Status: successful''.}{S31}{TLS scan: nothing below the policy accepted.}{Output of \texttt{red\_team.py --only RB-04}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, only policy suites accepted, and final PASS status.}
 
 \subsection{Mutual TLS for Branch Uploads (R6)}\label{sec:mtls}
 \texttt{upload.dhrubotara.test} uses \texttt{SSLVerifyClient require} with the lab chain and \texttt{SSLCARevocationCheck chain} against a local CRL bundle, so the TLS layer rejects a bad certificate before any application code runs; the PHP handler then requires the \texttt{clientAuth} purpose. \texttt{LogLevel ssl:info} records the reason for every refusal.
@@ -451,7 +451,7 @@ bdlaws.minlaw.gov.bd; press reports & law & legal analysis & official texts & 20
 
 \begingroup\small
 \begin{longtable}{@{}L{3.4cm}L{2.6cm}L{7.2cm}L{1.1cm}@{}}
-\caption{Group 7: Who did what --- equal 20\% contribution per member (add remaining Student IDs before submission).}\label{tab:contrib}\\
+\caption{Section 2, Group 7: Who did what --- equal 20\% contribution per member (add remaining Student IDs before submission).}\label{tab:contrib}\\
 \toprule
 \textbf{Member} & \textbf{ID} & \textbf{Main contributions} & \textbf{Share} \\
 \midrule\endfirsthead

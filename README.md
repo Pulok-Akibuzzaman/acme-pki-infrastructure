@@ -1,4 +1,4 @@
-# ACME PKI Infrastructure — CSE487 Track 2 (Group 7)
+# ACME PKI Infrastructure — CSE487 Track 2 (Section 2, Group 7)
 
 A complete **2-VM PKI, TLS/mTLS, Signed PDF, and Red vs. Blue Security Lab** for **Dhrubotara Diagnostics** (Server VM `192.168.56.3` + Client/Attacker VM `192.168.56.4`, plus optional powered-off Root CA VM).
 

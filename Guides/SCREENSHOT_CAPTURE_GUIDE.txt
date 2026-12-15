@@ -1,0 +1,453 @@
+================================================================================
+CSE487 MINI PROJECT (SECTION 2, GROUP 7) — SCREENSHOT CAPTURE GUIDELINE (S01.png – S65.png)
+Dhrubotara Lab PKI & Automated Red vs. Blue Framework
+================================================================================
+
+Purpose
+-------
+Follow this step-by-step guide to capture all 65 screenshots (S01.png .. S65.png)
+for the final LaTeX report (`Report/CSE487_Track2_Final_Report_v10_placeholders.pdf`).
+
+How filenames map into the report:
+- Every file MUST be saved as a PNG named EXACTLY `S01.png` .. `S65.png`.
+- Place all PNG files into: `Report/shots/` (right next to `Report/main.tex`).
+- When you send the PNGs or drop them into `Report/shots/` and recompile,
+  each dashed placeholder box in the PDF automatically shows your real screenshot.
+
+--------------------------------------------------------------------------------
+STRICT RULES BEFORE YOU START (READ CAREFULLY)
+--------------------------------------------------------------------------------
+1. NEVER show passwords, passphrases, or private keys:
+   - For S04, show ONLY the green completion banner and the line:
+     `Secrets saved to /root/dhrubotara-lab-secrets.txt (root only)`
+   - NEVER `cat` or photograph `/root/dhrubotara-lab-secrets.txt`, `.key` files,
+     or typed passwords in terminal prompts.
+2. NEVER fake, edit, or crop away failures when testing fails:
+   - Take every screenshot cleanly on your own VirtualBox VMs (`server` 192.168.56.3,
+     `client` 192.168.56.4, and Offline `Root CA` VM with no network adapter).
+3. Custom domain note:
+   - Commands below use `dhrubotara.test` (default).
+   - If you installed with a custom domain (e.g., `pulok.test` via `DOMAIN=pulok.test`),
+     replace `dhrubotara.test` with your chosen `.test` domain in the commands/URLs.
+4. 2-VM vs. 3-VM setup note (S06, S08, S60):
+   - In the standard 2-VM setup (Server `192.168.56.3` + Client/Attacker `192.168.56.4`),
+     the Client VM also runs `setup_attacker.sh` and `red_team.py`.
+   - For S06 and S08: if using 2 VMs, capture your Client/Attacker VM (`192.168.56.4`)
+     after running `RedBlue/attacker/setup_attacker.sh` (showing attacker tools ready).
+     If using an optional 3rd Attacker VM (`192.168.56.5`), capture `.5` there.
+5. Image format & readability:
+   - Save as `.png` (not `.jpg`), high enough resolution that terminal text is readable.
+   - Maximize terminal width (`>= 100 columns`) so long commands/tables do not wrap messily.
+
+================================================================================
+PHASE 1 — VIRTUALBOX & BASE NETWORKING (S01 – S08)
+================================================================================
+
+[S01.png]  Where: Host PC (VirtualBox Manager window)
+  What to show:
+    - Main VirtualBox Manager listing your VMs (`Server`, `Client` [and optional `Attacker`], `Root CA`),
+      plus `Settings -> Network` showing Adapter 1 = NAT and Adapter 2 = Host-only for Server/Client,
+      AND `Root CA` VM Settings -> Network showing NO network adapters enabled.
+
+[S02.png]  Where: Server VM terminal (`192.168.56.3`)
+  Command:
+    hostnamectl
+  What to show: Hostname `server`, Peppermint OS (Debian 13 Trixie base), Linux 6.12 kernel.
+
+[S03.png]  Where: Server VM terminal (`192.168.56.3`)
+  Command:
+    ip address
+  What to show: Both the NAT interface (`enp0s3`) and Host-Only interface (`enp0s8`) showing `192.168.56.3/24`.
+
+[S04.png]  Where: Server VM terminal (`192.168.56.3`)
+  Command (end of setup):
+    sudo bash Server/setup_server.sh
+  What to show: The final green completion banner AND the line:
+    `Secrets saved to /root/dhrubotara-lab-secrets.txt (root only)`
+  Reminder: Do NOT print or show the contents of `/root/dhrubotara-lab-secrets.txt`.
+
+[S05.png]  Where: Client VM terminal (`192.168.56.4`)
+  Command:
+    hostnamectl && ip address
+  What to show: Hostname `client` and Host-Only IP `192.168.56.4/24`.
+
+[S06.png]  Where: Attacker VM (`.5`) OR Client/Attacker VM (`.4` in 2-VM mode)
+  Command (after `RedBlue/attacker/setup_attacker.sh`):
+    hostnamectl && ip address && ls -la ~/redblue/attacker/
+  What to show: Hostname/IP (`.4` in 2-VM mode or `.5` if using separate Attacker VM) and attacker scripts ready.
+
+[S07.png]  Where: Client VM terminal (`192.168.56.4`)
+  Command:
+    ping -c 4 192.168.56.3
+  What to show: 4 packets transmitted, 4 received, 0% packet loss.
+
+[S08.png]  Where: Attacker VM (`.5`) OR Client/Attacker VM (`.4`)
+  Command:
+    ping -c 4 192.168.56.3
+  What to show: Reachability from attacker role (`0% packet loss`).
+
+================================================================================
+PHASE 2 — DNS (BIND9), APACHE WEB SERVER & HARDENING (S09 – S19)
+================================================================================
+
+[S09.png]  Where: Server VM terminal
+  Commands:
+    sudo named-checkconf
+    sudo named-checkzone dhrubotara.test /etc/bind/db.dhrubotara.test
+    sudo named-checkzone 56.168.192.in-addr.arpa /etc/bind/db.192.168.56
+  What to show: `named-checkconf` produces no errors, and BOTH `named-checkzone` commands end with `OK`.
+
+[S10.png]  Where: Client VM terminal
+  Commands:
+    dig portal.dhrubotara.test +short
+    dig upload.dhrubotara.test +short
+    dig -x 192.168.56.3 +short
+  What to show: Forward queries return `192.168.56.3`; reverse PTR query returns `server.dhrubotara.test.`.
+
+[S11.png]  Where: Client VM terminal
+  Command:
+    dig google.com +short
+  What to show: Split DNS works — public domain resolves to real external IPs over NAT.
+
+[S12.png]  Where: Server VM terminal
+  Commands:
+    sudo apache2ctl configtest
+    sudo apache2ctl -S
+  What to show: `Syntax OK` and the list of virtual hosts (`dhrubotara.test`, `portal`, `doctor`, `upload`, `revoke-demo`, `local-demo.test`).
+
+[S13.png]  Where: Server VM terminal
+  Command:
+    grep www-data /etc/passwd
+  What to show: `www-data` account has `/usr/sbin/nologin` (service hardening).
+
+[S14.png]  Where: Client VM (Firefox)
+  URL:
+    https://dhrubotara.test/home.html
+  What to show: Page loaded cleanly with HTTPS padlock visible (no security warning).
+
+[S15.png]  Where: Server VM terminal
+  Command:
+    sudo ss -tlnp | grep ssh
+  What to show: SSH daemon listening ONLY on port `3000` (not `22`).
+
+[S16.png]  Where: Client VM terminal
+  Commands:
+    ssh <server_user>@192.168.56.3
+    ssh -p 3000 <server_user>@192.168.56.3
+  What to show: Default port `22` refused (`Connection refused`), then `-p 3000` succeeding / logging in.
+
+[S17.png]  Where: Server VM terminal
+  Command:
+    sudo ufw status verbose
+  What to show: `Status: active`, `Default: deny (incoming)`, and the 7 allow rules (53, 80, 443, 3000, 8888-8890, 9000).
+
+[S18.png]  Where: Server VM terminal
+  Command:
+    sudo suricata -T -c /etc/suricata/suricata.yaml
+  What to show: Configuration test passes cleanly (`Configuration provided was successfully loaded`).
+
+[S19.png]  Where: Client VM (trigger) + Server VM (log)
+  Commands:
+    # On Client VM: run viva_demo.sh and pick option 12 (rate-limited hping3, NO --flood)
+    ~/viva_demo.sh
+    # On Server VM:
+    sudo grep -E "1000001|1000002|1000003" /var/log/suricata/fast.log | tail -n 15
+  What to show: Suricata `fast.log` alerts containing SIDs `1000001`, `1000002`, and `1000003`.
+
+================================================================================
+PHASE 3 — PKI HIERARCHY & OFFLINE ROOT CEREMONY (S20 – S25)
+================================================================================
+
+[S20.png]  Where: Server VM terminal
+  Command:
+    openssl x509 -in ~/pki/rootca/certs/rootca.crt -noout -subject -issuer -dates -ext basicConstraints,keyUsage
+  What to show: Subject = Issuer (`Dhrubotara Lab Root CA`), 10-year validity, `CA:TRUE`, `Certificate Sign, CRL Sign`.
+
+[S21.png]  Where: Server VM terminal
+  Command:
+    for t in dv ov ev; do openssl verify -CAfile ~/pki/rootca/certs/rootca.crt ~/pki/${t}subca/certs/${t}subca.crt; done
+  What to show: Three `: OK` lines (for `dvsubca.crt`, `ovsubca.crt`, and `evsubca.crt`).
+
+[S22.png]  Where: Server VM terminal
+  Command:
+    openssl x509 -in ~/pki/dvsubca/certs/dvsubca.crt -noout -ext basicConstraints,crlDistributionPoints
+  What to show: `CA:TRUE, pathlen:0` and the HTTP `crlDistributionPoints` URL.
+
+[S23.png]  Where: Server VM terminal
+  Command:
+    sudo bash RootCA/root_ceremony.sh export-from-server
+  What to show: Printed bundle SHA-256 hash, typing `SHRED`, and confirmation that `rootca.key` was shredded/removed.
+
+[S24.png]  Where: Offline Root CA VM terminal (plus optionally VirtualBox Network tab showing no adapter)
+  Command:
+    sudo bash root_ceremony.sh import
+  What to show: `sha256sum -c` printing `OK` (bundle verified after USB/shared-folder transfer with no NIC attached).
+
+[S25.png]  Where: Server VM terminal (after ceremony)
+  Commands:
+    ls -la ~/pki/rootca/private/ || echo "Root private key is NOT on this machine (offline)"
+    for t in dv ov ev; do openssl verify -CAfile ~/pki/rootca/certs/rootca.crt ~/pki/${t}subca/certs/${t}subca.crt; done
+  What to show: Confirmation that the root private key is NOT on the Server VM, and all 3 Sub-CAs still verify `OK`.
+
+================================================================================
+PHASE 4 — HTTPS / TLS, mTLS UPLOADS, OCSP, CRL & EXPIRY (S26 – S39)
+================================================================================
+
+[S26.png]  Where: Client VM terminal
+  Command:
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1_3 -status < /dev/null | grep -E "Protocol|Cipher|Verify return|OCSP Response Status"
+  What to show: `Protocol : TLSv1.3`, AEAD cipher, `Verify return code: 0 (ok)`, and `OCSP Response Status: successful`.
+
+[S27.png]  Where: Client VM terminal
+  Command:
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 < /dev/null | grep -E "Protocol|Cipher|Verify return"
+  What to show: `Protocol : TLSv1.2`, an `ECDHE-...-GCM-...` cipher, and `Verify return code: 0 (ok)`.
+
+[S28.png]  Where: Client VM terminal
+  Command:
+    curl -sI http://dhrubotara.test/ | head -n 5
+  What to show: `HTTP/1.1 302 Found` with `Location: https://dhrubotara.test/`.
+
+[S29.png]  Where: Client VM terminal
+  Command:
+    curl -sI https://portal.dhrubotara.test/ | grep -i strict
+  What to show: `Strict-Transport-Security: max-age=...` header present.
+
+[S30.png]  Where: Client or Attacker VM terminal
+  Commands (run all 4 in one visible terminal):
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1   -cipher 'DEFAULT:@SECLEVEL=0' < /dev/null
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' < /dev/null
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 -cipher 'AES128-SHA:@SECLEVEL=0' < /dev/null
+    openssl s_client -connect portal.dhrubotara.test:443 -tls1_2 -cipher 'DES-CBC3-SHA:@SECLEVEL=0' < /dev/null
+  What to show: Every command failing with a TLS handshake failure / alert (no `Cipher is ...` negotiated).
+
+[S31.png]  Where: Client/Attacker VM terminal (after red-kit is extracted)
+  Command:
+    ~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --only RB-04
+  What to show: TLS 1.0/1.1 refused, TLS 1.2/1.3 accepted, only policy cipher suites accepted, and final `PASS` / `CONTROL HELD`.
+
+[S32.png]  Where: Client VM terminal
+  Command:
+    ~/viva_demo.sh   # Choose option 3 (mTLS branch upload test)
+  What to show: Valid branch client certificate upload accepted (`HTTP 200`), followed by all 5 attack certs rejected.
+
+[S33.png]  Where: Server VM terminal (right after S32)
+  Command:
+    sudo grep AH02276 /var/log/apache2/error.log /var/log/apache2/upload-ssl-error.log | tail -n 15
+  What to show: Apache SSL verify error codes `10` (expired), `19`/`20` (untrusted), `23` (revoked), and `26` (wrong EKU/purpose).
+
+[S34.png]  Where: Server VM terminal (before & after invalid mTLS attempts)
+  Commands:
+    ls -l /var/www/upload/received
+    tail -n 10 /var/log/dhrubotara-upload.log
+  What to show: Count/files in `/var/www/upload/received` unchanged after rejected attacks, plus upload audit log tail.
+
+[S35.png]  Where: Client VM terminal
+  Command:
+    ~/viva_demo.sh   # Choose option 4 (Live OCSP check)
+  What to show: OCSP responder returns `good` for active portal cert and `revoked` for `local-demo.test`.
+
+[S36.png]  Where: Client VM (Firefox)
+  URL:
+    https://local-demo.test/
+  What to show: Firefox hard-blocking the page with `SEC_ERROR_REVOKED_CERTIFICATE` (OCSP Must-Staple / CRL enforcement).
+
+[S37.png]  Where: Client VM (Firefox CA Portal)
+  URL:
+    https://dhrubotara.test/index.php
+  What to show: CA portal confirmation banner after clicking **Revoke** on `revoke-demo.dhrubotara.test`.
+
+[S38.png]  Where: Client VM (or Server for `dvsubca.crl`)
+  Commands:
+    curl -v https://revoke-demo.dhrubotara.test/
+    curl -s http://dhrubotara.test/crl/dvsubca.crl | openssl crl -inform DER -noout -text | grep -A 3 "Revoked Certificates"
+  What to show: `curl` fails against `revoke-demo.dhrubotara.test`, AND `openssl crl` lists the revoked serial + revocation reason.
+
+[S39.png]  Where: Server VM terminal
+  Commands:
+    sudo /usr/local/bin/check_cert_expiry.sh
+    cat /var/log/pki-audit/expiry_warnings.log
+  What to show: `[EXPIRY-WARNING]` logged for the short-lived demo certificate `expiring-soon.dhrubotara.test`.
+
+================================================================================
+PHASE 5 — CA PORTAL & TWO-PERSON AI IMPERSONATION GUARD (S40 – S46)
+================================================================================
+
+[S40.png]  Where: Client VM (Firefox)
+  URL:
+    https://dhrubotara.test/index.php
+  What to show: Logged-in CA Portal admin dashboard (all 4 tabs visible).
+
+[S41.png]  Where: Server VM terminal
+  Command:
+    sudo sqlite3 /var/lib/ca-portal/portal.db "SELECT username, substr(password_hash,1,30) FROM users;"
+  What to show: Password hashes starting with `$argon2id$` (no plaintext passwords).
+
+[S42.png]  Where: Client VM (Firefox + DevTools `F12` -> Network tab)
+  URL:
+    https://dhrubotara.test/index.php  (Client CSR / KeyGen tab)
+  What to show: DevTools Network tab open and EMPTY (0 requests sent) when clicking **Generate Key Pair & CSR** in-browser (WebCrypto, private key stays in browser).
+
+[S43.png]  Where: Client VM (Firefox) + Server VM (SQLite query)
+  Steps: Enter 5 wrong passwords on `https://dhrubotara.test/index.php`, then check DB on Server VM:
+    sudo sqlite3 /var/lib/ca-portal/portal.db "SELECT username, failed_attempts, locked_until FROM users;"
+  What to show: Portal account lockout warning in Firefox AND `failed_attempts` / `locked_until` timestamp in SQLite.
+
+[S44.png]  Where: Server VM terminal (CLI test of `pki-approval`)
+  What to run & show (3 checks in one terminal):
+    1. Officer1 tries `pki-approval approve` on their own request -> **refused** (self-approval blocked).
+    2. Officer1 runs `pki-approval adopt` with a caller-supplied phone number -> **refused** (directory callback only).
+    3. Officer2 runs valid `pki-approval approve` -> prints a one-time approval code.
+
+[S45.png]  Where: Client VM (Firefox CA Portal -> Issue / Urgent form)
+  What to show: Checking **Urgent** with a blank or wrong approval code produces the red error:
+    `"needs a one-time approval code from a SECOND IT officer"` (or equivalent refusal message).
+
+[S46.png]  Where: Client VM (Firefox CA Portal)
+  What to show: Submitting the same urgent request with `officer2`'s valid one-time code SUCCEEDS, and trying to reuse the same code again is refused.
+
+================================================================================
+PHASE 6 — PAdES SIGNED PDFs, TAMPER-EVIDENT AUDIT LOG & ACME (S47 – S54)
+================================================================================
+
+[S47.png]  Where: Client VM (Firefox)
+  URL:
+    https://doctor.dhrubotara.test/verify-pdf.php
+  Action: Click **Genuine sample** (or upload `report-2001-signed.pdf`).
+  What to show: Green **GENUINE** verdict with valid PAdES signature & RFC 3161 timestamp.
+
+[S48.png]  Where: Client VM (Firefox)
+  URL:
+    https://doctor.dhrubotara.test/verify-pdf.php
+  Action: Upload `report-2001-EDITED.pdf` (HbA1c tampered from `9.1% HIGH` to `5.1% normal`).
+  What to show: Red **TAMPERED** verdict.
+
+[S49.png]  Where: Client VM (Firefox)
+  URL:
+    https://doctor.dhrubotara.test/verify-pdf.php
+  Action: Upload `report-2002-revoked-signer.pdf`.
+  What to show: Amber **REVOKED_SIGNER** verdict showing signing timestamp vs. revocation date.
+
+[S50.png]  Where: Client VM (or Host) — Okular or Adobe Acrobat Reader
+  File: `report-2001-signed.pdf` (after importing `rootca.crt` into the PDF viewer trust store)
+  What to show: Both the visible signature stamp on the page AND the Signatures panel reporting signature valid.
+
+[S51.png]  Where: Server VM terminal
+  Commands:
+    lsattr /var/log/pki-audit/issuance.log
+    sudo sed -i '1d' /var/log/pki-audit/issuance.log
+  What to show: `-----a--------` (`a` append-only attribute) and `sed: ... Operation not permitted`.
+
+[S52.png]  Where: Server VM terminal (testing tampered copy safely)
+  Commands:
+    cp /var/log/pki-audit/issuance.log /tmp/copy.log && sed -i '2s/serial=/serial=FF/' /tmp/copy.log
+    sudo python3 /usr/local/lib/dhrubotara/blue_team.py --once --from-start --audit-log /tmp/copy.log --state-dir /tmp/bt --state-json /tmp/bt.json --apache-logs /dev/null
+  What to show: Output printing `CRITICAL AUDIT_CHAIN_BROKEN`.
+
+[S53.png]  Where: Client VM terminal
+  Commands:
+    ~/viva_demo.sh   # Choose option 2 (ACME 5-minute cert), OR:
+    step certificate inspect --short ~/client-certs/acme.crt
+  What to show: HTTP-01 ACME issuance succeeding and Validity = 5 minutes.
+
+[S54.png]  Where: Client VM terminal
+  Command:
+    step ca renew --daemon ~/client-certs/acme.crt ~/client-certs/acme.key --ca-url https://192.168.56.3:9000 --root ~/client-certs/ACMERootCA.pem
+  (Paired with a `curl` check loop / `openssl x509 -serial`)
+  What to show: Rotated certificate serial numbers and zero failed HTTP requests during renewal.
+
+================================================================================
+PHASE 7 — 2-VM AUTOMATED RED vs. BLUE EXERCISE & SOC (S55 – S60)
+================================================================================
+
+Before capturing S55–S60, start clean in 2-VM mode (`DOMAIN=dhrubotara.test` or your domain):
+  On Client/Attacker VM (`.4`):
+    cd RedBlue/attacker && DOMAIN=dhrubotara.test ./setup_attacker.sh
+  On Server VM (`.3`):
+    cd RedBlue/defender && DOMAIN=dhrubotara.test ./make_red_kit.sh
+    sudo mv /var/log/dhrubotara-blue/detections.jsonl{,.old} 2>/dev/null || true
+    sudo systemctl restart dhrubotara-blue
+  On Client VM (`.4`) pull the kit:
+    scp -P 3000 <server_user>@192.168.56.3:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~
+
+[S55.png]  Where: Client/Attacker VM terminal (`.4`, or `.5` in 3-VM)
+  Command:
+    ~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --interactive
+  What to show: Multiple scenarios printing green `BLOCKED -> CONTROL HELD` and the final summary `N/N attacks stopped by the controls`.
+
+[S56.png]  Where: Client VM Firefox (run during/right after S55)
+  URL:
+    https://dhrubotara.test/soc/
+  What to show: SOC Dashboard with KPI tiles, live event feed with severity chips & test IDs, attacker panel, and control health cards.
+
+[S57.png]  Where: Server VM terminal (watching during S55)
+  Command:
+    sudo journalctl -fu dhrubotara-blue
+  What to show: Colored detection lines with test IDs (`RB-xx` / `TC-xx`) and response/containment log lines.
+
+[S58.png]  Where: Server VM terminal (after S55)
+  Command:
+    ~/redblue/defender/insider_drill.sh
+  What to show: Green `REVOKED -> CONTROL HELD` showing auto-detection + auto-revocation time in seconds and `on published CRL: yes`.
+
+[S59.png]  Where: Server or Client VM (Firefox opening the generated HTML report)
+  Commands:
+    # On Client VM first: push latest red results to Server VM
+    scp -P 3000 ~/red-results/red_results_latest.json <server_user>@192.168.56.3:~/
+    # On Server VM: build purple report
+    python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html
+  Then open `~/exercise_report.html` in Firefox.
+  What to show: KPI header row and the full scenario table showing `PASS` results.
+
+[S60.png]  Where: BOTH terminals (Side-by-side or combined capture)
+  Note for 2-VM users:
+    Because `192.168.56.4/32` is allowlisted in `dhrubotara-blue` by default in 2-VM mode,
+    to demonstrate UFW containment blocking `192.168.56.4` live:
+      1. Temporarily remove `192.168.56.4/32` from `--allowlist` in `/etc/systemd/system/dhrubotara-blue.service`
+         (`sudo systemctl daemon-reload && sudo systemctl restart dhrubotara-blue`), watch SOC from Host PC `192.168.56.1`.
+      2. Re-run `red_team.py` from `.4` -> Blue Team inserts `ufw insert 1 deny from 192.168.56.4`.
+      3. Run `~/redblue/attacker/red_team.py --target-ip 192.168.56.3 --domain dhrubotara.test --kit ~/red-kit --only RB-08` -> shows `CONTAINED (server unreachable)`.
+      4. On Server VM run `sudo ufw status numbered` showing the `DENY` rule.
+      5. IMPORTANT: After taking S60, remove that DENY rule (`sudo ufw delete 1`) and restore `192.168.56.4/32` in `--allowlist`!
+    (If using a 3rd Attacker VM `192.168.56.5`, step 1 is not needed; `.5` is auto-contained.)
+
+================================================================================
+PHASE 8 — VIVA CHECKS, NMAP & WIRESHARK (S61 – S65)
+================================================================================
+
+[S61.png]  Where: Client VM terminal
+  Command:
+    ~/viva_demo.sh   # Run verification summary / all checks
+  What to show: OpenSSL / OCSP / mTLS verification summary passing all checks.
+
+[S62.png]  Where: Client VM terminal
+  Command:
+    sudo nmap -sS -sV 192.168.56.3
+  What to show: Expected open ports (`53`, `80`, `443`, `3000`, `8888`, `8889`, `8890`, `9000`) and port `22` absent.
+
+[S63.png]  Where: Client VM terminal
+  Commands:
+    sudo nmap -sS -p- 192.168.56.3
+    sudo nmap -sU -p 53 192.168.56.3
+  What to show: Full TCP `-p-` result matches expected surface and `53/udp open domain`.
+
+[S64.png]  Where: Client VM (Wireshark capturing while visiting https://portal.dhrubotara.test/)
+  Filter:
+    ip.addr == 192.168.56.3 && tls
+  What to show: ClientHello (with SNI `portal.dhrubotara.test`), ServerHello, and encrypted Application Data.
+
+[S65.png]  Where: Client VM (Wireshark with `SSLKEYLOGFILE` set before launching browser/curl)
+  Example setup on Client VM:
+    SSLKEYLOGFILE=~/sslkeys.log curl https://portal.dhrubotara.test/
+  In Wireshark: `Edit -> Preferences -> Protocols -> TLS -> (Pre)-Master-Secret log filename` -> `~/sslkeys.log`.
+  What to show: Same TLS capture now showing decrypted HTTP/1.1 or HTTP/2 tab with readable HTTP headers/body.
+
+================================================================================
+QUICK FILE CHECKLIST BEFORE SENDING SCREENSHOTS
+================================================================================
+Run this on your PC inside `Report/shots/` after taking screenshots:
+  ls -1 Report/shots/S*.png | wc -l
+Target count when complete: `65` (`S01.png` through `S65.png`).
+When ready, drop the PNG files into `Report/shots/` (or zip them for us) and we will
+embed them all into `Report/CSE487_Track2_Final_Report_v10_placeholders.pdf` and update Overleaf!
+================================================================================
