@@ -1,7 +1,7 @@
 % ============================================================================
 % Preamble — CSE487 Track 2 final report (Dhrubotara Diagnostics, v10)
 % ============================================================================
-\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage[a4paper,margin=2.2cm,headheight=14pt]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
@@ -61,12 +61,14 @@
         keepspaces=true,upquote=true,showstringspaces=false,
         breakatwhitespace=false,postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space}}
 % dark terminal box: commands you type
-\newtcblisting{cmd}{enhanced,breakable,colback=cmdbg,colframe=tealx!55!black,boxrule=0.5pt,arc=1.5pt,
+\newtcblisting{cmd}{enhanced,before skip=6pt,after skip=6pt,
+  colback=cmdbg,colframe=tealx!55!black,boxrule=0.5pt,arc=1.5pt,
   left=6pt,right=6pt,top=3pt,bottom=3pt,listing only,
   listing options={basicstyle=\ttfamily\footnotesize\color{white},breaklines=true,columns=fullflexible,
   keepspaces=true,upquote=true,showstringspaces=false}}
 % light box: configuration files and source code
-\newtcblisting{conf}[1][]{enhanced,breakable,colback=gray!4,colframe=gray!45,boxrule=0.4pt,arc=1.5pt,
+\newtcblisting{conf}[1][]{enhanced,breakable,before skip=8pt,after skip=8pt,pad at break*=3pt,
+  colback=gray!4,colframe=gray!45,boxrule=0.4pt,arc=1.5pt,
   left=6pt,right=6pt,top=3pt,bottom=3pt,listing only,title={#1},fonttitle=\ttfamily\footnotesize\bfseries,
   coltitle=black,colbacktitle=gray!15,
   listing options={basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fullflexible,

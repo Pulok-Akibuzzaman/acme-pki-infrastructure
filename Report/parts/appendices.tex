@@ -195,7 +195,7 @@ server=/56.168.192.in-addr.arpa/192.168.56.3
 \texttt{upload.pulok.test} & Branch sample upload, \textbf{mutual TLS required} \\
 \texttt{revoke-demo.pulok.test} & Live site whose HTTPS is removed when its certificate is revoked \\
 \texttt{local-demo.test} & Pre-revoked site for the browser revocation demo \\
-\texttt{client.pulok.test} & Client 5-minute ACME certificate with \texttt{step ca renew} (X1) \\
+\texttt{client.pulok.test} & Client 5-minute ACME certificate on the Client VM via \texttt{step ca renew} (X1; standalone, not a Server Apache vhost) \\
 \bottomrule
 \end{tabularx}
 \end{table}
