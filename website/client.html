@@ -14,8 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html">Overview</a>
+        <a href="guide.html">Full Guide</a>
         <a href="server.html">Server</a>
         <a href="client.html" class="active">Client</a>
+        <a href="redblue.html">Red vs. Blue</a>
         <a href="attack.html">Attack</a>
         <a href="defend.html">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
@@ -155,7 +157,7 @@
 
       return [
         {
-          title: '1. One-Click Command Setup (Automated Client VM Installer)',
+          title: '1. One-Line Setup (Client + Attacker Tools — Run After Server Setup & Upgrade)',
           subtitle: `OS: ${distro.label} (${distro.note})`,
           items: [
             {
@@ -166,27 +168,15 @@
             },
             {
               mode: 'quick',
-              label: `One-Click Setup: Install Prerequisites & Run Automated Client Script`,
-              note: 'Configures split-DNS, trust stores, ACME, mTLS, universal site templates, pki-install:// & revocation watcher',
-              cmd: `sudo apt update && sudo apt install -y curl ca-certificates network-manager ${distro.browser}\nbash <(curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh)`
+              label: `One-Line Full Client + Attacker Setup (${c.domain})`,
+              note: 'Clones repo, runs Client/setup_client.sh, then runs RedBlue/attacker/setup_attacker.sh with DOMAIN',
+              cmd: `sudo apt update && sudo apt install -y git curl ca-certificates network-manager ${distro.browser} && git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull) && cd ~/acme-pki-infrastructure && chmod +x Client/setup_client.sh RedBlue/attacker/setup_attacker.sh && ./Client/setup_client.sh && cd RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh`
             },
             {
               mode: 'quick',
-              label: 'Interactive Prompt Values to Enter During One-Click Setup',
-              note: 'Generated from your form inputs above; log out and back in once setup finishes',
+              label: 'Interactive Prompt Values to Enter During Client Setup',
+              note: 'Log out and back in once after setup finishes so wireshark & pki-install:// take effect',
               cmd: `# 1. Server primary domain:         ${c.domain}\n# 2. Server VM Host-Only IP:      ${c.serverIp}\n# 3. Client VM Host-Only IP:      ${c.clientIp}\n# 4. Server SSH Port:               ${c.sshPort}\n# 5. Passwordless SSH (${c.serverUser}):     ${c.setupSsh === 'yes' ? 'y' : 'N'}\n# 6. Install Nmap & hping3:         Y\n# 7. Client PGP Name / Email:       ${c.clientPgpName} <${c.clientPgpEmail}>\n# 8. Run Bonus Demos Now:           Y`
-            },
-            {
-              mode: 'quick',
-              label: '2-VM Red vs. Blue Attacker Setup (Install Attacker Tools & Pull Red Kit)',
-              note: `Runs setup_attacker.sh with DOMAIN=${c.domain} and pulls red-kit.tar via SSH port ${c.sshPort}`,
-              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh\npython3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25"\nscp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~`
-            },
-            {
-              mode: 'quick',
-              label: 'Alternative: Download & Run setup_client.sh Locally + Enable Non-Root Wireshark',
-              note: 'Saves ~/setup_client.sh locally; run newgrp wireshark (or re-login) after completion',
-              cmd: `curl -fsSL https://raw.githubusercontent.com/Pulok-Akibuzzaman/acme-pki-infrastructure/main/Client/setup_client.sh -o ~/setup_client.sh\nchmod +x ~/setup_client.sh && ~/setup_client.sh\nnewgrp wireshark`
             }
           ]
         },

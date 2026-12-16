@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Full Project Guideline (Setup, Check &amp; Simulate) — Dhrubotara PKI</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        Dhrubotara PKI Command Hub <span class="brand-tag">Step-by-Step Full Guide</span>
+      </div>
+      <nav class="nav">
+        <a href="index.html">Overview</a>
+        <a href="guide.html" class="active">Full Guide</a>
+        <a href="server.html">Server</a>
+        <a href="client.html">Client</a>
+        <a href="redblue.html">Red vs. Blue</a>
+        <a href="attack.html">Attack</a>
+        <a href="defend.html">Defend</a>
+        <a href="custom-domain.html">Custom Domain</a>
+        <a href="verify.html">Verify &amp; Viva</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <div>
+        <h1>Full Project Step-by-Step Guideline (Setup &rarr; Upgrade &rarr; Check &rarr; Simulate)</h1>
+        <p>One clean, non-redundant path from fresh VirtualBox VMs to full Red vs. Blue simulation and Purple Report. Choose <strong>One-Line Path</strong> (recommended) or <strong>Manual Path</strong>.</p>
+      </div>
+      <span class="badge green">Server (.3) + Client/Attacker (.4)</span>
+    </div>
+
+    <div class="req-strip">
+      <span class="req-pill"><b>VirtualBox NIC 1:</b> NAT</span>
+      <span class="req-pill"><b>VirtualBox NIC 2:</b> Host-Only (<code>192.168.56.0/24</code>)</span>
+      <span class="req-pill"><b>SSH Port:</b> <code>3000</code> (Port 22 closed)</span>
+      <span class="req-pill"><b>Order:</b> Server &rarr; Upgrade &rarr; Client &rarr; Check &rarr; Attack &rarr; Purple Report</span>
+    </div>
+
+    <section class="card">
+      <div class="card-title">
+        <span>Synced Lab Settings (Updates Every Command Below)</span>
+        <span id="gen-msg" class="status-toast"></span>
+      </div>
+      <form id="guide-form">
+        <div class="form-grid">
+          <div class="field">
+            <label for="g-domain">Primary Domain (.test)</label>
+            <input id="g-domain" name="domain" type="text" required>
+          </div>
+          <div class="field">
+            <label for="g-serverIp">Server VM IP</label>
+            <input id="g-serverIp" name="serverIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="g-clientIp">Client / Attacker VM IP</label>
+            <input id="g-clientIp" name="clientIp" type="text" required>
+          </div>
+          <div class="field">
+            <label for="g-serverUser">Server Username</label>
+            <input id="g-serverUser" name="serverUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="g-clientUser">Client Username</label>
+            <input id="g-clientUser" name="clientUser" type="text" required>
+          </div>
+          <div class="field">
+            <label for="g-sshPort">Server SSH Port</label>
+            <input id="g-sshPort" name="sshPort" type="number" min="1" max="65535" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="btn-row">
+            <button type="submit">Update Commands</button>
+            <button type="button" id="btn-preset-pulok" class="btn-ghost">Preset: pulok.test</button>
+            <button type="button" id="btn-preset-dhrubotara" class="btn-ghost">Preset: dhrubotara.test</button>
+          </div>
+          <button type="button" id="btn-copy-all" class="btn-green">Copy Visible Commands</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="filter-tabs">
+        <button type="button" class="tab active" data-mode="all">Complete Order (Steps 1–8)</button>
+        <button type="button" class="tab" data-mode="oneline">One-Line Commands Only</button>
+        <button type="button" class="tab" data-mode="manual">Manual Guide Summary</button>
+      </div>
+    </div>
+
+    <div id="cmd-output"></div>
+
+    <section class="card">
+      <div class="card-title">Common Pitfalls &amp; Instant Fixes</div>
+      <table class="compact">
+        <thead>
+          <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>SSL: no alternative certificate subject name matches 'upload.dhrubotara.test'</code></td>
+            <td>Forgot <code>DOMAIN=</code> or <code>--domain</code></td>
+            <td>Always pass <code>DOMAIN=&lt;domain&gt;</code> to <code>setup_attacker.sh</code> / <code>make_red_kit.sh</code> and <code>--domain &lt;domain&gt;</code> to <code>red_team.py</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ssh: connect to host ... port 22: Connection refused</code></td>
+            <td>Hardened OpenSSH runs on port 3000</td>
+            <td>Use <code>ssh -p 3000</code> and <code>scp -P 3000</code>.</td>
+          </tr>
+          <tr>
+            <td><code>dhrubotara-blue</code> crash-loops with <code>JSONDecodeError</code></td>
+            <td>Empty <code>ca_baseline.json</code></td>
+            <td>Run <code>sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json &amp;&amp; sudo systemctl reset-failed dhrubotara-blue &amp;&amp; sudo systemctl restart dhrubotara-blue</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ModuleNotFoundError: No module named 'pyhanko'</code></td>
+            <td>Missing <code>pyhanko</code> on Client VM</td>
+            <td>Run <code>pip3 install --user --break-system-packages "pyhanko&gt;=0.25"</code>.</td>
+          </tr>
+          <tr>
+            <td>Client loses connectivity after firewall tests</td>
+            <td>UFW banned Client IP</td>
+            <td>On Server VM run <code>sudo ufw delete deny from &lt;clientIp&gt;</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer class="foot">
+      <span>Dhrubotara Diagnostics PKI Lab &bull; CSE487 Track 2 &bull; Group 7 (Pulok Akibuzzaman [2023-3-60-051], Nusrat Rahman Aurna [2023-3-60-057], Tirtho Das [2023-1-60-052], Faria Tasnim Era [2023-1-60-080], Ibna Jiam [2023-3-60-166])</span>
+      <span><a href="https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure" target="_blank" rel="noopener">GitHub Repository</a></span>
+    </footer>
+  </main>
+
+  <script src="assets/app.js"></script>
+  <script>
+    const form = document.getElementById('guide-form');
+    const outEl = document.getElementById('cmd-output');
+    const msgEl = document.getElementById('gen-msg');
+    let currentFilter = 'all';
+    let lastGroups = [];
+
+    function buildGuideGroups(c) {
+      return [
+        {
+          title: 'Step 1 — VirtualBox Network Check (Both VMs)',
+          subtitle: 'Powered off: Adapter 1 = NAT, Adapter 2 = Host-Only. Boot both VMs and verify:',
+          items: [
+            {
+              mode: 'oneline',
+              label: 'Verify NAT Internet & Host-Only NIC on Server (.3) and Client (.4)',
+              note: 'Run on each VM before installing',
+              cmd: `ip -4 -br addr && ping -c 2 -W 3 google.com`
+            }
+          ]
+        },
+        {
+          title: `Step 2 — Setup Server VM (${c.serverIp})`,
+          subtitle: 'Clones repo & runs Server/setup_server.sh (DNS, Root/DV/OV/EV CAs, Apache TLS/mTLS, OCSP, step-ca, SSH:3000, UFW, Suricata)',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[SERVER VM] One-Line Clone + Base Server Install',
+              note: `Enter domain "${c.domain}", Server "${c.serverIp}", Client "${c.clientIp}", SSH "${c.sshPort}", press Enter for random secrets`,
+              cmd: `sudo apt update && sudo apt install -y git curl ca-certificates network-manager && git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull) && cd ~/acme-pki-infrastructure && chmod +x Server/setup_server.sh && ./Server/setup_server.sh`
+            },
+            {
+              mode: 'manual',
+              label: '[SERVER VM — Manual Path] Build Phases 1–7 Without Automated Script',
+              note: 'Open Server tab -> Manual Commands (Phases 1–7) for each individual command block',
+              cmd: `# Run Phases 1–7 step-by-step on Server -> Manual Commands tab, then validate:\nsudo named-checkconf && sudo apache2ctl configtest && sudo ufw status verbose && sudo suricata -T -c /etc/suricata/suricata.yaml`
+            }
+          ]
+        },
+        {
+          title: `Step 3 — Upgrade Server VM (${c.serverIp}) & Start Blue Team`,
+          subtitle: 'Runs Upgrade/install_track2_upgrade.sh (which also runs ReportSigning/setup_report_signing.sh) + starts dhrubotara-blue',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[SERVER VM] One-Line Track 2 Upgrade + View Secrets + Watch Blue Team',
+              note: 'Installs pki-approval, PAdES + TSA (:8318), blue_team.py, SOC (/soc/), ~/redblue, and root_ceremony.sh',
+              cmd: `cd ~/acme-pki-infrastructure && bash Upgrade/install_track2_upgrade.sh && sudo cat /root/dhrubotara-lab-secrets.txt && sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json && sudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue && sudo journalctl -fu dhrubotara-blue`
+            },
+            {
+              mode: 'manual',
+              label: '[SERVER VM — Manual Path] Install PAdES/TSA, Approvals, Blue Team & SOC Manually',
+              note: 'See Server tab -> Step 7.4 and Defend tab -> Manual Step-by-Step for full manual commands',
+              cmd: `cd ~/acme-pki-infrastructure && DOMAIN=${c.domain} SERVER_IP=${c.serverIp} bash ReportSigning/setup_report_signing.sh && sudo systemctl status dhrubotara-tsa dhrubotara-blue --no-pager`
+            }
+          ]
+        },
+        {
+          title: 'Step 4 — Optional Offline Root CA Ceremony (Server <-> Air-Gapped Root VM)',
+          subtitle: 'Skip if running standard 2-VM lab (root key stays chmod 000 on Server). Run if using a 3rd offline Root VM:',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[SERVER & ROOT VM] Export Root Key, Import Offline, Issue Root CRL & Install CRL',
+              note: 'Root VM must have NO network adapter enabled',
+              cmd: `# 1. Server VM:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh export-from-server /media/sf_root-transfer\n# 2. Offline Root VM:\nsudo bash RootCA/root_ceremony.sh import /media/sf_root-transfer/rootca-transfer-*.tar && sudo bash RootCA/root_ceremony.sh gen-crl\n# 3. Back on Server VM:\nsudo bash ~/acme-pki-infrastructure/RootCA/root_ceremony.sh install-crl /media/sf_root-transfer/rootca.crl`
+            }
+          ]
+        },
+        {
+          title: `Step 5 — Setup Client VM (${c.clientIp})`,
+          subtitle: 'Clones repo & runs Client/setup_client.sh (split-DNS, OS/browser trust, live OCSP, 5-min ACME, mTLS, viva_demo.sh)',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[CLIENT VM] One-Line Clone + Client Setup',
+              note: `Enter domain "${c.domain}", Server "${c.serverIp}", Client "${c.clientIp}", SSH "${c.sshPort}". Log out and back in once when done.`,
+              cmd: `sudo apt update && sudo apt install -y git curl ca-certificates network-manager firefox-esr && git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull) && cd ~/acme-pki-infrastructure && chmod +x Client/setup_client.sh && ./Client/setup_client.sh`
+            },
+            {
+              mode: 'manual',
+              label: '[CLIENT VM — Manual Path] Build Client Phases 0–5 Without Automated Script',
+              note: 'Open Client tab -> Manual Commands (Phases 0–5) for each step',
+              cmd: `# Run Phases 0–5 on Client -> Manual Commands tab, then verify:\ndig +short portal.${c.domain} && dig +short google.com | head -n 1`
+            }
+          ]
+        },
+        {
+          title: 'Step 6 — Check All Controls & Run Interactive Viva Demo (Client VM)',
+          subtitle: 'Verify DNS, TLS 1.3 + OCSP stapling, HSTS, SSH:3000, mTLS 5-attacks, PAdES PDFs, Nmap & Suricata',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[CLIENT VM] Quick One-Line Verification + Launch Viva Demo Menu',
+              note: 'Confirms all core services pass before starting the Red vs. Blue simulation',
+              cmd: `dig portal.${c.domain} +short && curl -sI https://${c.domain}/home.html | head -n 3 && openssl s_client -connect portal.${c.domain}:443 -servername portal.${c.domain} -tls1_3 -status </dev/null 2>/dev/null | grep -E "Protocol|Verify return code|OCSP Response Status|Cert Status" && ~/client-certs/viva_demo.sh`
+            }
+          ]
+        },
+        {
+          title: 'Step 7 — Setup & Run 2-VM Red vs. Blue Attack Simulation',
+          subtitle: 'Client (.4) acts as attacker; Server (.3) runs dhrubotara-blue & SOC dashboard (https://' + c.domain + '/soc/)',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[7.1 CLIENT VM] One-Line Install Attacker Tools & Rogue CA for ' + c.domain,
+              note: 'Always pass DOMAIN=' + c.domain + ' and verify pyhanko is installed',
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh && (python3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25")`
+            },
+            {
+              mode: 'oneline',
+              label: '[7.2 SERVER VM] One-Line Build Red Kit Archive (~/red-kit.tar)',
+              note: 'Creates lab-only stolen/revoked/expired test credentials for ' + c.domain,
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender && DOMAIN=${c.domain} ./make_red_kit.sh`
+            },
+            {
+              mode: 'oneline',
+              label: `[7.3 CLIENT VM] Pull Red Kit Over SSH ${c.sshPort}, Open SOC & Run 18-Scenario Attack Campaign`,
+              note: 'Keep sudo journalctl -fu dhrubotara-blue open on Server VM while pressing ENTER through attacks',
+              cmd: `scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:red-kit.tar ~/ && tar -xf ~/red-kit.tar -C ~ && $(command -v firefox-esr || command -v firefox || command -v librewolf) "https://${c.domain}/soc/" & ~/redblue/attacker/red_team.py --target-ip ${c.serverIp} --domain ${c.domain} --kit ~/red-kit --interactive`
+            }
+          ]
+        },
+        {
+          title: 'Step 8 — Insider Drill (RB-18), Purple-Team Report & Final Cleanup',
+          subtitle: 'Runs RB-18 on Server, merges Red + Blue logs into ~/exercise_report.html, and shreds test keys',
+          items: [
+            {
+              mode: 'oneline',
+              label: '[8.1 CLIENT VM] Upload Red Results JSON to Server VM',
+              note: `Copies ~/red-results/red_results_latest.json over SSH port ${c.sshPort}`,
+              cmd: `scp -P ${c.sshPort} ~/red-results/red_results_latest.json ${c.serverUser}@${c.serverIp}:~/`
+            },
+            {
+              mode: 'oneline',
+              label: '[8.2 SERVER VM] Run RB-18 Insider Drill & Generate Purple-Team HTML Report',
+              note: 'Auto-revokes 5-year out-of-policy cert and builds ~/exercise_report.html',
+              cmd: `cd ~/acme-pki-infrastructure/RedBlue/defender && ./insider_drill.sh && python3 /usr/local/lib/dhrubotara/purple_report.py --red ~/red_results_latest.json --out ~/exercise_report.html`
+            },
+            {
+              mode: 'oneline',
+              label: '[8.3 CLIENT VM] Shred Lab Red-Kit Keys After Viewing Report (Spec Sec 14)',
+              note: 'Pulls exercise_report.html for viewing and cleans up attacker keys',
+              cmd: `scp -P ${c.sshPort} ${c.serverUser}@${c.serverIp}:~/exercise_report.html ~/ && shred -u ~/red-kit/*/*.key 2>/dev/null || true && rm -rf ~/red-kit ~/red-kit.tar ~/red-results`
+            }
+          ]
+        }
+      ];
+    }
+
+    function render() {
+      const cfg = PKIWeb.readForm(form);
+      lastGroups = buildGuideGroups(cfg);
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    }
+
+    PKIWeb.hydrateForm(form);
+    render();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      render();
+      msgEl.textContent = 'Guide commands updated!';
+      setTimeout(() => (msgEl.textContent = ''), 1600);
+    });
+
+    document.getElementById('btn-preset-pulok').addEventListener('click', () => {
+      PKIWeb.saveConfig({ domain: 'pulok.test', pgpEmail: 'admin@pulok.test', clientPgpEmail: 'client@pulok.test' });
+      PKIWeb.hydrateForm(form);
+      render();
+      msgEl.textContent = 'Preset: pulok.test applied';
+    });
+
+    document.getElementById('btn-preset-dhrubotara').addEventListener('click', () => {
+      PKIWeb.saveConfig({ domain: 'dhrubotara.test', pgpEmail: 'admin@dhrubotara.test', clientPgpEmail: 'client@dhrubotara.test' });
+      PKIWeb.hydrateForm(form);
+      render();
+      msgEl.textContent = 'Preset: dhrubotara.test applied';
+    });
+
+    document.getElementById('btn-copy-all').addEventListener('click', (e) => {
+      const visible = lastGroups.reduce((acc, g) => acc.concat(
+        g.items.filter((it) => currentFilter === 'all' || it.mode === currentFilter || g.mode === currentFilter)
+               .map((it) => `# ${it.label}\n${it.cmd}`)
+      ), []);
+      PKIWeb.copyText(visible.join('\n\n'), e.currentTarget);
+    });
+
+    document.getElementById('filter-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.mode;
+      PKIWeb.renderGroups(outEl, lastGroups, currentFilter);
+    });
+  </script>
+</body>
+</html>

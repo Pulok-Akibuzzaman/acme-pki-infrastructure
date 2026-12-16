@@ -14,8 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html">Overview</a>
+        <a href="guide.html">Full Guide</a>
         <a href="server.html">Server</a>
         <a href="client.html">Client</a>
+        <a href="redblue.html">Red vs. Blue</a>
         <a href="attack.html">Attack</a>
         <a href="defend.html" class="active">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
@@ -107,7 +109,7 @@
               mode: 'quick',
               label: 'One-Line: Install Latest blue_team.py, Reset Baseline & Start dhrubotara-blue',
               note: 'Fixes empty ca_baseline.json JSONDecodeError and verifies SOC feed',
-              cmd: `cd ~/acme-pki-infrastructure\nsudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py\ncp RedBlue/defender/blue_team.py ~/redblue/defender/\nsudo rm -f /var/log/dhrubotara-blue/ca_baseline.json\nsudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue\ncurl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo`
+              cmd: `cd ~/acme-pki-infrastructure && sudo install -m 755 RedBlue/defender/blue_team.py /usr/local/lib/dhrubotara/blue_team.py && cp RedBlue/defender/blue_team.py ~/redblue/defender/ && sudo rm -f /var/log/dhrubotara-blue/ca_baseline.json && sudo systemctl reset-failed dhrubotara-blue && sudo systemctl restart dhrubotara-blue && curl -s http://127.0.0.1/soc/state.json | head -c 300 ; echo`
             },
             {
               mode: 'quick',

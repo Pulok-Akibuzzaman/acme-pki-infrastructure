@@ -14,8 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html" class="active">Overview</a>
+        <a href="guide.html">Full Guide</a>
         <a href="server.html">Server</a>
         <a href="client.html">Client</a>
+        <a href="redblue.html">Red vs. Blue</a>
         <a href="attack.html">Attack</a>
         <a href="defend.html">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
@@ -41,6 +43,14 @@
     </div>
 
     <section class="sys-grid">
+      <a class="sys-card" href="guide.html">
+        <div>
+          <h2>0. Full Project Guide <span class="badge green">Start Here</span></h2>
+          <p>Step-by-step zero-issue setup from fresh VirtualBox VMs: both <strong>One-Line Automated</strong> and <strong>Manual</strong> paths plus troubleshooting fixes.</p>
+        </div>
+        <div class="btn-row"><span class="btn btn-green">Open Full Guide &rarr;</span></div>
+      </a>
+
       <a class="sys-card" href="server.html">
         <div>
           <h2>1. Server <span class="badge">192.168.56.3</span></h2>
@@ -57,9 +67,17 @@
         <div class="btn-row"><span class="btn">Open Client Commands &rarr;</span></div>
       </a>
 
+      <a class="sys-card" href="redblue.html">
+        <div>
+          <h2>3. Red vs. Blue (2-VM) <span class="badge green">18 Scenarios</span></h2>
+          <p>Synchronized 2-VM exercise workflow: build <code>red-kit.tar</code>, pull over SSH <code>3000</code>, run <code>red_team.py</code>, <code>insider_drill.sh</code>, and generate Purple Report.</p>
+        </div>
+        <div class="btn-row"><span class="btn">Open 2-VM Guide &rarr;</span></div>
+      </a>
+
       <a class="sys-card" href="attack.html">
         <div>
-          <h2>3. Attack <span class="badge amber">Client VM .4</span></h2>
+          <h2>4. Attack <span class="badge amber">Client VM .4</span></h2>
           <p>One-line &amp; manual commands for <code>setup_attacker.sh</code>, <code>red_team.py</code> (18 scenarios including TLS policy scan), ACME renewal probe, Nmap, <code>hping3</code>, and key cleanup.</p>
         </div>
         <div class="btn-row"><span class="btn">Open Attack Commands &rarr;</span></div>
@@ -67,7 +85,7 @@
 
       <a class="sys-card" href="defend.html">
         <div>
-          <h2>4. Defend <span class="badge green">Server VM .3</span></h2>
+          <h2>5. Defend <span class="badge green">Server VM .3</span></h2>
           <p>One-line &amp; manual commands for <code>make_red_kit.sh</code>, <code>blue_team.py</code> (<code>dhrubotara-blue</code> + SOC <code>/soc/</code>), <code>insider_drill.sh</code>, <code>purple_report.py</code>, <code>pki-approval</code>, UFW &amp; Suricata.</p>
         </div>
         <div class="btn-row"><span class="btn">Open Defend Commands &rarr;</span></div>
@@ -75,7 +93,7 @@
 
       <a class="sys-card" href="custom-domain.html">
         <div>
-          <h2>5. Custom Domain <span class="badge amber">Viva / Exam</span></h2>
+          <h2>6. Custom Domain <span class="badge amber">Viva / Exam</span></h2>
           <p>Issue an OpenSSL cert for any new faculty-given <code>.test</code> domain, build its <code>index.html</code>, add BIND9 + Apache HTTPS, update Client DNS, or revoke &amp; remove HTTPS.</p>
         </div>
         <div class="btn-row"><span class="btn">Custom Domain Builder &rarr;</span></div>
@@ -83,7 +101,7 @@
 
       <a class="sys-card" href="verify.html">
         <div>
-          <h2>6. Verify &amp; Viva <span class="badge green">22 Tests</span></h2>
+          <h2>7. Verify &amp; Viva <span class="badge green">22 Tests</span></h2>
           <p>Quick viva checklist: inspect all 6 HTTPS sites, run <code>viva_demo.sh</code>, test TLS downgrade refusal, 5 mTLS attacks, PAdES <code>verify-pdf.php</code>, and firewall defense.</p>
         </div>
         <div class="btn-row"><span class="btn">Open Viva Checklist &rarr;</span></div>
@@ -137,13 +155,14 @@
         <div class="form-actions">
           <div class="btn-row">
             <button type="submit">Save &amp; Apply to All Pages</button>
+            <button type="button" id="home-preset-pulok" class="btn-ghost">Preset: pulok.test</button>
             <button type="button" id="home-reset" class="btn-ghost">Reset Defaults</button>
           </div>
           <div class="btn-row">
-            <a class="btn btn-green" href="server.html">1. Server &rarr;</a>
+            <a class="btn btn-green" href="guide.html">Full Guide &rarr;</a>
+            <a class="btn btn-ghost" href="server.html">1. Server &rarr;</a>
             <a class="btn btn-ghost" href="client.html">2. Client &rarr;</a>
-            <a class="btn btn-ghost" href="attack.html">3. Attack &rarr;</a>
-            <a class="btn btn-ghost" href="defend.html">4. Defend &rarr;</a>
+            <a class="btn btn-ghost" href="redblue.html">3. Red/Blue &rarr;</a>
           </div>
         </div>
       </form>
@@ -167,7 +186,7 @@
     </section>
 
     <footer class="foot">
-      <span>Dhrubotara Diagnostics PKI Lab &bull; CSE487 Track 2 &bull; Group 7 (Pulok Akibuzzaman [2023-3-60-051], Nusrat Rahman Aurna [2023-3-60-057], Tirtho Das, Faria Tasnim Era, Ibna Jiam)</span>
+      <span>Dhrubotara Diagnostics PKI Lab &bull; CSE487 Track 2 &bull; Group 7 (Pulok Akibuzzaman [2023-3-60-051], Nusrat Rahman Aurna [2023-3-60-057], Tirtho Das [2023-1-60-052], Faria Tasnim Era [2023-1-60-080], Ibna Jiam [2023-3-60-166])</span>
       <span><a href="https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure" target="_blank" rel="noopener">GitHub Repository</a></span>
     </footer>
   </main>
@@ -187,6 +206,11 @@
       const cfg = PKIWeb.readForm(form);
       updateStatus(cfg);
       statusEl.textContent = 'Saved! ' + PKIWeb.checkSysReqs(cfg).message;
+    });
+    document.getElementById('home-preset-pulok').addEventListener('click', () => {
+      PKIWeb.saveConfig({ domain: 'pulok.test', pgpEmail: 'admin@pulok.test', clientPgpEmail: 'client@pulok.test' });
+      updateStatus(PKIWeb.hydrateForm(form));
+      statusEl.textContent = 'Preset pulok.test applied across all pages!';
     });
     document.getElementById('home-reset').addEventListener('click', () => {
       PKIWeb.resetConfig();

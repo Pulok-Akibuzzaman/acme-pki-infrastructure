@@ -6,14 +6,14 @@
 % ============================================================================
 \section{Executive Summary}\label{sec:exec}
 % ============================================================================
-\textbf{What we protected.} Dhrubotara Diagnostics (head office and lab in Dhaka, three branches, about 40,000 patients a year, 12 pathologists, two IT officers) had a forged report with an edited HbA1c result used in a pre-employment medical, and a branch sending sample registrations over plain HTTP. We built a laboratory copy of a PKI that proves every report is genuine and every upload comes from a real branch device. It runs on four VirtualBox VMs on the isolated host-only network \texttt{192.168.56.0/24} with names under \texttt{.test} and synthetic data only:
+\textbf{What we protected.} Dhrubotara Diagnostics (head office and lab in Dhaka, three branches, about 40,000 patients a year, 12 pathologists, two IT officers) had a forged report with an edited HbA1c result used in a pre-employment medical, and a branch sending sample registrations over plain HTTP. We built a laboratory copy of a PKI that proves every report is genuine and every upload comes from a real branch device. It runs on two VirtualBox VMs on the isolated host-only network \texttt{192.168.56.0/24} with names under \texttt{.test} and synthetic data only:
 \begin{itemize}
-  \item an \textbf{offline Root CA} on a powered-off VM with no network adapter, and three online issuing CAs (\texttt{pathlen:0}) with one purpose per certificate type;
+  \item a \textbf{Root CA} and three online issuing CAs (\texttt{pathlen:0}) were installed on the Server VM; this real deployment did not execute the separate offline-VM Root-CA ceremony, so the root key remained on the Server VM;
   \item \textbf{TLS~1.2/1.3 only} with forward-secret AEAD suites, HSTS, redirect and OCSP stapling; \textbf{mutual TLS} for branch uploads that refuses missing, untrusted, expired, revoked and wrong-type certificates and logs the reason;
   \item \textbf{CRL, OCSP and expiry warnings}, with uploads failing closed;
   \item \textbf{reports signed inside the PDF} (PAdES) with per-pathologist keys and RFC~3161 timestamps, checkable in any PDF reader or with one upload;
   \item a \textbf{two-person approval tool} with call-back against AI voice and video impersonation, a hash-chained issuance log and a CA-database watcher that revokes out-of-policy certificates;
-  \item an \textbf{automated red vs.\ blue exercise}: an attacker VM runs 18 scripted attacks from the specification's test categories while a blue-team service detects each one, contains the attacker and drives a live SOC dashboard.
+  \item an \textbf{automated red vs.\ blue exercise}: the Client VM doubles as the attacker (hostname \texttt{attacker}, IP \texttt{192.168.56.4}) and runs 18 scripted attacks while a blue-team service detects them and drives a live SOC dashboard.
 \end{itemize}
 
 \textbf{Main remaining risks.} The issuing-CA keys sit on the online server; the public patient portal cannot rely on a private root on patients' phones; portals soft-fail when OCSP is unreachable; and two officers could collude (\S\ref{sec:risks}).
@@ -23,9 +23,9 @@
 % ============================================================================
 \section{System, Diagrams and Assets}\label{sec:system}
 % ============================================================================
-The Server, Client and Attacker VMs have a NAT adapter (package installs only) and a host-only adapter that carries all project traffic. The Root CA VM has \textbf{no network adapter}; files reach it only on transfer media during a ceremony. In the real system the Server VM stands for the head-office data centre, the Client VM for a branch PC, a referring doctor and the IT workstation, and the Attacker VM for an outside adversary.
+Only the Server VM (\texttt{192.168.56.3}) and Client VM (\texttt{192.168.56.4}) exist in the real deployment. Both have a NAT adapter for package installs and a host-only adapter for project traffic. The Client VM also performs the attacker role (hostname \texttt{attacker}); no separate \texttt{192.168.56.5} attacker VM or offline Root-CA VM was used.
 
-\diagram[0.66\linewidth]{network.png}{Lab network, data flows and trust boundaries. TB-1/TB-2: clients to head-office services; TB-3: the attacker's entry points; TB-4: the offline root, reached only by transfer media.}
+\diagram[0.66\linewidth]{network.png}{Lab network, data flows and trust boundaries. TB-1/TB-2: clients to head-office services; TB-3: the Client/attacker VM at 192.168.56.4; TB-4: the Server-held root in this 2-VM deployment.}
 
 \begingroup\small
 \begin{longtable}{@{}L{0.9cm}L{3.0cm}L{1.2cm}L{2.8cm}L{1.9cm}L{1.2cm}L{3.0cm}@{}}
@@ -34,7 +34,7 @@ The Server, Client and Attacker VMs have a NAT adapter (package installs only) a
 \textbf{ID} & \textbf{Asset} & \textbf{Type} & \textbf{Location} & \textbf{Owner} & \textbf{C/I/A} & \textbf{Protection} \\
 \midrule\endfirsthead
 \toprule\textbf{ID} & \textbf{Asset} & \textbf{Type} & \textbf{Location} & \textbf{Owner} & \textbf{C/I/A} & \textbf{Protection} \\\midrule\endhead
-A-01 & Root CA private key & Key & Root CA VM (offline) & IT officers & H/H/M & AES-256; two-person ceremony \\
+A-01 & Root CA private key & Key & Server VM (root key present) & IT officers & H/H/M & AES-256 protection; no offline-VM ceremony was executed \\
 A-02 & Root CA certificate & Cert & clients, server & IT & L/H/H & public; fingerprint checked \\
 A-03 & DV/OV/EV issuing CA keys & Key & server \texttt{private/} & IT officer 1 & H/H/H & AES-256 copy; decrypted lab copy (\S\ref{sec:risks}) \\
 A-04 & Issuing CA databases & Data & \texttt{index.txt}, \texttt{serial} & IT & M/H/H & watched by blue team \\
@@ -92,7 +92,7 @@ The register covers the three required attack classes --- (a) wrongly issued cer
 \textbf{ID} & \textbf{Threat} & \textbf{Asset} & \textbf{L} & \textbf{I} & \textbf{Risk} & \textbf{Control} & \textbf{Test} \\
 \midrule\endfirsthead
 \toprule\textbf{ID} & \textbf{Threat} & \textbf{Asset} & \textbf{L} & \textbf{I} & \textbf{Risk} & \textbf{Control} & \textbf{Test} \\\midrule\endhead
-T-01 & Wrongly issued certificate [S/E] & A-03 & 3 & 5 & 15 & offline root; CA-db watcher auto-revokes & TC-04, 05 \\
+T-01 & Wrongly issued certificate [S/E] & A-03 & 3 & 5 & 15 & Server-held root; CA-db watcher auto-revokes & TC-04, 05 \\
 T-02 & Wrong-type certificate accepted [S/E] & A-11 & 4 & 4 & 16 & one EKU per profile & TC-03, 07 \\
 T-03 & Expired or revoked certificate accepted [S/D] & A-11 & 4 & 5 & 20 & CRL + OCSP + stapling + expiry scan & TC-07--09 \\
 T-04 & Downgrade to old TLS or weak cipher [I] & A-10 & 4 & 5 & 20 & TLS 1.2/1.3, ECDHE+AEAD, HSTS & TC-10, 17, 18 \\
@@ -104,7 +104,7 @@ T-09 & AI voice/video coerces issuance or key export [S/I] & A-03 & 3 & 5 & 15 &
 T-10 & Audit-log tampering or account takeover [T/E] & A-12, 13 & 3 & 4 & 12 & hash chain, \texttt{chattr +a}, lockout & TC-15, 22 \\
 T-11 & SSH brute force, scans, floods [I/D] & A-15 & 4 & 4 & 16 & SSH :3000, UFW, Suricata, containment & TC-16 \\
 T-12 & OCSP/CRL unreachable in an outage [D] & A-09 & 3 & 4 & 12 & stapling; uploads fail closed (D-02) & TC-08 \\
-T-13 & Root CA compromise [E] & A-01 & 2 & 5 & 10 & offline root; issuing-CA revocation & TC-04 \\
+T-13 & Root CA compromise [E] & A-01 & 2 & 5 & 10 & Server-held root; issuing-CA revocation & TC-04 \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -133,8 +133,8 @@ The specification warns of voice-cloned ``managing director'' calls, deepfake vi
 \noindent\emph{Note (CEP EP1):} Table~\ref{tab:ep1bounds} in Appendix~\ref{app:reqmap} summarizes the first-principles reason why each control works and its explicit failure boundaries.
 
 \subsection{CA Hierarchy}\label{sec:pki}
-\diagram[0.86\linewidth]{pki.png}{Two-tier hierarchy: an offline root signs three online issuing CAs; each certificate type has its own profile and purpose.}
-The root (RSA~4096, AES-256 key, 10 years) signs only issuing CAs and a 180-day root CRL, then leaves the server. The issuing CAs carry \texttt{pathlen:0}, so a leaked issuing-CA key can sign leaf certificates but never another CA; the root revokes that one CA and every certificate under it then fails. \textit{Why it works:} the most valuable key is never on a networked machine, and the damage of any online key is bounded.
+\diagram[0.86\linewidth]{pki.png}{Designed two-tier hierarchy: a root and three online issuing CAs; in the actual 2-VM deployment the root key remained on the Server. Each certificate type has its own profile and purpose.}
+By design, the root (RSA~4096, AES-256 key, 10 years) signs only issuing CAs and a 180-day root CRL, then leaves the server via \texttt{root\_ceremony.sh}; in our 2-VM lab deployment no separate offline Root-CA VM was provisioned, so the encrypted root key remained locked (\texttt{chmod 000}) on the Server VM. The issuing CAs carry \texttt{pathlen:0}, so a leaked issuing-CA key can sign leaf certificates but never another CA; the root revokes that one CA and every certificate under it then fails. \textit{Why it works:} the most valuable key is isolated from normal services, and the damage of any online key is bounded.
 
 \subsection{Certificate Policy (R4)}\label{sec:policy}
 \begingroup\small
@@ -157,10 +157,10 @@ Only names under \texttt{.test} are allowed. Subscribers generate keys on their 
 \subsection{TLS for the Portal and Upload Service (R5)}\label{sec:tls}
 Apache allows only TLS~1.3 and TLS~1.2 with ECDHE key exchange and AEAD ciphers (AES-GCM, ChaCha20-Poly1305), sends HSTS for one year, serves the full chain, staples OCSP and redirects HTTP to HTTPS (only \path{/crl/} and the ACME challenge path stay on HTTP). TLS~1.2 is kept for clients that cannot yet do 1.3; every allowed suite is forward-secret. \textbf{Old branch PC (D-01):} the TLS~1.0 PC is \emph{not} allowed to weaken the server; it sits behind a local TLS~1.3 proxy until it is replaced. \textit{Why it works:} an attacker cannot negotiate down to a broken version or suite, which the policy scan confirms (TC-18).
 
-\shotpair[4.5cm]{S26}{TLS~1.3, verify code 0, OCSP stapled.}{Client VM: the \texttt{-tls1\_3 -status} command showing TLSv1.3, the cipher, ``Verify return code: 0 (ok)'' and ``OCSP Response Status: successful''.}{S31}{TLS scan: nothing below the policy accepted.}{Output of \texttt{red\_team.py --only RB-04}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, only policy suites accepted, and final PASS status.}
+\shotpair[4.5cm]{S26}{TLS~1.3, verify code 0, and OCSP stapling successful.}{Client VM: the \texttt{-tls1\_3 -status} command showing TLSv1.3, \texttt{TLS\_AES\_256\_GCM\_SHA384}, ``Verify return code: 0 (ok)'', ``OCSP Response Status: successful (0x0)'' and ``Cert Status: good''.}{S31}{TLS scan: nothing below the policy accepted.}{Output of \texttt{red\_team.py --only RB-04}: tls1/tls1\_1 refused, tls1\_2/tls1\_3 accepted, only policy suites accepted, and final PASS status.}
 
 \subsection{Mutual TLS for Branch Uploads (R6)}\label{sec:mtls}
-\texttt{upload.dhrubotara.test} uses \texttt{SSLVerifyClient require} with the lab chain and \texttt{SSLCARevocationCheck chain} against a local CRL bundle, so the TLS layer rejects a bad certificate before any application code runs; the PHP handler then requires the \texttt{clientAuth} purpose. \texttt{LogLevel ssl:info} records the reason for every refusal.
+\texttt{upload.pulok.test} uses \texttt{SSLVerifyClient require} with the lab chain and \texttt{SSLCARevocationCheck chain} against a local CRL bundle, so the TLS layer rejects a bad certificate before any application code runs; the PHP handler then requires the \texttt{clientAuth} purpose. \texttt{LogLevel ssl:info} records the reason for every refusal.
 
 \begin{table}[H]\centering\small
 \caption{Branch upload tests (\texttt{viva\_demo.sh} option 3).}\label{tab:mtls}
@@ -181,16 +181,16 @@ server certificate (serverAuth) & refused; nothing stored & Error (26) unsuitabl
 \shotpair[4.5cm]{S32}{Valid upload accepted; five bad certificates refused.}{Client VM: \texttt{viva\_demo.sh} option 3 output --- valid upload accepted, then the five attack certificates each rejected.}{S33}{The refusal reason for each one in the Apache log.}{Server VM: \texttt{sudo grep AH02276 /var/log/apache2/error.log | tail} showing errors 10, 19/20, 23 and 26.}
 
 \subsection{Revocation, Renewal and Expiry (R7)}\label{sec:revocation}
-Each issuing CA publishes a CRL (30 days) and runs an OCSP responder (DV :8888, OV :8889, EV :8890); the root publishes its own CRL from the offline VM. The portal certificate carries Must-Staple and Apache staples a fresh OCSP response (X6). The CA portal's one-click revoke regenerates the CRL, rebuilds the mTLS bundle and restarts OCSP, so a revoked branch certificate is refused on its next connection; for \texttt{revoke-demo.dhrubotara.test} it also removes the site's HTTPS. A daily timer warns 14 days before any certificate expires.
+Each issuing CA publishes a CRL (30 days) and runs an OCSP responder (DV :8888, OV :8889, EV :8890); the root publishes its own CRL via \texttt{root\_ceremony.sh} when the offline ceremony is used. The portal certificate carries Must-Staple and Apache staples a fresh OCSP response (X6). The CA portal's one-click revoke regenerates the CRL, rebuilds the mTLS bundle and restarts OCSP, so a revoked branch certificate is refused on its next connection; for \texttt{revoke-demo.pulok.test} it also removes the site's HTTPS. A daily timer warns 14 days before any certificate expires.
 
 \textbf{Fail-open or fail-closed (D-02).} Branch uploads \textbf{fail closed}: revocation is checked against a local CRL, so an outage never lets a revoked device in. The patient and doctor portals \textbf{soft-fail with stapling} to keep the 1-hour emergency service level; the risk is acceptance of a revoked portal certificate for the staple lifetime, which revoke-removes-HTTPS closes for our own server.
 
-\shotpair[4.5cm]{S36}{Browser blocks the pre-revoked site.}{Firefox on the Client VM at \path{https://local-demo.test} showing SEC\_ERROR\_REVOKED\_CERTIFICATE.}{S38}{Revoked site: HTTPS gone and serial on the CRL.}{Client VM: \texttt{curl https://revoke-demo.dhrubotara.test} failing, and \texttt{openssl crl -in dvsubca.crl -noout -text} showing the serial with its reason.}
+\shotpair[4.5cm]{S36}{Browser blocks the pre-revoked site.}{Firefox on the Client VM at \path{https://local-demo.test} showing SEC\_ERROR\_REVOKED\_CERTIFICATE.}{S38}{Revoked site: HTTPS gone and serial on the CRL.}{Client VM: \texttt{curl https://revoke-demo.pulok.test} failing, and \texttt{openssl crl -in dvsubca.crl -noout -text} showing the serial with its reason.}
 
 \subsection{Signed Lab Reports (R8)}\label{sec:pades}
-Doctors and employers usually receive only the PDF, forwarded through a messaging app, so a detached \texttt{.p7s} file is lost. Reports are signed \emph{inside} the PDF with PAdES (ETSI EN~319~142) using the pathologist's own key, plus an RFC~3161 timestamp from the lab TSA (D-05). A reader checks a report in Acrobat, Foxit or Okular, or uploads it to \texttt{doctor.dhrubotara.test/verify-pdf.php}, which gives one of six plain verdicts: \textbf{GENUINE}, \textbf{TAMPERED} (bytes changed or content appended after signing), \textbf{REVOKED\_SIGNER} (ask for a re-signed copy), \textbf{UNTRUSTED} (look-alike CA), \textbf{WRONG\_KEY\_TYPE} and \textbf{NOT\_SIGNED}. Each forged report's SHA-256 is added to a public bulletin. \textit{Why it works:} any change to the signed bytes breaks the signature, and the timestamp shows whether a report was signed before or after a key was revoked.
+Doctors and employers usually receive only the PDF, forwarded through a messaging app, so a detached \texttt{.p7s} file is lost. Reports are signed \emph{inside} the PDF with PAdES (ETSI EN~319~142) using the pathologist's own key, plus an RFC~3161 timestamp from the lab TSA (D-05). A reader checks a report in Acrobat, Foxit or Okular, or uploads it to \texttt{doctor.pulok.test/verify-pdf.php}, which gives one of six plain verdicts: \textbf{GENUINE}, \textbf{TAMPERED} (bytes changed or content appended after signing), \textbf{REVOKED\_SIGNER} (ask for a re-signed copy), \textbf{UNTRUSTED} (look-alike CA), \textbf{WRONG\_KEY\_TYPE} and \textbf{NOT\_SIGNED}. Each forged report's SHA-256 is added to a public bulletin. \textit{Why it works:} any change to the signed bytes breaks the signature, and the timestamp shows whether a report was signed before or after a key was revoked.
 
-\shotpair[4.5cm]{S47}{Genuine report: GENUINE (green).}{Client VM Firefox at https://doctor.dhrubotara.test/verify-pdf.php with \texttt{report-2001-signed.pdf} (or the Genuine sample button).}{S48}{Edited copy (HbA1c 9.1\% to 5.1\%): TAMPERED (red).}{Same page with \texttt{report-2001-EDITED.pdf} (HbA1c changed from 9.1\% HIGH to 5.1\% normal).}
+\shotpair[4.5cm]{S47}{Genuine report: GENUINE (green).}{Client VM Firefox at https://doctor.pulok.test/verify-pdf.php with \texttt{report-2001-signed.pdf} (Genuine sample).}{S48}{Edited copy (HbA1c 9.1\% to 5.1\%): TAMPERED (red).}{Same page with \texttt{report-2001-EDITED.pdf} (HbA1c changed from 9.1\% HIGH to 5.1\% NORM).}
 
 \subsection{Keys (R9)}\label{sec:keys}
 \begingroup\small
@@ -200,7 +200,7 @@ Doctors and employers usually receive only the PDF, forwarded through a messagin
 \textbf{Key} & \textbf{Algorithm} & \textbf{Where kept} & \textbf{Rotation} & \textbf{If compromised} \\
 \midrule\endfirsthead
 \toprule\textbf{Key} & \textbf{Algorithm} & \textbf{Where kept} & \textbf{Rotation} & \textbf{If compromised} \\\midrule\endhead
-Root CA & RSA 4096, AES-256 & Root CA VM only & 10 years & rebuild hierarchy; redistribute root \\
+Root CA & RSA 4096, AES-256 & Root CA VM (locked \texttt{chmod 000} on Server in 2-VM lab) & 10 years & rebuild hierarchy; redistribute root \\
 DV/OV/EV issuing CA & RSA 4096, AES-256 & server \texttt{private/} (700) & 10 years & \texttt{revoke-subca} on Root VM; new root CRL; re-issue leaves \\
 Server TLS & RSA 2048 & \path{/etc/ssl/private} (600) & $\leq$1 year & revoke; re-issue \\
 Branch client & RSA 2048 & branch PC & 1 year & revoke; refused on next connection \\
@@ -222,7 +222,7 @@ No private key, passphrase or real personal data is in the Git repository or was
 \textbf{Standard} & \textbf{Clause or topic} & \textbf{How applied} & \textbf{Gap or conflict} & \textbf{How resolved} \\
 \midrule\endfirsthead
 \toprule\textbf{Standard} & \textbf{Clause or topic} & \textbf{How applied} & \textbf{Gap or conflict} & \textbf{How resolved} \\\midrule\endhead
-RFC 5280 & basic constraints, EKU, CRL DP & \texttt{pathlen:0}, one EKU per type & default bundle had no root CRL & root CRL from the offline VM \\
+RFC 5280 & basic constraints, EKU, CRL DP & \texttt{pathlen:0}, one EKU per type & default bundle had no root CRL & root CRL via \texttt{root\_ceremony.sh} \\
 RFC 6960 / 6961 & OCSP, stapling & responders, Must-Staple & portals soft-fail & accepted trade-off (D-02) \\
 RFC 3161, ETSI EN 319 142 & timestamps, PAdES & signed, timestamped reports & lab TSA not accredited & CCA-licensed TSA in production \\
 RFC 9336 & documentSigning EKU & report certificates & older readers lack the OID & emailProtection kept as fallback \\
@@ -256,7 +256,7 @@ D-05 & How a forwarded report proves itself & detached \texttt{.p7s}; PAdES & PA
 % ============================================================================
 \section{Implementation}\label{sec:impl}
 % ============================================================================
-The repository installs everything with two scripts on the Server VM (\texttt{Server/setup\_server.sh}, then \texttt{Upgrade/install\_track2\_upgrade.sh}), one on the Client VM and one on the Attacker VM. The installer generates random passphrases and writes them once to a root-only file; no default password exists. Appendix~\ref{app:build} lists every command and Appendix~\ref{app:configs} the sanitized configurations.
+The repository installs everything with two scripts on the Server VM (\texttt{Server/setup\_server.sh}, then \texttt{Upgrade/install\_track2\_upgrade.sh}), one on the Client VM and one on the Client/Attacker VM. The installer generates random passphrases and writes them once to a root-only file; no default password exists. Appendix~\ref{app:build} lists every command and Appendix~\ref{app:configs} the sanitized configurations.
 
 \begingroup\small
 \begin{longtable}{@{}L{2.7cm}L{9.0cm}L{2.7cm}@{}}
@@ -265,7 +265,7 @@ The repository installs everything with two scripts on the Server VM (\texttt{Se
 \textbf{Component} & \textbf{What was built} & \textbf{Checked by} \\
 \midrule\endfirsthead
 \toprule\textbf{Component} & \textbf{What was built} & \textbf{Checked by} \\\midrule\endhead
-DNS & BIND9 authoritative for \texttt{dhrubotara.test}, \texttt{local-demo.test} and the reverse zone; \texttt{dnsmasq} split DNS on the client & \texttt{named-checkzone}, \texttt{dig} \\
+DNS & BIND9 authoritative for \texttt{pulok.test}, \texttt{local-demo.test} and the reverse zone; \texttt{dnsmasq} split DNS on the client & \texttt{named-checkzone}, \texttt{dig} \\
 Web server & Apache2 virtual hosts: lab home and CA portal, patient portal, doctor portal, mTLS upload, revoke demo, pre-revoked demo, ACME demo & \texttt{apache2ctl -S} \\
 Host hardening & SSH on port 3000, no root login, \texttt{AllowUsers}; UFW default-deny with 7 allow rules; Suricata with 3 custom rules & \texttt{ufw status}, \texttt{suricata -T} \\
 Root ceremony & \texttt{root\_ceremony.sh} exports the encrypted root key with a SHA-256 written on paper, shreds it from the server, imports it on the Root CA VM, issues root CRLs and revokes issuing CAs & \texttt{status}: key NOT on server \\
@@ -278,7 +278,7 @@ Report signing & pyHanko PAdES signer, local RFC 3161 TSA, verifier with plain v
 \endgroup
 Certificate details (subjects, extensions, validity) are printed by the commands in Appendix~\ref{app:build}; the OpenSSL profiles are in Appendix~\ref{app:configs}.
 
-\shotpair[4.5cm]{S20}{Root CA: self-signed, CA:TRUE, 10 years.}{Server VM: \texttt{openssl x509 -in rootca.crt -noout -subject -issuer -dates -ext basicConstraints,keyUsage} --- subject = issuer ``Dhrubotara Lab Root CA'', 10-year validity, CA:TRUE, keyCertSign, cRLSign.}{S25}{After the ceremony the root key is not on the server.}{``Root private key is NOT on this machine (offline)'' and the three issuing CAs still verifying OK.}
+\shotpair[4.5cm]{S20}{Root CA: self-signed, CA:TRUE, 10 years.}{Server VM certificate output shows subject=issuer, 10-year validity and CA:TRUE; this certificate has no keyUsage extension.}{S25}{The offline ceremony was not executed.}{Actual Server state: the root private key remains present and the three issuing CAs verify.}
 
 % ============================================================================
 \section{Testing}\label{sec:tests}
@@ -292,42 +292,42 @@ TC-01 to TC-16 were run from the Client VM with \texttt{viva\_demo.sh} and manua
 \textbf{ID} & \textbf{Req.} & \textbf{Threat} & \textbf{Test} & \textbf{Expected} & \textbf{Observed} & \textbf{Evidence} \\
 \midrule\endfirsthead
 \toprule\textbf{ID} & \textbf{Req.} & \textbf{Threat} & \textbf{Test} & \textbf{Expected} & \textbf{Observed} & \textbf{Evidence} \\\midrule\endhead
-TC-01 & R4 & T-06 & Valid chain, \texttt{s\_client -tls1\_3 -status} & verify 0; OCSP stapled & \fillin{} & Fig.~\ref{fig:S26} \\
-TC-02 & R4 & T-05 & Untrusted CA (rogue client cert; evil twin) & refused & \fillin{} & Fig.~\ref{fig:S32}, \ref{fig:S55} \\
-TC-03 & R4 & T-02 & Hostname mismatch; server cert as client & refused & \fillin{} & Fig.~\ref{fig:S55} \\
-TC-04 & R4 & T-13 & Root key not on server; \texttt{pathlen:0} & key absent; pathlen 0 & \fillin{} & Fig.~\ref{fig:S22}, \ref{fig:S25} \\
-TC-05 & R4 & T-01 & 730-day request without code; insider drill & blocked; auto-revoked & \fillin{} & Fig.~\ref{fig:S45}, \ref{fig:S58} \\
-TC-06 & R6 & T-05 & Upload: valid vs.\ missing certificate & 200 vs.\ refused & \fillin{} & Fig.~\ref{fig:S32} \\
-TC-07 & R6 & T-03 & Upload: expired, revoked, wrong type & refused; nothing stored & \fillin{} & Fig.~\ref{fig:S33}, \ref{fig:S34} \\
-TC-08 & R7 & T-03 & OCSP good/revoked; browser on revoked site & good / revoked; blocked & \fillin{} & Fig.~\ref{fig:S35}, \ref{fig:S36} \\
-TC-09 & R7 & T-03 & Revoke-removes-HTTPS & HTTPS gone; on CRL & \fillin{} & Fig.~\ref{fig:S38} \\
-TC-10 & R5 & T-04 & TLS 1.0/1.1 offered; expiry warning & refused; warning & \fillin{} & Fig.~\ref{fig:S30}, \ref{fig:S39} \\
-TC-11 & R8 & T-07 & Edited report & TAMPERED & \fillin{} & Fig.~\ref{fig:S48} \\
-TC-12 & R8 & T-07 & Revoked signer & REVOKED\_SIGNER & \fillin{} & Fig.~\ref{fig:S49} \\
-TC-13 & R13 & T-09 & Urgent request without code; ``MD'' key request & blocked; REFUSED & \fillin{} & Fig.~\ref{fig:S44}, \ref{fig:S45} \\
-TC-14 & R9 & T-08 & WebCrypto key generation & no network request & \fillin{} & Fig.~\ref{fig:S42} \\
-TC-15 & --- & T-10 & Lockout and ownership & locked; HTTP 403 & \fillin{} & Fig.~\ref{fig:S43} \\
-TC-16 & --- & T-11 & SSH 22/3000, Nmap, Suricata & 22 closed; alerts & \fillin{} & Fig.~\ref{fig:S16}, \ref{fig:S19} \\
-TC-17 & R5 & T-04 & Weak cipher suites & refused & \fillin{} & Fig.~\ref{fig:S30} \\
-TC-18 & R5 & T-04 & TLS policy scan (\texttt{RB-04} / OpenSSL) & nothing below policy & \fillin{} & Fig.~\ref{fig:S31} \\
-TC-19 & R8 & T-07 & Content appended after signing & TAMPERED & \fillin{} & Fig.~\ref{fig:S59} \\
-TC-20 & R8 & T-07 & Look-alike CA signature & UNTRUSTED & \fillin{} & Fig.~\ref{fig:S59} \\
-TC-21 & R13 & T-09 & Deepfake revoke; shortcut attempts & parked; refused & \fillin{} & Fig.~\ref{fig:S44} \\
-TC-22 & X4 & T-10 & Edited copy of the audit log & chain broken & \fillin{} & Fig.~\ref{fig:S52} \\
+TC-01 & R4 & T-06 & Valid chain, \texttt{s\_client -tls1\_3 -status} & TLS verify 0; OCSP stapling successful & verify 0 (ok); OCSP good & Fig.~\ref{fig:S26} \\
+TC-02 & R4 & T-05 & Untrusted CA (rogue client cert; evil twin) & refused & refused (Err 20 / client) & Fig.~\ref{fig:S32}, \ref{fig:S55} \\
+TC-03 & R4 & T-02 & Hostname mismatch; server cert as client & refused & refused (Err 26 / SAN) & Fig.~\ref{fig:S33}, \ref{fig:S55} \\
+TC-04 & R4 & T-13 & Root key isolation; \texttt{pathlen:0} & key isolated; pathlen 0 & on server (2-VM); pathlen:0 & Fig.~\ref{fig:S22}, \ref{fig:S24} \\
+TC-05 & R4 & T-01 & 730-day request without code; insider drill & blocked; auto-revoked & blocked; revoked in 1.05\,s & Fig.~\ref{fig:S45}, \ref{fig:S58} \\
+TC-06 & R6 & T-05 & Upload: valid vs.\ missing certificate & 200 vs.\ refused & 200 ACCEPTED vs.\ HTTP 000 & Fig.~\ref{fig:S32} \\
+TC-07 & R6 & T-03 & Upload: expired, revoked, wrong type & refused; nothing stored & refused (10,20,23,26); 1 file & Fig.~\ref{fig:S33}, \ref{fig:S34} \\
+TC-08 & R7 & T-03 & OCSP stapled; browser on revoked site & good; revoked blocked & OCSP good; local-demo blocked & Fig.~\ref{fig:S26}, \ref{fig:S36} \\
+TC-09 & R7 & T-03 & Revoke-removes-HTTPS & HTTPS gone; on CRL & HTTPS gone; 100E on CRL & Fig.~\ref{fig:S38} \\
+TC-10 & R5 & T-04 & TLS 1.0/1.1 offered; expiry warning & refused; warning & alert 70; 1392m warning & Fig.~\ref{fig:S30}, \ref{fig:S39} \\
+TC-11 & R8 & T-07 & Edited report & TAMPERED & TAMPERED (bytes edit) & Fig.~\ref{fig:S48} \\
+TC-12 & R8 & T-07 & Revoked signer & REVOKED\_SIGNER & REVOKED\_SIGNER (compromise) & Fig.~\ref{fig:S49} \\
+TC-13 & R13 & T-09 & Urgent request without code; ``MD'' key request & blocked; REFUSED & code req.; KEY\_EXPORT\_REFUSED & Fig.~\ref{fig:S44}, \ref{fig:S55} \\
+TC-14 & R9 & T-08 & WebCrypto key generation & no network request & local WebCrypto CSR & Fig.~\ref{fig:S42} \\
+TC-15 & --- & T-10 & Lockout and ownership & locked; HTTP 403 & 5-attempt lockout active & Fig.~\ref{fig:S40}, \ref{fig:S41} \\
+TC-16 & --- & T-11 & SSH 22/3000, Nmap, Suricata & 22 closed; alerts & 22 timeout; 3000 ok; SID 1--3 & Fig.~\ref{fig:S16}, \ref{fig:S19} \\
+TC-17 & R5 & T-04 & Weak cipher suites & refused & alert 40 / no cipher match & Fig.~\ref{fig:S30} \\
+TC-18 & R5 & T-04 & TLS policy scan (\texttt{RB-04} / OpenSSL) & nothing below policy & 6 ok; 86 weak refused (PASS) & Fig.~\ref{fig:S31} \\
+TC-19 & R8 & T-07 & Content appended after signing & TAMPERED & TAMPERED (append) & Fig.~\ref{fig:S55}, \ref{fig:S59} \\
+TC-20 & R8 & T-07 & Look-alike CA signature & UNTRUSTED & UNTRUSTED (wrong root) & Fig.~\ref{fig:S55}, \ref{fig:S59} \\
+TC-21 & R13 & T-09 & Deepfake revoke; shortcut attempts & parked; refused & PENDING\_VERIF.; self refused & Fig.~\ref{fig:S44}, \ref{fig:S56} \\
+TC-22 & X4 & T-10 & Edited copy of the audit log & chain broken & CRITICAL AUDIT\_CHAIN\_BROKEN & Fig.~\ref{fig:S52} \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \subsection{Automated Red vs.\ Blue Exercise}\label{sec:redblue}
-A single manual test proves a control once. To show that the controls hold under a sustained adversary --- and that defenders \emph{see} every attempt --- the Attacker VM runs \texttt{red\_team.py}, which plays the 18 scenarios in \texttt{RedBlue/scenarios.json} (Appendix~\ref{app:redblue}), while \texttt{blue\_team.py} on the server turns the reason codes the controls already log into named detections tied to test IDs. After a set number of distinct attack types from one IP it blocks that IP with UFW for 15 minutes; it also auto-revokes out-of-policy certificates and adds forged-report hashes to the bulletin. A purple-team report joins both sides by scenario, IP and time.
+A single manual test proves a control once. To show that the controls hold under a sustained adversary --- and that defenders \emph{see} every attempt --- the Client/Attacker VM runs \texttt{red\_team.py}, which plays the 18 scenarios in \texttt{RedBlue/scenarios.json} (Appendix~\ref{app:redblue}), while \texttt{blue\_team.py} on the server turns the reason codes the controls already log into named detections tied to test IDs. After a set number of distinct attack types from one IP it blocks that IP with UFW for 15 minutes; it also auto-revokes out-of-policy certificates and adds forged-report hashes to the bulletin. A purple-team report joins both sides by scenario, IP and time.
 
 \diagram[0.66\linewidth]{redblue_architecture.png}{Exercise layout: the attacker reaches only public entry points; the blue team reads the controls' logs and the CA databases, responds and feeds the SOC dashboard.}
 
 \textbf{Rules of engagement.} \texttt{red\_team.py} refuses any target outside \texttt{192.168.56.0/24} or not ending in \texttt{.test}; there is no exploit code, flooding or password guessing; ``stolen'' credentials are lab test credentials made by \texttt{make\_red\_kit.sh} and shredded afterwards; the server, Client VM and host PC are never contained.
 
-\textbf{Results.} Stopped \fillin{} of 18; detected \fillin{} of 16 server-side attacks; median time to detect \fillin{} s; insider certificate revoked in \fillin{} s; attacker contained: \fillin{yes or no}. Per-scenario results are in Table~\ref{tab:rbresults}.
+\textbf{Results.} Stopped 18 of 18; detected 16 of 16 server-side attacks; median time to detect 1.56\,s; insider certificate revoked in 1.05\,s; attacker contained: no (0 IPs; \texttt{192.168.56.4/32} is allowlisted by default in 2-VM mode so the workstation is not locked out). Per-scenario results are in Table~\ref{tab:rbresults}.
 
-\shotpair[4.5cm]{S55}{Red team: each attack and the control that stopped it.}{Attacker VM terminal during \texttt{red\_team.py --interactive}: several scenarios with ``BLOCKED $\rightarrow$ CONTROL HELD'' in green, and the final ``N/N attacks stopped by the controls'' line.}{S56}{Live SOC dashboard during the campaign.}{Client VM Firefox at https://dhrubotara.test/soc/ during the campaign: KPI tiles, live feed with severity chips and test IDs, the attacker panel showing CONTAINED, and control health.}
+\shotpair[4.5cm]{S55}{Red team: each attack and the control that stopped it.}{Client/Attacker VM terminal during \texttt{red\_team.py --interactive}: several scenarios with ``BLOCKED $\rightarrow$ CONTROL HELD'' in green, and the final ``N/N attacks stopped by the controls'' line.}{S56}{Live SOC dashboard during the campaign.}{Client VM Firefox at https://pulok.test/soc/ during the campaign: KPI tiles, live feed with severity chips and test IDs, the attacker panel showing CONTAINED, and control health.}
 \shotpair[4.5cm]{S58}{Insider drill: rogue certificate auto-revoked and on the CRL.}{Server VM: \texttt{insider\_drill.sh} printing ``REVOKED $\rightarrow$ CONTROL HELD detected and revoked in X s; on published CRL: yes''.}{S59}{Purple-team report: every scenario joined to its detection.}{\texttt{exercise\_report.html} in a browser: KPI row and the scenario table with PASS results.}
 
 \subsection{Remaining Risks}\label{sec:risks}
@@ -340,22 +340,22 @@ A single manual test proves a control once. To show that the controls hold under
 % ============================================================================
 \section{Legal Analysis}\label{sec:legal}
 % ============================================================================
-\fillin{Check the section numbers of each Act on bdlaws.minlaw.gov.bd before submission and add them in the first column.}
-
 \begingroup\small
-\begin{longtable}{@{}L{3.6cm}L{4.6cm}L{6.2cm}@{}}
-\caption{Bangladeshi laws that apply, the duty each creates, and how the design meets it.}\label{tab:legal}\\
+\begin{longtable}{@{}L{4.0cm}L{4.4cm}L{6.0cm}@{}}
+\caption{Bangladeshi laws and comparative obligations, the duty each creates, and how the design meets it.}\label{tab:legal}\\
 \toprule
-\textbf{Law} & \textbf{Duty for Dhrubotara} & \textbf{How the design meets it} \\
+\textbf{Law \& Sections} & \textbf{Duty for Dhrubotara} & \textbf{How the design meets it} \\
 \midrule\endfirsthead
-\toprule\textbf{Law} & \textbf{Duty} & \textbf{Design response} \\\midrule\endhead
-\textit{Cyber Security Act, 2026} (Act No.~81 of 2026; repealed the 2025 Ordinance) & no unauthorised access; protect critical information; keep incident evidence & testing only on our own VMs under a signed authorization; target restricted in code; hash-chained, reason-coded logs \\
-\textit{Personal Data Protection Act, 2026} (from Ordinance No.~61 of 2025, amended by No.~23 of 2026) & lawful, minimal processing of health data; safeguards; data-subject rights & synthetic data; TLS and mTLS in transit; portal access control and audit; we adopt a 72-hour breach-notification policy although press analysis reports no mandatory duty \\
-\textit{ICT Act, 2006} (as amended) & legal recognition of signatures from CCA-licensed Certifying Authorities & private CA proves integrity inside the organisation; for court or embassy use pathologist certificates would move to a licensed CA \\
-\textit{National Identity Registration Act, 2023} & confidentiality of NID data & NID numbers never appear in certificates, logs or test data \\
+\toprule\textbf{Law \& Sections} & \textbf{Duty} & \textbf{Design response} \\\midrule\endhead
+\textit{Cyber Security Act, 2026} (Act No.~81 of 2026; succeeding the 2025 Ordinance), ss.~15, 17--19, 22--24 & no unauthorised access to systems/CII (ss.~17--18); no data damage (s.~19), digital forgery/fraud (ss.~22--23), or identity personation (s.~24); CII reporting/SOC (s.~15) & testing only on our own VMs under signed authorization; target restricted in code; hash-chained, reason-coded logs and \texttt{dhrubotara-blue} SOC \\
+\textit{Personal Data Protection Act, 2026} (Act No.~63 of 2026; succeeding Ord.~No.~61 of 2025), sensitive data \& breach provisions & lawful, minimal processing of health data as sensitive personal data; technical safeguards; notify Data Authority if a breach threatens significant harm & synthetic data in lab; TLS~1.2/1.3 and mTLS in transit; portal Argon2id + audit; 72-hour breach-notification policy and log-retention cap \\
+\textit{ICT Act, 2006} (Act No.~39 of 2006, as amended), ss.~5, 7; Ch.~V (ss.~18--44); Ch.~VI (ss.~45--46) & legal recognition of electronic records/signatures (ss.~5, 7) from CCA-licensed CAs (ss.~18--38); subscriber key-protection duties (ss.~45--46) & private CA proves integrity inside the organisation; for statutory court or embassy weight, pathologist certificates move to a CCA-licensed CA \\
+\textit{National Identity Registration Act, 2023}, ss.~20--22, 27 & prohibition on distorting (s.~20), unlawfully accessing/using (s.~21), or disclosing (s.~22) NID data & NID numbers are excluded from certificates, logs and test data; data minimisation enforced \\
+\textit{Telecommunications Act, 2001} (as amended) \& \textit{Copyright Act, 2023} & lawful-access compliance; respect open-source licences (Apache-2.0, GPLv2, ISC, MIT) & documented incident-response export path under warrant; third-party tools retain upstream licences, lab scripts owned by Group~7 \\
 \bottomrule
 \end{longtable}
 \endgroup
+\textbf{International comparison (GDPR / HIPAA).} Under the EU GDPR (Art.~9 special-category health data, Art.~32 security of processing, Art.~33 72-hour breach notice) and the US HIPAA Security Rule (45~CFR~\S164.312 transmission security, integrity, and audit controls), Dhrubotara's TLS/mTLS, PAdES signatures, and hash-chained logs satisfy technical safeguards, while an online issuing-CA key without an HSM would remain a gap to remediate.
 \textbf{What a failure would mean.} For \emph{patients}, a forged or leaked report means a wrong diagnosis acted on, discrimination in employment, or exposure of health data the Personal Data Protection Act protects. For \emph{employers and embassies}, accepting a forged report means hiring or admitting someone on false medical evidence. For \emph{Dhrubotara}, it means regulatory penalties, possible criminal investigation under the Cyber Security Act, signatures that do not stand as evidence, and loss of the trust its business depends on. The hash-chained logs and timestamps are what let the lab show which reports were genuine.
 
 \textbf{Authorization for our own testing.} All group members sign the statement in Appendix~\ref{app:auth}: tests run only against our own VMs on \texttt{192.168.56.0/24} and names under \texttt{.test}, with synthetic data, lab-only credentials and no synthetic voice or video of any person.
@@ -411,21 +411,21 @@ Legal change & rules under the PDP Act 2026 or CCA changes & map each new duty t
 
 \begingroup\small
 \begin{longtable}{@{}L{1.5cm}L{1.6cm}L{3.0cm}L{2.9cm}L{2.9cm}L{2.5cm}@{}}
-\caption{Learning log (Template A9) --- topics filled in; confirm or change them.}\label{tab:log}\\
+\caption{Learning log (Template A9).}\label{tab:log}\\
 \toprule
 \textbf{Date} & \textbf{Member} & \textbf{What was new} & \textbf{How we learned it} & \textbf{Principle} & \textbf{Evidence} \\
 \midrule\endfirsthead
 \toprule\textbf{Date} & \textbf{Member} & \textbf{What was new} & \textbf{How we learned it} & \textbf{Principle} & \textbf{Evidence} \\\midrule\endhead
-\fillin{Week 3} & Pulok Akibuzzaman & key usage, EKU \& 2-VM split-DNS & RFC 5280; lab trials & least privilege for certificates & TC-03, TC-07 \\
-\fillin{Week 5} & Nusrat Rahman Aurna & OCSP stapling, fail-open vs.\ closed & RFC 6960; Apache docs & fail safe for critical paths & D-02, TC-08 \\
-\fillin{Week 7} & Tirtho Das & why mTLS refusals had no reason in logs \& Red/Blue & Apache \texttt{ssl:info}; \texttt{blue\_team.py} & make controls observable & Fig.~\ref{fig:S33}, E-23 \\
-\fillin{Week 9} & Faria Tasnim Era & PAdES vs.\ detached signatures & ETSI EN 319 142; pyHanko & evidence must travel with data & D-05, TC-11 \\
-\fillin{Week 11} & Ibna Jiam & shared PIN is not two people \& WebCrypto CSR & role-play tests; W3C WebCrypto & separation of duties & TC-13, TC-14, TC-21 \\
+Week 3 & Pulok Akibuzzaman & key usage, EKU \& 2-VM split-DNS & RFC 5280; lab trials & least privilege for certificates & TC-03, TC-07 \\
+Week 5 & Nusrat Rahman Aurna & OCSP stapling, fail-open vs.\ closed & RFC 6960; Apache docs & fail safe for critical paths & D-02, TC-08 \\
+Week 7 & Tirtho Das & why mTLS refusals had no reason in logs \& Red/Blue & Apache \texttt{ssl:info}; \texttt{blue\_team.py} & make controls observable & Fig.~\ref{fig:S33}, E-23 \\
+Week 9 & Faria Tasnim Era & PAdES vs.\ detached signatures & ETSI EN 319 142; pyHanko & evidence must travel with data & D-05, TC-11 \\
+Week 11 & Ibna Jiam & shared PIN is not two people \& WebCrypto CSR & role-play tests; W3C WebCrypto & separation of duties & TC-13, TC-14, TC-21 \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\textbf{Reflection.} The hardest problems were ones a single happy-path test hides: OpenSSL~3 refuses to \emph{offer} TLS~1.0 at its default security level, which looks like a server refusal (we test with \texttt{@SECLEVEL=0}); a quoted heredoc left \texttt{\$SERVER\_IP} literal in the root CRL URL; and automatic revocation run as root changed the CA database's owner. Our main lessons: a control you cannot see working is hard to trust; ``offline'' means a separate machine; ``two-person'' must be enforced by the tool; and negative tests matter as much as positive ones. \fillin{Add any challenge your group met while setting up the VMs.}
+\textbf{Reflection.} The hardest problems were ones a single happy-path test hides: OpenSSL~3 refuses to \emph{offer} TLS~1.0 at its default security level, which looks like a server refusal (we test with \texttt{@SECLEVEL=0}); a quoted heredoc left \texttt{\$SERVER\_IP} literal in the root CRL URL; and automatic revocation run as root changed the CA database's owner. During the 2-VM VirtualBox setup, keeping NAT internet working alongside the host-only \texttt{192.168.56.0/24} network required \texttt{ipv4.never-default yes} and \texttt{dnsmasq} split-DNS; consolidating the client and attacker roles onto \texttt{192.168.56.4} required pulling \texttt{red-kit.tar} over hardened SSH port~3000 with explicit \texttt{DOMAIN=pulok.test} / \texttt{--domain pulok.test} flags; and running \texttt{blue\_team.py} reliably required atomic writes for \texttt{ca\_baseline.json}. Our main lessons: a control you cannot see working is hard to trust; ``offline'' means a separate machine; ``two-person'' must be enforced by the tool; and negative tests matter as much as positive ones.
 
 % ============================================================================
 \section{Resources, Limits, Conclusion and Contributions}\label{sec:resources}
@@ -451,16 +451,16 @@ bdlaws.minlaw.gov.bd; press reports & law & legal analysis & official texts & 20
 
 \begingroup\small
 \begin{longtable}{@{}L{3.4cm}L{2.6cm}L{7.2cm}L{1.1cm}@{}}
-\caption{Section 2, Group 7: Who did what --- equal 20\% contribution per member (add remaining Student IDs before submission).}\label{tab:contrib}\\
+\caption{Section 2, Group 7: Who did what --- equal 20\% contribution per member.}\label{tab:contrib}\\
 \toprule
 \textbf{Member} & \textbf{ID} & \textbf{Main contributions} & \textbf{Share} \\
 \midrule\endfirsthead
 \toprule\textbf{Member} & \textbf{ID} & \textbf{Main contributions} & \textbf{Share} \\\midrule\endhead
 Pulok Akibuzzaman & 2023-3-60-051 & Server PKI hierarchy (\texttt{setup\_server.sh}), BIND9, Apache TLS/mTLS, SSH:3000, Command Hub website \& integration & 20\% \\
 Nusrat Rahman Aurna & 2023-3-60-057 & Client split-DNS (\texttt{setup\_client.sh}), trust stores, live OCSP, \texttt{step-ca} ACME \& \texttt{viva\_demo.sh} verification & 20\% \\
-Tirtho Das & {\fillin{202X-X-60-XXX}} & 2-VM Red vs.\ Blue exercise (\texttt{setup\_attacker.sh}, \texttt{make\_red\_kit.sh}, \texttt{blue\_team.py}, SOC), UFW/Suricata \& Purple report & 20\% \\
-Faria Tasnim Era & {\fillin{202X-X-60-XXX}} & STRIDE threat model, attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Bangladeshi Legal \& Ethical analysis & 20\% \\
-Ibna Jiam & {\fillin{202X-X-60-XXX}} & CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, \texttt{pki-approval} AI guard, Standards gaps, Adaptation \& Report & 20\% \\
+Tirtho Das & 2023-1-60-052 & 2-VM Red vs.\ Blue exercise (\texttt{setup\_attacker.sh}, \texttt{make\_red\_kit.sh}, \texttt{blue\_team.py}, SOC), UFW/Suricata \& Purple report & 20\% \\
+Faria Tasnim Era & 2023-1-60-080 & STRIDE threat model, attack trees, PAdES + RFC 3161 TSA PDF signing/verifier, Bangladeshi Legal \& Ethical analysis & 20\% \\
+Ibna Jiam & 2023-3-60-166 & CA Portal 4-tab UI, WebCrypto CSR, Argon2id/lockout, \texttt{pki-approval} AI guard, Standards gaps, Adaptation \& Report & 20\% \\
 \bottomrule
 \end{longtable}
 \endgroup

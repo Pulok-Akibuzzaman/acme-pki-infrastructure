@@ -14,8 +14,10 @@
       </div>
       <nav class="nav">
         <a href="index.html">Overview</a>
+        <a href="guide.html">Full Guide</a>
         <a href="server.html">Server</a>
         <a href="client.html">Client</a>
+        <a href="redblue.html">Red vs. Blue</a>
         <a href="attack.html" class="active">Attack</a>
         <a href="defend.html">Defend</a>
         <a href="custom-domain.html">Custom Domain</a>
@@ -107,7 +109,7 @@
               mode: 'quick',
               label: `One-Line: Install Attacker Tools & Rogue CA for ${c.domain} (setup_attacker.sh)`,
               note: 'Clones repo, runs setup_attacker.sh with DOMAIN, verifies pyhanko (required for RB-12..15)',
-              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull)\ncd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh\npython3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25"`
+              cmd: `git clone https://github.com/Pulok-Akibuzzaman/acme-pki-infrastructure.git ~/acme-pki-infrastructure 2>/dev/null || (cd ~/acme-pki-infrastructure && git pull) && cd ~/acme-pki-infrastructure/RedBlue/attacker && DOMAIN=${c.domain} ./setup_attacker.sh && (python3 -c "import pyhanko; print('pyhanko ok')" || pip3 install --user --break-system-packages "pyhanko>=0.25")`
             },
             {
               mode: 'quick',
