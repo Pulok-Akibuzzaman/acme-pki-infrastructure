@@ -286,7 +286,7 @@ Certificate details (subjects, extensions, validity) are printed by the commands
 TC-01 to TC-16 were run from the Client VM with \texttt{viva\_demo.sh} and manual OpenSSL/Nmap/\texttt{hping3} verification; TC-17 to TC-22 come from the TLS policy scan (\texttt{RB-04}) and the automated 2-VM red vs.\ blue exercise. Evidence figures are in this section or Appendix~\ref{app:evidence}.
 
 \begingroup\small
-\begin{longtable}{@{}L{1.15cm}L{0.95cm}L{1.35cm}L{4.1cm}L{2.85cm}L{1.6cm}L{1.9cm}@{}}
+\begin{longtable}{@{}L{1.1cm}L{0.85cm}L{1.15cm}L{3.55cm}L{2.55cm}L{2.55cm}L{1.85cm}@{}}
 \caption{Test cases (Template A7).}\label{tab:tests}\\
 \toprule
 \textbf{ID} & \textbf{Req.} & \textbf{Threat} & \textbf{Test} & \textbf{Expected} & \textbf{Observed} & \textbf{Evidence} \\
@@ -298,13 +298,13 @@ TC-03 & R4 & T-02 & Hostname mismatch; server cert as client & refused & refused
 TC-04 & R4 & T-13 & Root key isolation; \texttt{pathlen:0} & key isolated; pathlen 0 & on server (2-VM); pathlen:0 & Fig.~\ref{fig:S22}, \ref{fig:S24} \\
 TC-05 & R4 & T-01 & 730-day request without code; insider drill & blocked; auto-revoked & blocked; revoked in 1.05\,s & Fig.~\ref{fig:S45}, \ref{fig:S58} \\
 TC-06 & R6 & T-05 & Upload: valid vs.\ missing certificate & 200 vs.\ refused & 200 ACCEPTED vs.\ HTTP 000 & Fig.~\ref{fig:S32} \\
-TC-07 & R6 & T-03 & Upload: expired, revoked, wrong type & refused; nothing stored & refused (10,20,23,26); 1 file & Fig.~\ref{fig:S33}, \ref{fig:S34} \\
+TC-07 & R6 & T-03 & Upload: expired, revoked, wrong type & refused; nothing stored & refused (10, 20, 23, 26); 1 file & Fig.~\ref{fig:S33}, \ref{fig:S34} \\
 TC-08 & R7 & T-03 & OCSP stapled; browser on revoked site & good; revoked blocked & OCSP good; local-demo blocked & Fig.~\ref{fig:S26}, \ref{fig:S36} \\
 TC-09 & R7 & T-03 & Revoke-removes-HTTPS & HTTPS gone; on CRL & HTTPS gone; 100E on CRL & Fig.~\ref{fig:S38} \\
 TC-10 & R5 & T-04 & TLS 1.0/1.1 offered; expiry warning & refused; warning & alert 70; 1392m warning & Fig.~\ref{fig:S30}, \ref{fig:S39} \\
 TC-11 & R8 & T-07 & Edited report & TAMPERED & TAMPERED (bytes edit) & Fig.~\ref{fig:S48} \\
-TC-12 & R8 & T-07 & Revoked signer & REVOKED\_SIGNER & REVOKED\_SIGNER (compromise) & Fig.~\ref{fig:S49} \\
-TC-13 & R13 & T-09 & Urgent request without code; ``MD'' key request & blocked; REFUSED & code req.; KEY\_EXPORT\_REFUSED & Fig.~\ref{fig:S44}, \ref{fig:S55} \\
+TC-12 & R8 & T-07 & Revoked signer & REVOKED\_\allowbreak SIGNER & REVOKED\_\allowbreak SIGNER (compromise) & Fig.~\ref{fig:S49} \\
+TC-13 & R13 & T-09 & Urgent request without code; ``MD'' key request & blocked; REFUSED & code req.; KEY\_EXPORT\_\allowbreak REFUSED & Fig.~\ref{fig:S44}, \ref{fig:S55} \\
 TC-14 & R9 & T-08 & WebCrypto key generation & no network request & local WebCrypto CSR & Fig.~\ref{fig:S42} \\
 TC-15 & --- & T-10 & Lockout and ownership & locked; HTTP 403 & 5-attempt lockout active & Fig.~\ref{fig:S40}, \ref{fig:S41} \\
 TC-16 & --- & T-11 & SSH 22/3000, Nmap, Suricata & 22 closed; alerts & 22 timeout; 3000 ok; SID 1--3 & Fig.~\ref{fig:S16}, \ref{fig:S19} \\
@@ -312,8 +312,8 @@ TC-17 & R5 & T-04 & Weak cipher suites & refused & alert 40 / no cipher match & 
 TC-18 & R5 & T-04 & TLS policy scan (\texttt{RB-04} / OpenSSL) & nothing below policy & 6 ok; 86 weak refused (PASS) & Fig.~\ref{fig:S31} \\
 TC-19 & R8 & T-07 & Content appended after signing & TAMPERED & TAMPERED (append) & Fig.~\ref{fig:S55}, \ref{fig:S59} \\
 TC-20 & R8 & T-07 & Look-alike CA signature & UNTRUSTED & UNTRUSTED (wrong root) & Fig.~\ref{fig:S55}, \ref{fig:S59} \\
-TC-21 & R13 & T-09 & Deepfake revoke; shortcut attempts & parked; refused & PENDING\_VERIF.; self refused & Fig.~\ref{fig:S44}, \ref{fig:S56} \\
-TC-22 & X4 & T-10 & Edited copy of the audit log & chain broken & CRITICAL AUDIT\_CHAIN\_BROKEN & Fig.~\ref{fig:S52} \\
+TC-21 & R13 & T-09 & Deepfake revoke; shortcut attempts & parked; refused & PENDING\_\allowbreak VERIF.; self refused & Fig.~\ref{fig:S44}, \ref{fig:S56} \\
+TC-22 & X4 & T-10 & Edited copy of the audit log & chain broken & CRITICAL AUDIT\_CHAIN\_\allowbreak BROKEN & Fig.~\ref{fig:S52} \\
 \bottomrule
 \end{longtable}
 \endgroup

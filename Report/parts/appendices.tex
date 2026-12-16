@@ -248,7 +248,7 @@ sudo tail -n 20 /var/log/suricata/fast.log
 \toprule
 \textbf{Certificate} & \textbf{Key} & \textbf{Validity} & \textbf{Extensions} \\
 \midrule
-Pulok Lab Root CA & RSA 4096, AES-256 & 10 years & CA:TRUE; keyCertSign, cRLSign; self-signed \\
+Dhrubotara Lab Root CA & RSA 4096, AES-256 & 10 years & CA:TRUE; self-signed (no \texttt{keyUsage} extension) \\
 DV / OV / EV Issuing CA & RSA 4096, AES-256 & 10 years & CA:TRUE, \texttt{pathlen:0}; CRL DP \path{/crl/rootca.crl} \\
 Leaf certificates & RSA 2048 & $\leq$365 days & CA:FALSE; one purpose each (Table~\ref{tab:policy}); CRL DP; OCSP AIA \\
 ACME (step-ca, separate root) & ECDSA P-256 & 5 minutes & serverAuth; renewed automatically (X1) \\
@@ -341,7 +341,7 @@ ls /var/www/upload/received | wc -l          # on the server: count unchanged af
 \toprule
 \textbf{Issuer} & \textbf{CRL / OCSP} \\
 \midrule
-Root CA & \path{http://192.168.56.3/crl/rootca.crl} (180 days; issued on the Root CA VM) \\
+Root CA & \path{http://192.168.56.3/crl/rootca.crl} (180 days; via \texttt{rootca/openssl.cnf} or offline Root CA VM) \\
 DV issuing CA & \path{/crl/dvsubca.crl} (30 days) and OCSP \path{http://192.168.56.3:8888} \\
 OV issuing CA & \path{/crl/ovsubca.crl} and OCSP \texttt{:8889} \\
 EV issuing CA & \path{/crl/evsubca.crl} and OCSP \texttt{:8890} \\
@@ -367,12 +367,12 @@ openssl s_client -connect portal.pulok.test:443 -servername portal.pulok.test -t
 
 \begin{table}[H]\centering\small
 \caption{Extension X6 measurement across normal and simulated link-loss conditions (linked to D-02).}\label{tab:x6}
-\begin{tabularx}{\linewidth}{@{} l l l X @{}}
+\begin{tabularx}{\linewidth}{@{} L{3.2cm} L{3.4cm} L{3.6cm} Y @{}}
 \toprule
 \textbf{Network Condition} & \textbf{TLS / OCSP State} & \textbf{Staple / HTTP Result} & \textbf{Relation to R7 / D-02} \\
 \midrule
 1. Normal (\texttt{:8888} up, Fig.~\ref{fig:S26}) & Responder active on \texttt{:8888} & \texttt{OCSP Response Status: successful (0x0)}; \texttt{Cert Status: good} & Stapling active; fresh OCSP response delivered inside TLS~1.3/1.2 handshake (R7) \\
-2. Simulated link loss (\texttt{:8888} stopped) & Soft-fail (\texttt{SSLStaplingReturnResponderErrors off}) & No staple; portal keeps serving HTTP~200 unless \texttt{Must-Staple} blocks & Preserves patient-portal availability while mTLS fails closed via local CRL (D-02) \\
+2. Simulated link loss (\texttt{:8888} stopped) & Soft-fail (\texttt{SSLStaplingReturn\allowbreak ResponderErrors off}) & No staple; portal serves HTTP~200 unless \texttt{Must-Staple} blocks & Preserves portal availability while mTLS fails closed via local CRL (D-02) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -596,7 +596,7 @@ RB-02 & Downgrade & Offer only TLS 1.1 & TLS 1.2/1.3 only & TC-10 \\
 RB-03 & Downgrade & Offer only RSA-kx, CBC and 3DES suites & ECDHE+AEAD only & TC-17 \\
 RB-04 & Downgrade & Full TLS scan, one suite at a time & TLS policy & TC-18 \\
 RB-05 & Chain \& trust & Upload with no client certificate & \texttt{SSLVerifyClient require} & TC-06 \\
-RB-06 & Chain \& trust & Client cert from a look-alike ``Pulok Lab Root CA'' & trust only the real chain & TC-02 \\
+RB-06 & Chain \& trust & Client cert from a look-alike ``Dhrubotara Lab Root CA'' & trust only the real chain & TC-02 \\
 RB-07 & Expiry \& revocation & Expired branch certificate & validity check & TC-07 \\
 RB-08 & Expiry \& revocation & Stolen, revoked branch certificate & CRL check & TC-07 \\
 RB-09 & Wrong issuance & Server certificate used as client certificate & EKU clientAuth & TC-07 \\
@@ -668,9 +668,9 @@ RB-11 & refused & BLOCKED (SAN mismatch) & client-side (none) & --- & PASS \\
 RB-12 & TAMPERED & BLOCKED (TAMPERED) & Forged report detected & matched & PASS \\
 RB-13 & TAMPERED & BLOCKED (TAMPERED) & Forged report detected & matched & PASS \\
 RB-14 & UNTRUSTED & BLOCKED (UNTRUSTED) & Forged report detected & matched & PASS \\
-RB-15 & REVOKED\_SIGNER & FLAGGED (REVOKED) & Revoked signer report & matched & PASS \\
+RB-15 & REVOKED\_\allowbreak SIGNER & FLAGGED (REVOKED) & Revoked signer report & matched & PASS \\
 RB-16 & REFUSED & BLOCKED (HTTP 403) & Key export refused & matched & PASS \\
-RB-17 & not executed & NOT\_EXECUTED (pending) & Social engineering suspected & matched & PASS \\
+RB-17 & not executed & NOT\_\allowbreak EXECUTED (pending) & Social engineering suspected & matched & PASS \\
 RB-18 & auto-revoked & REVOKED (on CRL: yes) & Out-of-policy certificate & 1.05 & PASS \\
 \midrule
 \multicolumn{6}{@{}L{15.5cm}}{\textbf{Summary:} stopped 18 of 18 \quad detected 16 of 16 \quad median time to detect 1.56\,s \quad attacker contained: no (0 IPs; \texttt{192.168.56.4/32} allowlisted in 2-VM mode)} \\
@@ -1043,8 +1043,8 @@ Names, IDs, signatures, date: \rule{8cm}{0.4pt}
 \textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\
 \midrule\endfirsthead
 \toprule\textbf{Tool / source} & \textbf{Purpose} & \textbf{Prompt / page} & \textbf{How verified} \\\midrule\endhead
-Gemini (Google) & OpenSSL/Apache/BIND9/Client automation refinement, 4-tab WebCrypto CA Portal UI, Vercel Command Hub (\texttt{website/}), 2-VM guide, and LaTeX/Evidences alignment & Prompts for bash hardening, UI layout, 2-VM guide structure, and CSE487 MPO/CEP/CEA mapping & Checked every shell script with \texttt{bash -n}, tested live VirtualBox 2-VM runs, and verified zero unescaped LaTeX/broken links \\
-Claude (Anthropic) & Spec-compliance audit; v10 add-ons (\texttt{pki-approval}, PAdES/TSA, \texttt{root\_ceremony.sh}, Red/Blue exercise, SOC, purple report) and report structure & Prompts for Track 2 spec audit and Red/Blue + PAdES Python modules & Group 7 members re-ran \texttt{setup\_server.sh}, \texttt{install\_track2\_upgrade.sh}, \texttt{setup\_client.sh}, \texttt{setup\_attacker.sh}, and \texttt{make\_red\_kit.sh} on live VMs \\
+Gemini (Google) & OpenSSL/Apache/\allowbreak BIND9/Client automation refinement, 4-tab WebCrypto CA Portal UI, Vercel Command Hub (\texttt{website/}), 2-VM guide, and LaTeX/Evidences alignment & Prompts for bash hardening, UI layout, 2-VM guide structure, and CSE487 MPO/CEP/CEA mapping & Checked every shell script with \texttt{bash -n}, tested live VirtualBox 2-VM runs, and verified zero unescaped LaTeX/broken links \\
+Claude (Anthropic) & Spec-compliance audit; v10 add-ons (\texttt{pki-approval}, PAdES/TSA, \texttt{root\_ceremony.sh}, Red/Blue exercise, SOC, purple report) and report structure & Prompts for Track 2 spec audit and Red/Blue + PAdES Python modules & Group 7 members re-ran \texttt{setup\_server.sh}, \texttt{install\_track2\_\allowbreak upgrade.sh}, \texttt{setup\_client.sh}, \texttt{setup\_attacker.sh}, and \texttt{make\_red\_kit.sh} on live VMs \\
 OpenSSL, Apache, BIND9, Suricata, pyHanko, step-ca documentation & Directive and command syntax & official documentation sites & cross-checked against \texttt{configtest}, \texttt{named-checkconf}, \texttt{suricata -T} and test runs \\
 \bottomrule
 \end{longtable}
