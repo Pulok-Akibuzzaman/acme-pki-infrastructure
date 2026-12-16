@@ -118,7 +118,7 @@ T-13 & Root CA key compromise [E] & A-01 & 2 & 5 & 10 & Encrypted \texttt{chmod 
 We automated the whole build with \path{Server/setup_server.sh} and \path{Upgrade/install_track2_upgrade.sh} on the Server VM (\texttt{192.168.56.3}), and \path{Client/setup_client.sh} plus \path{RedBlue/attacker/setup_attacker.sh} on the Client VM (\texttt{192.168.56.4}). Passphrases are generated randomly during setup and saved only in \path{/root/dhrubotara-lab-secrets.txt}, so no secrets sit in our Git repo.
 
 \subsection{CA Hierarchy, Certificate Policy and ACME (R4, X1)}\label{sec:pki}
-Figure~\ref{fig:pki.png} shows our two-tier hierarchy: one RSA-4096 Root CA (\texttt{Dhrubotara Lab Root CA}, 10-year life, \texttt{CA:TRUE}) signing three issuing CAs (DV, OV, EV) with \texttt{pathlen:0} so none of them can create sub-CAs beneath them. Checking the live certificates (Fig.~\ref{fig:S20}--\ref{fig:S24}) confirms two real lab details: the Root CA certificate does not carry an explicit \texttt{keyUsage} extension, and its AES-256 key stayed locked (\texttt{chmod 000}) on the Server VM because we kept the setup to two VMs. We also ran Smallstep \texttt{step-ca} on port~9000 to issue 5-minute ACME certificates that renew without dropping web traffic (Fig.~\ref{fig:S53}, \ref{fig:S54}).
+Figure~\ref{fig:pki.png} shows our two-tier hierarchy: one RSA-4096 Root CA (\texttt{Dhrubotara Lab Root CA}, 10-year life, \texttt{CA:TRUE}) signing three issuing CAs (DV, OV, EV) with \texttt{pathlen:0} so none of them can create sub-CAs beneath them. Checking the live certificates (Fig.~\ref{fig:S20}, \ref{fig:S22}, \ref{fig:S24}) confirms two real lab details: the Root CA certificate does not carry an explicit \texttt{keyUsage} extension, and its AES-256 key stayed locked (\texttt{chmod 000}) on the Server VM because we kept the setup to two VMs. We also ran Smallstep \texttt{step-ca} on port~9000 to issue 5-minute ACME certificates that renew without dropping web traffic (Fig.~\ref{fig:S54}).
 
 \begin{figure}[H]\centering
   \includegraphics[width=0.76\linewidth,height=4.2cm,keepaspectratio]{figures/pki.png}
@@ -142,11 +142,10 @@ ACME short-lived & \texttt{step-ca} & ECDSA P-256; \texttt{serverAuth} & 5\,min 
 \endgroup
 
 \shotpair[4.3cm]{S20}{Root CA: self-signed, CA:TRUE, 10\,yr (no \texttt{keyUsage} ext.).}{Root cert check}{S22}{DV Issuing CA: \texttt{pathlen:0} and root CRL DP.}{DV sub-CA constraints}
-\shotpair[4.3cm]{S21}{All three issuing CAs verify OK against Root CA.}{Sub-CA chain check}{S24}{2-VM state: Root key on Server; no 3rd/Root VM.}{2-VM verification}
-\shotpair[4.3cm]{S53}{ACME 5-min cert issued for \texttt{client.pulok.test} via HTTP-01.}{ACME issuance}{S54}{3 forced \texttt{step ca renew} runs: new serials, HTTP 200.}{ACME renewal}
+\shotpair[4.3cm]{S24}{2-VM state: Root key on Server; no 3rd/Root VM.}{2-VM verification}{S54}{ACME 5-min cert: 3 forced renewals, new serials, HTTP 200.}{ACME renewal}
 
 \subsection{Network, Host Hardening and TLS Configuration (R5)}\label{sec:tls}
-BIND9 handles authoritative forward and reverse DNS for \texttt{pulok.test} and \texttt{local-demo.test}, while \texttt{dnsmasq} on the Client VM sends only lab lookups to \texttt{192.168.56.3} so normal internet DNS still works over NAT. Apache2 serves the lab virtual hosts (\texttt{pulok.test}, \texttt{portal.}, \texttt{doctor.}, \texttt{upload.}, \texttt{revoke-demo.}, \texttt{local-demo.test}; meanwhile \texttt{client.pulok.test} uses \texttt{step ca --standalone} on the Client VM rather than Apache, Fig.~\ref{fig:S12}, \ref{fig:S14}). For host hardening, SSH runs only on port~3000 with root login off, UFW blocks everything inbound except our allowed services (Table~\ref{tab:services}), and Suricata triggers custom rules SIDs~1000001--1000003 (Fig.~\ref{fig:S16}--\ref{fig:S19}). Apache allows only TLS~1.2/1.3 ECDHE+AEAD ciphers, 1-year HSTS, HTTP$\rightarrow$HTTPS redirects, and OCSP stapling (Fig.~\ref{fig:S26}); our \texttt{RB-04} TLS scan confirms 6 policy suites pass while 86 weak suites plus TLS~1.0/1.1 fail (Fig.~\ref{fig:S31}).
+BIND9 handles authoritative forward and reverse DNS for \texttt{pulok.test} and \texttt{local-demo.test}, while \texttt{dnsmasq} on the Client VM sends only lab lookups to \texttt{192.168.56.3} so normal internet DNS still works over NAT. Apache2 serves the lab virtual hosts (\texttt{pulok.test}, \texttt{portal.}, \texttt{doctor.}, \texttt{upload.}, \texttt{revoke-demo.}, \texttt{local-demo.test}; meanwhile \texttt{client.pulok.test} uses \texttt{step ca --standalone} on the Client VM rather than Apache). For host hardening, SSH runs only on port~3000 with root login off, UFW blocks everything inbound except our allowed services (Table~\ref{tab:services}), and Suricata triggers custom rules SIDs~1000001--1000003 (Fig.~\ref{fig:S16}--\ref{fig:S19}). Apache allows only TLS~1.2/1.3 ECDHE+AEAD ciphers, 1-year HSTS, HTTP$\rightarrow$HTTPS redirects, and OCSP stapling (Fig.~\ref{fig:S26}); our \texttt{RB-04} TLS scan confirms 6 policy suites pass while 86 weak suites plus TLS~1.0/1.1 fail (Fig.~\ref{fig:S31}).
 
 \begingroup\footnotesize
 \begin{longtable}{@{}L{3.5cm}L{2.0cm}L{9.4cm}@{}}
@@ -165,7 +164,6 @@ BIND9 / OpenSSH / ACME / OCSP & 53, 3000, 9000, 8888--90 & Split DNS, rate-limit
 \end{longtable}
 \endgroup
 
-\shotpair[4.3cm]{S12}{Apache \texttt{configtest} OK and active server virtual hosts.}{Apache vhosts}{S14}{Verified HTTPS padlock on \texttt{pulok.test/home.html}.}{Lab home HTTPS}
 \shottrip[3.5cm]{S16}{SSH :22 timed out; :3000 succeeded.}{S17}{UFW default-deny + explicit allow rules.}{S19}{Suricata \texttt{fast.log}: SIDs 1000001--1000003.}
 \shotpair[4.3cm]{S26}{TLS 1.3 (\texttt{TLS\_AES\_256\_GCM\_SHA384}), OCSP good.}{TLS 1.3 + OCSP}{S31}{RB-04 scan: 6 policy suites OK, 86 weak refused.}{RB-04 TLS scan}
 
@@ -193,20 +191,14 @@ Untrusted / rogue CA cert & HTTP 000; TLS handshake dropped & \texttt{AH02276 Er
 \shottrip[3.5cm]{S36}{Firefox blocks pre-revoked \texttt{local-demo.test}.}{S38}{HTTPS gone + serial \texttt{100E} on \texttt{dvsubca.crl}.}{S39}{\texttt{check\_cert\_expiry.sh}: 14-day warning logged.}
 
 \subsection{Signed Lab Reports: PAdES + RFC 3161 (R8)}\label{sec:pades}
-Since doctors and employers usually receive lab reports forwarded through messaging apps or email, separate \texttt{.p7s} signature files easily get lost. To avoid that, pathologists embed PAdES signatures (ETSI EN~319~142) right inside the PDF using \texttt{pyHanko} alongside a local RFC~3161 timestamp (:8318). Anyone can inspect \texttt{report-1001.pdf} in Evince (Fig.~\ref{fig:S50}) or upload a PDF at \path{doctor.pulok.test/verify-pdf.php}, which checks the CA chain, signer revocation against timestamp order, and whether any PDF bytes were changed (Fig.~\ref{fig:S47}--\ref{fig:S49}).
+Since doctors and employers usually receive lab reports forwarded through messaging apps or email, separate \texttt{.p7s} signature files easily get lost. To avoid that, pathologists embed PAdES signatures (ETSI EN~319~142) right inside the PDF using \texttt{pyHanko} alongside a local RFC~3161 timestamp (:8318). Anyone can inspect signed reports in Evince or upload a PDF at \path{doctor.pulok.test/verify-pdf.php}, which checks the CA chain, signer revocation against timestamp order, and whether any PDF bytes were changed (Fig.~\ref{fig:S47}--\ref{fig:S49}).
 
-\begin{figure}[H]\centering
-  \begin{subfigure}[t]{0.49\linewidth}\centering\includegraphics[width=\linewidth,height=4.2cm,keepaspectratio]{shots/S47.png}\caption{Genuine signed PDF: \texttt{GENUINE} verdict (\texttt{S47}).}\label{fig:S47}\end{subfigure}\hfill
-  \begin{subfigure}[t]{0.49\linewidth}\centering\includegraphics[width=\linewidth,height=4.2cm,keepaspectratio]{shots/S48.png}\caption{Edited HbA1c PDF: \texttt{TAMPERED} verdict (\texttt{S48}).}\label{fig:S48}\end{subfigure}\\[4pt]
-  \begin{subfigure}[t]{0.49\linewidth}\centering\includegraphics[width=\linewidth,height=4.2cm,keepaspectratio]{shots/S49.png}\caption{Compromised signer: \texttt{REVOKED\_SIGNER} (\texttt{S49}).}\label{fig:S49}\end{subfigure}\hfill
-  \begin{subfigure}[t]{0.49\linewidth}\centering\includegraphics[width=\linewidth,height=4.2cm,keepaspectratio]{shots/S50.png}\caption{Genuine signed report opened in Evince (\texttt{S50}).}\label{fig:S50}\end{subfigure}
-\end{figure}
+\shottrip[3.6cm]{S47}{Genuine PDF: \texttt{GENUINE} verdict.}{S48}{Edited HbA1c PDF: \texttt{TAMPERED}.}{S49}{Compromised signer: \texttt{REVOKED\_SIGNER}.}
 
 \subsection{CA Web Portal, Audit Chain and Two-Person Approval (R9, X4)}\label{sec:portal}
-Our PHP/SQLite portal hashes passwords with Argon2id (\texttt{\$argon2id\$v=19\$m=65536,t=4,p=1}, Fig.~\ref{fig:S40}, \ref{fig:S41}), locks accounts after 5 wrong tries, uses CSRF tokens, checks row ownership, and lets users create CSRs in the browser via WebCrypto. Every issuance or refusal is appended to \path{/var/log/pki-audit/issuance.log}, which is locked with \texttt{chattr +a} and linked by a SHA-256 hash chain; editing a line on a copy triggers \texttt{CRITICAL AUDIT\_CHAIN\_BROKEN} (Fig.~\ref{fig:S51}, \ref{fig:S52}). For urgent or sensitive actions, \texttt{pki-approval} (Fig.~\ref{fig:approval.png}) blocks external intake requests from running automatically, rejects callback numbers that aren't in the staff directory, stops self-approval, denies \texttt{KEY\_EXPORT} (HTTP~403), and requires a one-time code from a second officer.
+Our PHP/SQLite portal hashes passwords with Argon2id (\texttt{\$argon2id\$v=19\$m=65536,t=4,p=1}, Fig.~\ref{fig:S41}), locks accounts after 5 wrong tries, uses CSRF tokens, checks row ownership, and lets users create CSRs in the browser via WebCrypto. Every issuance or refusal is appended to \path{/var/log/pki-audit/issuance.log}, which is locked with \texttt{chattr +a} and linked by a SHA-256 hash chain; editing a line on a copy triggers \texttt{CRITICAL AUDIT\_\allowbreak CHAIN\_BROKEN} (Fig.~\ref{fig:S52}). For urgent or sensitive actions, \texttt{pki-approval} (Fig.~\ref{fig:approval.png}) blocks external intake requests from running automatically, rejects callback numbers that aren't in the staff directory, stops self-approval, denies \texttt{KEY\_EXPORT} (HTTP~403), and requires a one-time code from a second officer.
 
-\shotpair[4.2cm]{S40}{CA Web Portal overview (\texttt{pulok.test/index.php}).}{CA Portal}{S41}{SQLite \texttt{users} showing Argon2id password hashes.}{Argon2id SQLite}
-\shotpair[4.2cm]{S51}{Append-only \texttt{issuance.log}: \texttt{sed -i} denied.}{Append-only log}{S52}{\texttt{blue\_team.py} detects \texttt{AUDIT\_CHAIN\_BROKEN}.}{Audit chain broken}
+\shotpair[4.2cm]{S41}{SQLite \texttt{users} showing Argon2id password hashes.}{Argon2id SQLite}{S52}{\texttt{blue\_team.py} detects \texttt{AUDIT\_CHAIN\_BROKEN} \& \texttt{TC-13}.}{Audit \& detection log}
 \begin{figure}[H]\centering
   \includegraphics[width=0.82\linewidth,height=3.3cm,keepaspectratio]{figures/approval.png}
   \caption{Two-person \texttt{pki-approval} flow: outside requests wait for directory call-back + a second officer.}\label{fig:approval.png}
@@ -267,7 +259,7 @@ TC-01 & R4 & \texttt{s\_client -tls1\_3 -status} & Verify 0 (ok); OCSP good & Ve
 TC-02 & R4 & Untrusted/rogue CA \& evil twin & Refused at TLS/client & Refused (\texttt{Error 20}) & Fig.~\ref{fig:S32}, \ref{fig:S33} \\
 TC-03 & R4 & SAN mismatch; \texttt{serverAuth} as client & Refused & Refused (\texttt{Error 26} / SAN) & Fig.~\ref{fig:S33}, \ref{fig:S59} \\
 TC-04 & R4 & Root isolation \& sub-CA \texttt{pathlen:0} & Key isolated; pathlen:0 & On server (2-VM limit); pathlen:0 & Fig.~\ref{fig:S22}, \ref{fig:S24} \\
-TC-05 & R4 & Out-of-policy insider cert (\texttt{RB-18}) & Watcher auto-revokes & Revoked in 1.05\,s; on CRL & Fig.~\ref{fig:S57}, \ref{fig:S58} \\
+TC-05 & R4 & Out-of-policy insider cert (\texttt{RB-18}) & Watcher auto-revokes & Revoked in 1.05\,s; on CRL & Fig.~\ref{fig:S58} \\
 TC-06 & R6 & mTLS upload: valid vs.\ no cert & HTTP 200 vs.\ refused & 200 \texttt{ACCEPTED} vs.\ HTTP 000 & Fig.~\ref{fig:S32} \\
 TC-07 & R6 & mTLS expired/revoked/wrong-EKU & Refused; nothing saved & Errors 10, 20, 23, 26 logged & Fig.~\ref{fig:S32}, \ref{fig:S33} \\
 TC-08 & R7 & Pre-revoked \texttt{local-demo.test} in browser & Blocked under HSTS & Blocked (revoked + HSTS) & Fig.~\ref{fig:S36} \\
@@ -276,20 +268,20 @@ TC-10 & R5 & TLS 1.0/1.1 forced; 14-d expiry check & Refused; warning logged & A
 TC-11 & R8 & Edited HbA1c lab report PDF & \texttt{TAMPERED} & \texttt{TAMPERED} (byte mismatch) & Fig.~\ref{fig:S48} \\
 TC-12 & R8 & Compromised pathologist key report & \texttt{REVOKED\_SIGNER} & \texttt{REVOKED\_SIGNER} (keyCompromise) & Fig.~\ref{fig:S49} \\
 TC-13 & R13 & Urgent/key-export intake (\texttt{RB-16}) & Refused (HTTP 403) & Blocked (\texttt{KEY\_EXPORT\_REFUSED}) & Fig.~\ref{fig:S52}, \ref{fig:S59} \\
-TC-14 & R9 & CA Portal WebCrypto CSR generation & Client-side keygen UI & WebCrypto CSR workflow live & Fig.~\ref{fig:S40} \\
+TC-14 & R9 & CA Portal WebCrypto CSR generation & Client-side keygen UI & WebCrypto CSR workflow live & \S\ref{sec:portal} \\
 TC-15 & --- & Argon2id hashes \& 5-try lockout & Argon2id + locked & \texttt{\$argon2id\$v=19...} shown & Fig.~\ref{fig:S41} \\
-TC-16 & --- & SSH 22/3000, UFW, Nmap, Suricata & 22 closed, 3000 open, SIDs & 22 timeout, 3000 ok, SID 1--3 & Fig.~\ref{fig:S16}, \ref{fig:S19}, \ref{fig:S62} \\
+TC-16 & --- & SSH 22/3000, UFW, Nmap, Suricata & 22 closed, 3000 open, SIDs & 22 timeout, 3000 ok, SID 1--3 & Fig.~\ref{fig:S16}--\ref{fig:S19}, \ref{fig:S62} \\
 TC-17 & R5 & Weak CBC/3DES/RSA-kx ciphers (\texttt{RB-03}) & Refused & Refused (6.1\,s / 1.6\,s blue TTD) & Fig.~\ref{fig:S59} \\
 TC-18 & R5 & Full TLS scan (\texttt{RB-04}) & Only policy suites & 6 accepted; 86 weak refused & Fig.~\ref{fig:S31} \\
 TC-19 & R8 & Incremental PDF append (\texttt{RB-13}) & \texttt{TAMPERED} & \texttt{TAMPERED} + alert & Fig.~\ref{fig:S59} \\
 TC-20 & R8 & Look-alike CA PDF (\texttt{RB-14}) & \texttt{UNTRUSTED} & \texttt{UNTRUSTED} + alert & Fig.~\ref{fig:S59} \\
 TC-21 & R13 & Unverified urgent revoke (\texttt{RB-17}) & Parked pending check & \texttt{PENDING\_VERIFICATION} (not on CRL) & Fig.~\ref{fig:S52}, \ref{fig:S59} \\
-TC-22 & X4 & Edited copy of \texttt{issuance.log} & Chain break caught & \texttt{CRITICAL AUDIT\_CHAIN\_BROKEN} & Fig.~\ref{fig:S51}, \ref{fig:S52} \\
+TC-22 & X4 & Edited copy of \texttt{issuance.log} & Chain break caught & \texttt{CRITICAL AUDIT\_CHAIN\_BROKEN} & Fig.~\ref{fig:S52} \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\textbf{Red vs.\ Blue Run Results:} Across all 18 scenarios in \texttt{RedBlue/\allowbreak scenarios.json} (\texttt{RB-01..RB-04} downgrades/scans; \texttt{RB-05..RB-11} mTLS/trust/SAN; \texttt{RB-12..RB-15} forged/revoked PDFs; \texttt{RB-16..RB-17} rushed key-export/revocation calls; \texttt{RB-18} insider policy bypass), \texttt{exercise\_\allowbreak report.html} logged \textbf{18/18 attacks stopped}, \textbf{16/16 server-side attacks detected} (\texttt{RB-10} and \texttt{RB-11} fail on the client before reaching the server), a \textbf{1.56\,s median detection time}, and \textbf{1.05\,s} auto-revocation of rogue certificate serial \texttt{100C} in \texttt{RB-18}. Zero IPs were blocked by UFW because \texttt{192.168.56.4/\allowbreak 32} is allowlisted in 2-VM mode so we never lock out our own workstation (Table~\ref{tab:rbresults}, Fig.~\ref{fig:S57}--\ref{fig:S59}). Nmap also confirms only ports 53, 80, 443, 3000, 8888, and 9000 are open in the default TCP scan (port 22 absent), and Wireshark shows encrypted TLS~1.3 traffic (Fig.~\ref{fig:S62}, \ref{fig:S64}).
+\textbf{Red vs.\ Blue Run Results:} Across all 18 scenarios in \texttt{RedBlue/\allowbreak scenarios.json} (\texttt{RB-01..}\allowbreak\texttt{RB-04} downgrades/scans; \texttt{RB-05..}\allowbreak\texttt{RB-11} mTLS/trust/SAN; \texttt{RB-12..}\allowbreak\texttt{RB-15} forged/revoked PDFs; \texttt{RB-16..}\allowbreak\texttt{RB-17} rushed key-export/revocation calls; \texttt{RB-18} insider policy bypass), \texttt{exercise\_\allowbreak report.html} logged \textbf{18/18 attacks stopped}, \textbf{16/16 server-side attacks detected} (\texttt{RB-10} and \texttt{RB-11} fail on the client before reaching the server), a \textbf{1.56\,s median detection time}, and \textbf{1.05\,s} auto-revocation of rogue certificate serial \texttt{100C} in \texttt{RB-18}. Zero IPs were blocked by UFW because \texttt{192.168.56.4/\allowbreak 32} is allowlisted in 2-VM mode so we never lock out our own workstation (Table~\ref{tab:rbresults}, Fig.~\ref{fig:S58}, \ref{fig:S59}). Nmap also confirms only ports 53, 80, 443, 3000, 8888, and 9000 are open in the default TCP scan (port 22 absent, Fig.~\ref{fig:S62}).
 
 \begingroup\footnotesize
 \begin{longtable}{@{}L{1.0cm}L{4.5cm}L{3.3cm}L{3.3cm}L{1.4cm}L{0.9cm}@{}}
@@ -320,11 +312,11 @@ RB-18 & Insider signs 5-yr non-\texttt{.test} cert & REVOKED (on CRL: yes) & Out
 \end{longtable}
 \endgroup
 
-\shottrip[3.5cm]{S57}{\texttt{journalctl}: \texttt{TC-05 OUT\_OF\_POLICY\_CERT}.}{S58}{\texttt{insider\_drill.sh}: auto-revoked in 1.05\,s.}{S59}{Purple report: 18/18 stopped, 16/16 detected, 1.56\,s.}
-\shotpair[4.2cm]{S62}{Nmap TCP scan: port 22 closed; 53/80/443/3000/8888/9000 open.}{Nmap scan}{S64}{Wireshark trace: TLS~1.3 encrypted flow on \texttt{192.168.56.4}.}{Wireshark TLS}
+\shottrip[3.8cm]{S58}{\texttt{insider\_drill.sh}: auto-revoked in 1.05\,s.}{S59}{Purple report: 18/18 stopped, 16/16 detected, 1.56\,s.}{S62}{Nmap scan: 22 closed; 53/80/443/3000/8888/9000 open.}
 
 \textbf{Remaining Risks:} Because our issuing-CA keys sit decrypted (though root-only) on the online server, a full server compromise would expose them---moving them into a hardware TPM/HSM fixes this. Also, our OCSP daemon hit busy-loop instability during extended tests (so local CRLs remain vital), two legacy portal pages still accept pasted keys instead of forcing WebCrypto, two IT officers could theoretically collude, and our local TSA only proves time inside Dhrubotara.
 
+\clearpage
 \section{Legal, Ethical, Adaptation and Reflection}\label{sec:legal}
 \begingroup\footnotesize
 \begin{longtable}{@{}L{3.8cm}L{4.3cm}L{6.8cm}@{}}
